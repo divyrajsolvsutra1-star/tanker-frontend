@@ -22,6 +22,7 @@ import {
   QuickVehicleModal,
   QuickWashTypeModal,
   QuickEmployeeModal,
+  QuickBankAccountModal,
 } from "@/components/quick-masters";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { useAuth } from "@/lib/auth-context";
@@ -42,6 +43,7 @@ export default function WashEntriesPage() {
   const [vehicles, setVehicles] = useState<Item[]>([]);
   const [washTypes, setWashTypes] = useState<Item[]>([]);
   const [employees, setEmployees] = useState<Item[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<Item[]>([]);
   const [activeTab, setActiveTab] = useState<"all" | "booked" | "washing" | "completed" | "delivered" | "cancelled">("all");
   const [search, setSearch] = useState("");
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -65,8 +67,10 @@ export default function WashEntriesPage() {
   const [washTypeSearch, setWashTypeSearch] = useState("");
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
   const [employeeSearch, setEmployeeSearch] = useState("");
+  const [showBankModal, setShowBankModal] = useState(false);
+  const [bankSearch, setBankSearch] = useState("");
 
-  const [form, setForm] = useState<Record<string, string | number | boolean>>({
+  const [form, setForm] = useState<Record<string, string | number | boolean | undefined>>({
     paymentType: "immediate",
     paymentMethod: "cash",
     status: "booked",
@@ -123,6 +127,9 @@ export default function WashEntriesPage() {
       .catch(() => { });
     getBusinessResource<Item>("employees", { limit: 100 })
       .then((res) => setEmployees("items" in res ? res.items : []))
+      .catch(() => { });
+    getBusinessResource<Item>("bank-accounts", { limit: 100 })
+      .then((res) => setBankAccounts("items" in res ? res.items : []))
       .catch(() => { });
     apiRequest<{ items: { key: string; value: Record<string, string> }[] }>("settings")
       .then((res) => {
@@ -208,6 +215,20 @@ export default function WashEntriesPage() {
     setForm((prev) => ({ ...prev, employeeId: eid }));
   }
 
+  function handleBankAccountCreated(newBank: Item) {
+    const bid = String(newBank._id || newBank.id || "");
+    if (!bid) return;
+    setBankAccounts((prev) => [newBank, ...prev.filter((b) => String(b._id || b.id) !== bid)]);
+    setForm((prev) => ({ ...prev, bankAccountId: bid }));
+    if (fieldErrors.bankAccountId) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next.bankAccountId;
+        return next;
+      });
+    }
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -229,6 +250,13 @@ export default function WashEntriesPage() {
     }
     if (form.paymentType === "immediate" && !form.paymentMethod) {
       errors.paymentMethod = "Payment method is required for immediate counter payment.";
+    }
+    if (
+      form.paymentType === "immediate" &&
+      (form.paymentMethod === "bank" || form.paymentMethod === "upi") &&
+      !form.bankAccountId
+    ) {
+      errors.bankAccountId = "Deposit bank account is required for bank or UPI payments.";
     }
     const driverMobile = String(form.driverMobileNumber || "").trim();
     if (driverMobile && !/^[6-9]\d{9}$/.test(driverMobile)) {
@@ -312,6 +340,7 @@ export default function WashEntriesPage() {
       paymentType: String(row.paymentType || "immediate"),
       paymentMethod: String(row.paymentMethod || "cash"),
       employeeId: employeeIds.length ? refId(employeeIds[0]) : "",
+      bankAccountId: refId(row.bankAccountId),
       driverName: String(row.driverName || ""),
       driverMobileNumber: String(row.driverMobileNumber || ""),
     });
@@ -578,6 +607,17 @@ export default function WashEntriesPage() {
         label: String(e.name),
       })),
     [employees]
+  );
+
+  const bankOptions = useMemo(
+    () =>
+      bankAccounts
+        .filter((b) => b.active !== false)
+        .map((b) => ({
+          value: String(b._id),
+          label: `${String(b.bankName)} - ${String(b.accountName)}${b.accountNumber ? ` (${String(b.accountNumber)})` : ""}`,
+        })),
+    [bankAccounts]
   );
 
   const paymentTypeOptions = [
@@ -1355,27 +1395,68 @@ export default function WashEntriesPage() {
             </div>
 
             {form.paymentType === "immediate" ? (
-              <div className={`erp-field-group ${fieldErrors.paymentMethod ? "erp-field-group--error" : ""}`}>
-                <label>Counter Payment Method <span className="erp-required-star">*</span></label>
-                <ErpSelect
-                  value={String(form.paymentMethod)}
-                  hasError={Boolean(fieldErrors.paymentMethod)}
-                  options={paymentMethodOptions}
-                  onChange={(val) => {
-                    setForm((prev) => ({ ...prev, paymentMethod: val }));
-                    if (fieldErrors.paymentMethod) {
-                      setFieldErrors((prev) => {
-                        const next = { ...prev };
-                        delete next.paymentMethod;
+              <>
+                <div className={`erp-field-group ${fieldErrors.paymentMethod ? "erp-field-group--error" : ""}`}>
+                  <label>Counter Payment Method <span className="erp-required-star">*</span></label>
+                  <ErpSelect
+                    value={String(form.paymentMethod)}
+                    hasError={Boolean(fieldErrors.paymentMethod)}
+                    options={paymentMethodOptions}
+                    onChange={(val) => {
+                      setForm((prev) => {
+                        const next: Record<string, string | number | boolean | undefined> = { ...prev, paymentMethod: val };
+                        if ((val === "bank" || val === "upi") && !next.bankAccountId && bankOptions.length > 0) {
+                          next.bankAccountId = bankOptions[0].value;
+                        } else if (val === "cash") {
+                          delete next.bankAccountId;
+                        }
                         return next;
                       });
-                    }
-                  }}
-                />
-                {fieldErrors.paymentMethod && (
-                  <span className="erp-field-error-msg">{fieldErrors.paymentMethod}</span>
-                )}
-              </div>
+                      if (fieldErrors.paymentMethod || fieldErrors.bankAccountId) {
+                        setFieldErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.paymentMethod;
+                          delete next.bankAccountId;
+                          return next;
+                        });
+                      }
+                    }}
+                  />
+                  {fieldErrors.paymentMethod && (
+                    <span className="erp-field-error-msg">{fieldErrors.paymentMethod}</span>
+                  )}
+                </div>
+
+                {["bank", "upi"].includes(String(form.paymentMethod)) ? (
+                  <div className={`erp-field-group ${fieldErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
+                    <label>Deposit To Bank Account <span className="erp-required-star">*</span></label>
+                    <ErpSelect
+                      value={String(form.bankAccountId || "")}
+                      hasError={Boolean(fieldErrors.bankAccountId)}
+                      options={bankOptions}
+                      placeholder="-- Select Bank Account --"
+                      onAddNew={(query) => {
+                        setBankSearch(query || "");
+                        setShowBankModal(true);
+                      }}
+                      addNewLabel="Add Bank Account"
+                      onChange={(val) => {
+                        setForm((prev) => ({ ...prev, bankAccountId: val }));
+                        if (fieldErrors.bankAccountId) {
+                          setFieldErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.bankAccountId;
+                            return next;
+                          });
+                        }
+                      }}
+                    />
+                    {fieldErrors.bankAccountId && (
+                      <span className="erp-field-error-msg">{fieldErrors.bankAccountId}</span>
+                    )}
+                  </div>
+                ) : null}
+              </>
             ) : (
               <div
                 className="erp-field-group"
@@ -1484,6 +1565,13 @@ export default function WashEntriesPage() {
         onClose={() => setShowEmployeeModal(false)}
         onSuccess={handleEmployeeCreated}
         initialName={employeeSearch}
+      />
+
+      <QuickBankAccountModal
+        isOpen={showBankModal}
+        onClose={() => setShowBankModal(false)}
+        onSuccess={handleBankAccountCreated}
+        initialName={bankSearch}
       />
     </div>
   );
