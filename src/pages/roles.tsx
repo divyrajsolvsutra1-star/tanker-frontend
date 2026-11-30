@@ -313,6 +313,7 @@ export default function RolesPage() {
                   </tr>
                 )}
                 {settings.roles.map((role) => {
+                  const isOwnerAdmin = role.role === "owner_admin";
                   const grantedActions = Object.values(role.permissions).reduce(
                     (total, actions) => total + actions.length,
                     0,
@@ -324,17 +325,27 @@ export default function RolesPage() {
                   return (
                     <tr key={role.role} style={{ borderTop: "1px solid #e2e8f0" }}>
                       <th scope="row" style={{ padding: "16px 20px", color: "#0f172a", fontSize: "14px" }}>
-                        {role.name}
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <span>{role.name}</span>
+                          {isOwnerAdmin && (
+                            <span className="erp-pill erp-pill--company" style={{ fontSize: "10.5px" }}>
+                              Protected System Role
+                            </span>
+                          )}
+                        </div>
                       </th>
                       <td style={{ padding: "16px 20px", color: "#64748b", fontSize: "13px" }}>
-                        {grantedModules} modules - {grantedActions} actions
+                        {isOwnerAdmin
+                          ? "Full Access (Unrestricted)"
+                          : `${grantedModules} modules - ${grantedActions} actions`}
                       </td>
                       <td style={{ padding: "16px 20px", textAlign: "right" }}>
                         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
                           <IconActionButton
                             action="edit"
                             onClick={() => openRoleDialog(role)}
-                            title="Edit role name"
+                            title={isOwnerAdmin ? "The Owner/Admin role cannot be edited." : "Edit role name"}
+                            disabled={isOwnerAdmin}
                           />
                           <button
                             type="button"
@@ -349,7 +360,8 @@ export default function RolesPage() {
                               setErrorMessage("");
                               setRoleToDelete(role);
                             }}
-                            title="Delete role"
+                            title={isOwnerAdmin ? "The Owner/Admin role cannot be deleted." : "Delete role"}
+                            disabled={isOwnerAdmin}
                           />
                         </div>
                       </td>
@@ -402,6 +414,26 @@ export default function RolesPage() {
                 </div>
               )}
 
+              {selectedRole.role === "owner_admin" && (
+                <div
+                  className="erp-alert erp-alert--success"
+                  style={{
+                    marginBottom: "16px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    background: "#f0fdf4",
+                    border: "1px solid #bbf7d0",
+                    color: "#166534",
+                  }}
+                >
+                  <span style={{ fontSize: "16px" }}>🔒</span>
+                  <div>
+                    <strong>Protected System Role:</strong> Owner / Admin has permanent, unrestricted authorization to all modules and actions. These permissions cannot be edited or removed.
+                  </div>
+                </div>
+              )}
+
               {/* 1. SEPARATE DASHBOARD CARD - Read-Only Access, NO CRUD Checkboxes */}
               {settings.modules.includes("dashboard") && (
                 <div
@@ -439,19 +471,21 @@ export default function RolesPage() {
                       gap: "8px",
                       fontSize: "13px",
                       fontWeight: 700,
-                      color: (permissionsDraft?.["dashboard"] ?? []).includes("read") ? "#0f766e" : "#64748b",
+                      color: (permissionsDraft?.["dashboard"] ?? []).includes("read") || selectedRole.role === "owner_admin" ? "#0f766e" : "#64748b",
                       background: "#ffffff",
                       padding: "8px 16px",
                       borderRadius: "8px",
-                      border: `1.5px solid ${(permissionsDraft?.["dashboard"] ?? []).includes("read") ? "#0f766e" : "#cbd5e1"}`,
-                      cursor: "pointer",
+                      border: `1.5px solid ${(permissionsDraft?.["dashboard"] ?? []).includes("read") || selectedRole.role === "owner_admin" ? "#0f766e" : "#cbd5e1"}`,
+                      cursor: selectedRole.role === "owner_admin" ? "not-allowed" : "pointer",
                       boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
                       userSelect: "none",
+                      opacity: selectedRole.role === "owner_admin" ? 0.85 : 1,
                     }}
                   >
                     <input
                       type="checkbox"
-                      checked={(permissionsDraft?.["dashboard"] ?? []).includes("read")}
+                      checked={(permissionsDraft?.["dashboard"] ?? []).includes("read") || selectedRole.role === "owner_admin"}
+                      disabled={selectedRole.role === "owner_admin"}
                       onChange={(event) =>
                         togglePermission(
                           selectedRole.role,
@@ -488,7 +522,8 @@ export default function RolesPage() {
                   .filter((m) => m !== "dashboard")
                   .map((moduleName) => {
                     const moduleActions = permissionsDraft?.[moduleName] ?? [];
-                    const allCrudChecked = CRUD_ACTIONS.every((a) => moduleActions.includes(a.key));
+                    const isOwnerAdmin = selectedRole.role === "owner_admin";
+                    const allCrudChecked = isOwnerAdmin || CRUD_ACTIONS.every((a) => moduleActions.includes(a.key));
 
                     return (
                       <fieldset
@@ -513,27 +548,29 @@ export default function RolesPage() {
                           }}
                         >
                           <span>{moduleLabels[moduleName] ?? moduleName}</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleModuleAll(selectedRole.role, moduleName, !allCrudChecked)
-                            }
-                            style={{
-                              border: "none",
-                              background: "none",
-                              color: allCrudChecked ? "#dc2626" : "#0f766e",
-                              fontSize: "11px",
-                              cursor: "pointer",
-                              fontWeight: 600,
-                              padding: "0 4px",
-                            }}
-                          >
-                            {allCrudChecked ? "Clear" : "All"}
-                          </button>
+                          {!isOwnerAdmin && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                toggleModuleAll(selectedRole.role, moduleName, !allCrudChecked)
+                              }
+                              style={{
+                                border: "none",
+                                background: "none",
+                                color: allCrudChecked ? "#dc2626" : "#0f766e",
+                                fontSize: "11px",
+                                cursor: "pointer",
+                                fontWeight: 600,
+                                padding: "0 4px",
+                              }}
+                            >
+                              {allCrudChecked ? "Clear" : "All"}
+                            </button>
+                          )}
                         </legend>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
                           {CRUD_ACTIONS.map((action) => {
-                            const isChecked = moduleActions.includes(action.key);
+                            const isChecked = isOwnerAdmin || moduleActions.includes(action.key);
                             return (
                               <label
                                 key={action.key}
@@ -547,15 +584,17 @@ export default function RolesPage() {
                                   border: `1.5px solid ${isChecked ? "#0f766e" : "#e2e8f0"}`,
                                   padding: "5px 10px",
                                   borderRadius: "6px",
-                                  cursor: "pointer",
+                                  cursor: isOwnerAdmin ? "not-allowed" : "pointer",
                                   userSelect: "none",
                                   fontWeight: isChecked ? 700 : 500,
                                   transition: "all 0.15s ease",
+                                  opacity: isOwnerAdmin ? 0.85 : 1,
                                 }}
                               >
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
+                                  disabled={isOwnerAdmin}
                                   onChange={(event) =>
                                     togglePermission(
                                       selectedRole.role,
@@ -584,12 +623,12 @@ export default function RolesPage() {
                 onClick={closePermissions}
                 disabled={savingRole !== null}
               >
-                Cancel
+                Close
               </button>
               <button
                 type="button"
                 className="erp-btn erp-btn--primary"
-                disabled={savingRole !== null}
+                disabled={selectedRole.role === "owner_admin" || savingRole !== null}
                 onClick={() =>
                   void savePermissions({
                     role: selectedRole.role,
@@ -598,7 +637,11 @@ export default function RolesPage() {
                   })
                 }
               >
-                {savingRole === selectedRole.role ? "Saving..." : "Save permissions"}
+                {selectedRole.role === "owner_admin"
+                  ? "Permissions Locked (Full Access)"
+                  : savingRole === selectedRole.role
+                  ? "Saving..."
+                  : "Save permissions"}
               </button>
             </footer>
           </section>
