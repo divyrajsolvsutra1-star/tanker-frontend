@@ -385,8 +385,14 @@ export default function UsersPage() {
             )}
             <IconActionButton
               action="delete"
-              title={u.id === user?.id ? "You cannot delete your own account." : "Delete user account"}
-              disabled={u.id === user?.id || isDeleting}
+              title={
+                u.id === user?.id
+                  ? "You cannot delete your own account."
+                  : u.role === "owner_admin"
+                  ? "Owner / Admin accounts cannot be deleted."
+                  : "Delete user account"
+              }
+              disabled={u.id === user?.id || isDeleting || u.role === "owner_admin"}
               onClick={() => {
                 setDeleteErrorMessage("");
                 setPendingDeleteUser(u);
