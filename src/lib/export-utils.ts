@@ -24,6 +24,14 @@ function cellText(value: string | number | boolean | null | undefined): string {
   return String(value);
 }
 
+function sanitizePdfText(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "-";
+  return String(value)
+    .replace(/[\u20B9₹]\s?/g, "Rs. ")
+    .replace(/[\u2212]/g, "-")
+    .trim();
+}
+
 function slugify(value: string): string {
   return value.trim().replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
 }
@@ -61,67 +69,126 @@ export async function exportToPdf(options: PrintDataOptions) {
     year: "numeric",
   })} at ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}`;
 
-  // Letterhead
+  // Letterhead Top Banner
   doc.setFillColor(15, 118, 110);
-  doc.rect(marginX, 34, 18, 18, "F");
+  doc.rect(marginX, 32, 20, 20, "F");
   doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold").setFontSize(11);
-  doc.text("T", marginX + 9, 47, { align: "center" });
+  doc.setFont("helvetica", "bold").setFontSize(12);
+  doc.text("T", marginX + 10, 46, { align: "center" });
 
   doc.setTextColor(15, 23, 42);
   doc.setFont("helvetica", "bold").setFontSize(13);
-  doc.text("TANKER WASH MANAGEMENT", marginX + 26, 46);
+  doc.text("TANKER WASH MANAGEMENT", marginX + 28, 44);
   doc.setFont("helvetica", "normal").setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  doc.text(subtitle.toUpperCase(), marginX + 26, 57);
+  doc.text(sanitizePdfText(subtitle).toUpperCase(), marginX + 28, 55);
 
   doc.setFontSize(8).setTextColor(71, 85, 105);
-  doc.text(`Generated: ${generatedAt}`, pageWidth - marginX, 44, { align: "right" });
-  doc.text(`Total Records: ${rows.length}`, pageWidth - marginX, 55, { align: "right" });
+  doc.text(`Generated: ${generatedAt}`, pageWidth - marginX, 43, { align: "right" });
+  doc.text(`Total Records: ${rows.length}`, pageWidth - marginX, 54, { align: "right" });
 
   doc.setDrawColor(15, 118, 110).setLineWidth(1.2);
-  doc.line(marginX, 66, pageWidth - marginX, 66);
+  doc.line(marginX, 64, pageWidth - marginX, 64);
 
-  // Title + metadata
-  doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(15, 23, 42);
-  doc.text(title, marginX, 84);
+  // Document Title
+  doc.setFont("helvetica", "bold").setFontSize(12).setTextColor(15, 23, 42);
+  doc.text(sanitizePdfText(title), marginX, 80);
 
-  let cursorY = 84;
+  let cursorY = 88;
   const metaEntries = Object.entries(metadata).filter(
     ([, v]) => v !== undefined && v !== null && v !== "",
   );
+
+  // Clean structured Metadata Card
   if (metaEntries.length > 0) {
-    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(71, 85, 105);
-    const metaLine = metaEntries.map(([k, v]) => `${k}: ${v}`).join("   |   ");
-    const wrapped = doc.splitTextToSize(metaLine, pageWidth - marginX * 2);
-    doc.text(wrapped, marginX, 98);
-    cursorY = 98 + wrapped.length * 10;
+    const metaBoxWidth = pageWidth - marginX * 2;
+    const cols = landscape || metaEntries.length >= 4 ? 3 : metaEntries.length >= 2 ? 2 : 1;
+    const colWidth = metaBoxWidth / cols;
+    const rowHeight = 15;
+    const numRows = Math.ceil(metaEntries.length / cols);
+    const metaBoxHeight = numRows * rowHeight + 10;
+
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.6);
+    doc.roundedRect(marginX, cursorY, metaBoxWidth, metaBoxHeight, 3, 3, "FD");
+
+    metaEntries.forEach(([key, val], idx) => {
+      const colIndex = idx % cols;
+      const rowIndex = Math.floor(idx / cols);
+      const itemX = marginX + 10 + colIndex * colWidth;
+      const itemY = cursorY + 11 + rowIndex * rowHeight;
+
+      doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(71, 85, 105);
+      const keyText = `${key}: `;
+      doc.text(keyText, itemX, itemY);
+
+      const keyWidth = doc.getTextWidth(keyText);
+      doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(15, 23, 42);
+      doc.text(sanitizePdfText(val), itemX + keyWidth, itemY);
+    });
+
+    cursorY += metaBoxHeight + 8;
   }
 
+  // Data Table with signature Dark Teal headers & clean borders
   autoTable(doc, {
-    startY: cursorY + 12,
-    head: [columns.map((c) => c.header)],
-    body: rows.map((row) => row.map(cellText)),
+    startY: cursorY + 4,
+    head: [columns.map((c) => sanitizePdfText(c.header))],
+    body: rows.map((row) => row.map(sanitizePdfText)),
     margin: { left: marginX, right: marginX },
-    styles: { fontSize: 8, cellPadding: 5, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: 0.5 },
-    headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 8 },
+    styles: {
+      fontSize: 8,
+      cellPadding: { top: 5, bottom: 5, left: 6, right: 6 },
+      textColor: [30, 41, 59],
+      lineColor: [226, 232, 240],
+      lineWidth: 0.5,
+    },
+    headStyles: {
+      fillColor: [15, 118, 110], // Primary brand dark teal
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+      fontSize: 8,
+      cellPadding: { top: 6, bottom: 6, left: 6, right: 6 },
+    },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: Object.fromEntries(
       columns.map((c, i) => [i, { halign: c.align ?? "left" }]),
     ),
   });
 
-  // Summary block, right-aligned under the table
+  // Summary block: clean bordered card aligned to right margin
   if (summaryRows.length > 0) {
     const afterTableY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY;
-    let y = afterTableY + 18;
-    for (const row of summaryRows) {
-      doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(71, 85, 105);
-      doc.text(`${row.label}:`, pageWidth - marginX - 130, y, { align: "right" });
-      doc.setTextColor(15, 118, 110);
-      doc.text(String(row.value), pageWidth - marginX, y, { align: "right" });
-      y += 14;
-    }
+    const summaryWidth = landscape ? 260 : 230;
+    const summaryStartX = pageWidth - marginX - summaryWidth;
+
+    autoTable(doc, {
+      startY: afterTableY + 12,
+      margin: { left: summaryStartX, right: marginX },
+      body: summaryRows.map((s) => [
+        s.label,
+        sanitizePdfText(s.value),
+      ]),
+      styles: {
+        fontSize: 8,
+        cellPadding: { top: 4.5, bottom: 4.5, left: 8, right: 8 },
+        lineColor: [226, 232, 240],
+        lineWidth: 0.5,
+      },
+      columnStyles: {
+        0: { halign: "left", fontStyle: "bold", textColor: [71, 85, 105], cellWidth: summaryWidth * 0.55 },
+        1: { halign: "right", fontStyle: "bold", textColor: [15, 23, 42], cellWidth: summaryWidth * 0.45 },
+      },
+      didParseCell: (data) => {
+        // Highlight the final total/closing balance row
+        if (data.row.index === summaryRows.length - 1) {
+          data.cell.styles.fillColor = [240, 253, 250]; // Soft teal
+          data.cell.styles.textColor = [15, 118, 110]; // Brand teal
+          data.cell.styles.fontSize = 8.5;
+        }
+      },
+    });
   }
 
   // Footer on every page
@@ -265,14 +332,14 @@ export function printDataDocument(options: PrintDataOptions) {
   const summaryHtml =
     summaryRows.length > 0
       ? `
-      <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
-        <table style="border-collapse: collapse; min-width: 260px;">
+      <div style="margin-top: 16px; display: flex; justify-content: flex-end;">
+        <table style="border-collapse: collapse; min-width: 270px; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #ffffff;">
           ${summaryRows
             .map(
-              (s) => `
-            <tr>
-              <td style="padding: 6px 12px; font-size: 12px; font-weight: 600; color: #475569; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.label}:</td>
-              <td style="padding: 6px 12px; font-size: 13px; font-weight: 700; color: #0f766e; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.value}</td>
+              (s, idx) => `
+            <tr style="${idx === summaryRows.length - 1 ? 'background: #f0fdfa;' : idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
+              <td style="padding: 7px 14px; font-size: 12px; font-weight: 600; color: #475569; text-align: left; border-bottom: 1px solid #e2e8f0;">${s.label}:</td>
+              <td style="padding: 7px 14px; font-size: 13px; font-weight: 700; color: ${idx === summaryRows.length - 1 ? '#0f766e' : '#0f172a'}; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.value}</td>
             </tr>`
             )
             .join("")}
