@@ -5,6 +5,9 @@ interface ErpDrawerProps {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  maxWidth?: string | number;
+  className?: string;
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -13,13 +16,24 @@ export default function ErpDrawer({
   onClose,
   title,
   subtitle,
+  maxWidth,
+  className,
+  footer,
   children,
 }: ErpDrawerProps) {
   if (!isOpen) return null;
 
+  const panelStyle = maxWidth
+    ? { maxWidth: typeof maxWidth === "number" ? `${maxWidth}px` : maxWidth }
+    : undefined;
+
   return (
     <div className="erp-drawer-backdrop" onClick={onClose}>
-      <div className="erp-drawer-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`erp-drawer-panel ${className || ""}`}
+        style={panelStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="erp-drawer-header">
           <div>
             <h2>{title}</h2>
@@ -35,6 +49,7 @@ export default function ErpDrawer({
           </button>
         </div>
         {children}
+        {footer && <div className="erp-drawer-footer">{footer}</div>}
       </div>
     </div>
   );

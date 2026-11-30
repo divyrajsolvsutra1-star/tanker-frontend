@@ -739,96 +739,165 @@ export default function BankAccountsPage() {
       <ErpDrawer
         isOpen={Boolean(selectedPassbookAccount)}
         onClose={() => setSelectedPassbookAccount(null)}
-        title={`Passbook: ${selectedPassbookAccount?.bankName || ""}`}
-        subtitle={`Account: ${selectedPassbookAccount?.accountName || ""} ${
-          selectedPassbookAccount?.accountNumber ? `· A/C: ${selectedPassbookAccount.accountNumber}` : ""
-        }`}
+        title={`Passbook Statement: ${selectedPassbookAccount?.bankName || ""}`}
+        subtitle={`Account Holder: ${selectedPassbookAccount?.accountName || ""}`}
+        maxWidth={880}
+        footer={
+          selectedPassbookAccount && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                width: "100%",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+                <span style={{ color: "#64748b" }}>Current Balance:</span>
+                <span
+                  style={{
+                    fontWeight: 700,
+                    color: (selectedPassbookAccount.closingBalance || 0) < 0 ? "#dc2626" : "#0f766e",
+                    fontSize: "15px",
+                  }}
+                >
+                  {money(selectedPassbookAccount.closingBalance || 0)}
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  onClick={() => exportPassbookPdf("print")}
+                  disabled={filteredPassbookTransactions.length === 0}
+                >
+                  <PrintIcon size={14} /> Print
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  onClick={() => exportPassbookPdf("pdf")}
+                  disabled={filteredPassbookTransactions.length === 0}
+                >
+                  <PdfIcon size={14} /> Download PDF
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--primary"
+                  onClick={() => setSelectedPassbookAccount(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          )
+        }
       >
         {selectedPassbookAccount && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div
+            style={{
+              padding: "20px 24px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "18px",
+              flex: 1,
+              overflowY: "auto",
+              background: "#f8fafc",
+            }}
+          >
+            {/* Account Info Header Strip */}
+            <div
+              style={{
+                background: "#ffffff",
+                border: "1px solid #e2e8f0",
+                borderRadius: "10px",
+                padding: "14px 18px",
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
+                  {selectedPassbookAccount.bankName}
+                </div>
+                <div style={{ fontSize: "12.5px", color: "#64748b", marginTop: "3px" }}>
+                  A/C Name: <strong>{selectedPassbookAccount.accountName}</strong>
+                  {selectedPassbookAccount.accountNumber && (
+                    <span> · A/C No: <strong style={{ fontFamily: "monospace", color: "#334155" }}>{selectedPassbookAccount.accountNumber}</strong></span>
+                  )}
+                  {selectedPassbookAccount.ifsc && (
+                    <span> · IFSC: <strong style={{ fontFamily: "monospace", color: "#334155" }}>{selectedPassbookAccount.ifsc}</strong></span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <ErpStatusBadge status={selectedPassbookAccount.active === false ? "inactive" : "active"} />
+              </div>
+            </div>
+
             {/* KPI Summary Cards */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "10px" }}>
-              <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "10px 12px" }}>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#64748b" }}>OPENING</span>
-                <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", marginTop: "2px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "12px" }}>
+              <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "10px", padding: "12px 16px", boxShadow: "0 1px 2px rgba(0,0,0,0.03)" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#64748b", letterSpacing: "0.03em" }}>OPENING BALANCE</span>
+                <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a", marginTop: "4px" }}>
                   {money(selectedPassbookAccount.openingBalance || 0)}
                 </div>
               </div>
-              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", padding: "10px 12px" }}>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#15803d" }}>TOTAL IN</span>
-                <div style={{ fontSize: "14px", fontWeight: 700, color: "#15803d", marginTop: "2px" }}>
+              <div style={{ background: "#ffffff", border: "1px solid #bbf7d0", borderRadius: "10px", padding: "12px 16px", boxShadow: "0 1px 2px rgba(0,0,0,0.03)" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#15803d", letterSpacing: "0.03em" }}>TOTAL RECEIVED (IN)</span>
+                <div style={{ fontSize: "16px", fontWeight: 700, color: "#15803d", marginTop: "4px" }}>
                   + {money(selectedPassbookAccount.totalIn || 0)}
                 </div>
               </div>
-              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "10px 12px" }}>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#b91c1c" }}>TOTAL OUT</span>
-                <div style={{ fontSize: "14px", fontWeight: 700, color: "#b91c1c", marginTop: "2px" }}>
+              <div style={{ background: "#ffffff", border: "1px solid #fecaca", borderRadius: "10px", padding: "12px 16px", boxShadow: "0 1px 2px rgba(0,0,0,0.03)" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#b91c1c", letterSpacing: "0.03em" }}>TOTAL PAID OUT (OUT)</span>
+                <div style={{ fontSize: "16px", fontWeight: 700, color: "#b91c1c", marginTop: "4px" }}>
                   − {money(selectedPassbookAccount.totalOut || 0)}
                 </div>
               </div>
-              <div style={{ background: "#f0fdfa", border: "1px solid #99f6e4", borderRadius: "8px", padding: "10px 12px" }}>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#0f766e" }}>CLOSING BALANCE</span>
-                <div style={{ fontSize: "15px", fontWeight: 800, color: "#0f766e", marginTop: "2px" }}>
+              <div style={{ background: "#ffffff", border: "1.5px solid #0f766e", borderRadius: "10px", padding: "12px 16px", boxShadow: "0 1px 3px rgba(15, 118, 110, 0.08)" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#0f766e", letterSpacing: "0.03em" }}>NET BALANCE</span>
+                <div style={{ fontSize: "17px", fontWeight: 800, color: "#0f766e", marginTop: "4px" }}>
                   {money(selectedPassbookAccount.closingBalance || 0)}
                 </div>
               </div>
             </div>
 
-            {/* Passbook Controls: Search, Filter, Export */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                <input
-                  type="text"
-                  className="erp-input"
-                  style={{ flex: "1 1 200px", height: "36px", fontSize: "12.5px" }}
-                  placeholder="Search particulars, category, or amount..."
-                  value={passbookSearch}
-                  onChange={(e) => {
-                    setPassbookSearch(e.target.value);
-                    setPassbookPage(1);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="erp-btn erp-btn--secondary"
-                  style={{ height: "36px", fontSize: "12px", padding: "0 10px" }}
-                  onClick={exportPassbookCsv}
-                  disabled={filteredPassbookTransactions.length === 0}
-                  title="Download CSV"
-                >
-                  <DownloadIcon size={14} /> CSV
-                </button>
-                <button
-                  type="button"
-                  className="erp-btn erp-btn--secondary"
-                  style={{ height: "36px", fontSize: "12px", padding: "0 10px" }}
-                  onClick={() => exportPassbookPdf("pdf")}
-                  disabled={filteredPassbookTransactions.length === 0}
-                  title="Download PDF"
-                >
-                  <PdfIcon size={14} /> PDF
-                </button>
-                <button
-                  type="button"
-                  className="erp-btn erp-btn--secondary"
-                  style={{ height: "36px", fontSize: "12px", padding: "0 10px" }}
-                  onClick={() => exportPassbookPdf("print")}
-                  disabled={filteredPassbookTransactions.length === 0}
-                  title="Print Passbook"
-                >
-                  <PrintIcon size={14} /> Print
-                </button>
-              </div>
-
+            {/* Passbook Controls: Filter Tabs, Search, Export */}
+            <div
+              style={{
+                background: "#ffffff",
+                border: "1px solid #e2e8f0",
+                borderRadius: "10px",
+                padding: "12px 16px",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+              }}
+            >
               {/* Filter Pills */}
               <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
                 {(["all", "in", "out"] as const).map((filterType) => {
+                  const count =
+                    filterType === "all"
+                      ? selectedPassbookAccount.recent.length
+                      : filterType === "in"
+                      ? selectedPassbookAccount.recent.filter((r) => r.direction === "in").length
+                      : selectedPassbookAccount.recent.filter((r) => r.direction === "out").length;
                   const label =
                     filterType === "all"
-                      ? `All (${selectedPassbookAccount.recent.length})`
+                      ? `All (${count})`
                       : filterType === "in"
-                      ? `Money In (+)`
-                      : `Money Out (−)`;
+                      ? `Money In (${count})`
+                      : `Money Out (${count})`;
+                  const isSel = passbookFilter === filterType;
                   return (
                     <button
                       key={filterType}
@@ -838,15 +907,16 @@ export default function BankAccountsPage() {
                         setPassbookPage(1);
                       }}
                       style={{
-                        padding: "3px 10px",
+                        padding: "5px 12px",
                         borderRadius: "6px",
                         fontSize: "12px",
                         fontWeight: 600,
                         cursor: "pointer",
                         border: "1px solid",
-                        backgroundColor: passbookFilter === filterType ? "#0f766e" : "#ffffff",
-                        borderColor: passbookFilter === filterType ? "#0f766e" : "#cbd5e1",
-                        color: passbookFilter === filterType ? "#ffffff" : "#475569",
+                        backgroundColor: isSel ? "#0f766e" : "#f1f5f9",
+                        borderColor: isSel ? "#0f766e" : "#e2e8f0",
+                        color: isSel ? "#ffffff" : "#475569",
+                        transition: "all 0.15s ease",
                       }}
                     >
                       {label}
@@ -854,56 +924,181 @@ export default function BankAccountsPage() {
                   );
                 })}
               </div>
+
+              {/* Search & Actions */}
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", flex: "1 1 260px", justifyContent: "flex-end" }}>
+                <input
+                  type="text"
+                  className="erp-input"
+                  style={{ maxWidth: "260px", height: "34px", fontSize: "12.5px" }}
+                  placeholder="Search particulars, category..."
+                  value={passbookSearch}
+                  onChange={(e) => {
+                    setPassbookSearch(e.target.value);
+                    setPassbookPage(1);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  style={{ height: "34px", fontSize: "12px", padding: "0 10px" }}
+                  onClick={exportPassbookCsv}
+                  disabled={filteredPassbookTransactions.length === 0}
+                  title="Download CSV"
+                >
+                  <DownloadIcon size={14} /> CSV
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  style={{ height: "34px", fontSize: "12px", padding: "0 10px" }}
+                  onClick={() => exportPassbookPdf("pdf")}
+                  disabled={filteredPassbookTransactions.length === 0}
+                  title="Download PDF"
+                >
+                  <PdfIcon size={14} /> PDF
+                </button>
+              </div>
             </div>
 
-            {/* Transactions Table */}
-            <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12.5px" }}>
-                <thead>
-                  <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #cbd5e1", color: "#475569" }}>
-                    <th style={{ padding: "10px 12px", textAlign: "left" }}>DATE</th>
-                    <th style={{ padding: "10px 12px", textAlign: "left" }}>PARTICULARS</th>
-                    <th style={{ padding: "10px 12px", textAlign: "left" }}>CATEGORY</th>
-                    <th style={{ padding: "10px 12px", textAlign: "right" }}>AMOUNT</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {paginatedPassbookTransactions.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>
-                        No transactions found matching your criteria.
-                      </td>
+            {/* Transactions Table inside an ERP Card */}
+            <div
+              style={{
+                background: "#ffffff",
+                border: "1px solid #e2e8f0",
+                borderRadius: "10px",
+                overflow: "hidden",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+                display: "flex",
+                flexDirection: "column",
+                minHeight: "220px",
+              }}
+            >
+              <div style={{ overflowX: "auto", flex: 1 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12.5px" }}>
+                  <thead>
+                    <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #e2e8f0", color: "#475569" }}>
+                      <th style={{ padding: "11px 16px", textAlign: "left", fontWeight: 700, fontSize: "11px" }}>DATE</th>
+                      <th style={{ padding: "11px 16px", textAlign: "left", fontWeight: 700, fontSize: "11px" }}>PARTICULARS</th>
+                      <th style={{ padding: "11px 16px", textAlign: "left", fontWeight: 700, fontSize: "11px" }}>CATEGORY</th>
+                      <th style={{ padding: "11px 16px", textAlign: "center", fontWeight: 700, fontSize: "11px" }}>FLOW</th>
+                      <th style={{ padding: "11px 16px", textAlign: "right", fontWeight: 700, fontSize: "11px" }}>AMOUNT</th>
                     </tr>
-                  ) : (
-                    paginatedPassbookTransactions.map((m, i) => (
-                      <tr key={`${m.date}-${i}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                        <td style={{ padding: "9px 12px", whiteSpace: "nowrap" }}>
-                          {m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-"}
-                        </td>
-                        <td style={{ padding: "9px 12px", fontWeight: 500, color: "#0f172a" }}>
-                          {m.description || "-"}
-                        </td>
-                        <td style={{ padding: "9px 12px", color: "#64748b" }}>
-                          <span className="erp-pill erp-pill--company" style={{ fontSize: "10.5px" }}>
-                            {m.source}
-                          </span>
-                        </td>
-                        <td style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
-                          <span
-                            className="erp-cell-number"
-                            style={{
-                              color: m.direction === "in" ? "#059669" : "#dc2626",
-                              fontWeight: 700,
-                            }}
-                          >
-                            {m.direction === "in" ? "+" : "−"} {money(m.amount)}
-                          </span>
+                  </thead>
+                  <tbody>
+                    {paginatedPassbookTransactions.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: "48px 20px", textAlign: "center", color: "#64748b" }}>
+                          <div style={{ fontSize: "14px", fontWeight: 600, color: "#334155", marginBottom: "4px" }}>
+                            No transactions found
+                          </div>
+                          <div style={{ fontSize: "12px" }}>
+                            {passbookSearch || passbookFilter !== "all"
+                              ? "No entries match your current search or filter."
+                              : "No transactions recorded for this account yet."}
+                          </div>
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      paginatedPassbookTransactions.map((m, i) => {
+                        const isIn = m.direction === "in";
+                        return (
+                          <tr
+                            key={`${m.date}-${i}`}
+                            style={{
+                              borderBottom: "1px solid #f1f5f9",
+                              transition: "background 0.12s ease",
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f8fafc")}
+                            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+                          >
+                            <td style={{ padding: "10px 16px", whiteSpace: "nowrap", color: "#334155" }}>
+                              {m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-"}
+                            </td>
+                            <td style={{ padding: "10px 16px", fontWeight: 500, color: "#0f172a" }}>
+                              {m.description || "-"}
+                            </td>
+                            <td style={{ padding: "10px 16px" }}>
+                              <span
+                                className="erp-pill"
+                                style={{
+                                  fontSize: "11px",
+                                  background: "#f1f5f9",
+                                  color: "#475569",
+                                  border: "1px solid #e2e8f0",
+                                }}
+                              >
+                                {m.source}
+                              </span>
+                            </td>
+                            <td style={{ padding: "10px 16px", textAlign: "center" }}>
+                              <span
+                                style={{
+                                  fontSize: "11px",
+                                  fontWeight: 700,
+                                  padding: "2px 8px",
+                                  borderRadius: "12px",
+                                  background: isIn ? "#dcfce7" : "#fee2e2",
+                                  color: isIn ? "#15803d" : "#b91c1c",
+                                }}
+                              >
+                                {isIn ? "Credit (+)" : "Debit (−)"}
+                              </span>
+                            </td>
+                            <td style={{ padding: "10px 16px", textAlign: "right", whiteSpace: "nowrap" }}>
+                              <span
+                                className="erp-cell-number"
+                                style={{
+                                  color: isIn ? "#059669" : "#dc2626",
+                                  fontWeight: 700,
+                                  fontSize: "13px",
+                                }}
+                              >
+                                {isIn ? "+" : "−"} {money(m.amount)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Summary Footer on the Card */}
+              <div
+                style={{
+                  background: "#f8fafc",
+                  borderTop: "1px solid #e2e8f0",
+                  padding: "10px 16px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  fontSize: "12px",
+                  color: "#64748b",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                }}
+              >
+                <div>
+                  Showing <strong>{filteredPassbookTransactions.length}</strong> transaction
+                  {filteredPassbookTransactions.length === 1 ? "" : "s"}
+                </div>
+                <div style={{ display: "flex", gap: "16px", flexWrap: "wrap" }}>
+                  <span>
+                    Total In:{" "}
+                    <strong style={{ color: "#15803d" }}>
+                      + {money(filteredPassbookTransactions.filter((r) => r.direction === "in").reduce((s, r) => s + r.amount, 0))}
+                    </strong>
+                  </span>
+                  <span>
+                    Total Out:{" "}
+                    <strong style={{ color: "#b91c1c" }}>
+                      − {money(filteredPassbookTransactions.filter((r) => r.direction === "out").reduce((s, r) => s + r.amount, 0))}
+                    </strong>
+                  </span>
+                </div>
+              </div>
             </div>
 
             {/* Pagination Controls */}
@@ -913,33 +1108,31 @@ export default function BankAccountsPage() {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  padding: "8px 0",
+                  padding: "4px 2px",
                   fontSize: "12.5px",
                   color: "#64748b",
                 }}
               >
                 <span>
-                  Showing {(passbookPage - 1) * PASSBOOK_PAGE_SIZE + 1} to{" "}
+                  Page <strong>{passbookPage}</strong> of <strong>{totalPassbookPages}</strong> (
+                  {(passbookPage - 1) * PASSBOOK_PAGE_SIZE + 1}–
                   {Math.min(passbookPage * PASSBOOK_PAGE_SIZE, filteredPassbookTransactions.length)} of{" "}
-                  {filteredPassbookTransactions.length} entries
+                  {filteredPassbookTransactions.length} items)
                 </span>
                 <div style={{ display: "flex", gap: "6px" }}>
                   <button
                     type="button"
                     className="erp-btn erp-btn--secondary"
-                    style={{ padding: "4px 10px", fontSize: "12px" }}
+                    style={{ padding: "4px 12px", fontSize: "12px" }}
                     onClick={() => setPassbookPage((p) => Math.max(1, p - 1))}
                     disabled={passbookPage === 1}
                   >
                     Previous
                   </button>
-                  <span style={{ padding: "4px 8px", fontWeight: 700, color: "#0f172a" }}>
-                    {passbookPage} / {totalPassbookPages}
-                  </span>
                   <button
                     type="button"
                     className="erp-btn erp-btn--secondary"
-                    style={{ padding: "4px 10px", fontSize: "12px" }}
+                    style={{ padding: "4px 12px", fontSize: "12px" }}
                     onClick={() => setPassbookPage((p) => Math.min(totalPassbookPages, p + 1))}
                     disabled={passbookPage === totalPassbookPages}
                   >
