@@ -5,6 +5,7 @@ import ErpToolbar from "@/components/common/ErpToolbar";
 import DataTable from "@/components/common/DataTable";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import { getBusinessResource } from "@/lib/api";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 
 export default function DailySalesPage() {
   const [entries, setEntries] = useState<Record<string, unknown>[]>([]);
@@ -105,6 +106,109 @@ export default function DailySalesPage() {
     },
   ];
 
+  const handleExportCsv = () => {
+    if (filteredEntries.length === 0) return;
+    const headers = ["Date", "Vehicle No", "Customer", "Wash Type", "Amount (₹)", "Status"];
+    const rows = filteredEntries.map((row) => {
+      const d = String(row.createdAt || row.date || "");
+      const c = row.customer as { name?: string } | undefined;
+      const w = row.washType as { name?: string } | undefined;
+      return [
+        d ? new Date(d).toLocaleDateString("en-IN") : "-",
+        String(row.vehicleNumber || "-"),
+        c?.name || String(row.customerId || "-"),
+        w?.name || "-",
+        Number(row.rate || row.amount || 0),
+        String(row.status || "-"),
+      ];
+    });
+    exportToCsv(`daily_sales_register_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportPdf = () => {
+    if (filteredEntries.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "date", header: "Date", align: "left" },
+      { id: "vehicle", header: "Vehicle No", align: "left" },
+      { id: "customer", header: "Customer", align: "left" },
+      { id: "washType", header: "Wash Type", align: "left" },
+      { id: "rate", header: "Amount (₹)", align: "right" },
+      { id: "status", header: "Status", align: "center" },
+    ];
+    const printRows = filteredEntries.map((row) => {
+      const d = String(row.createdAt || row.date || "");
+      const c = row.customer as { name?: string } | undefined;
+      const w = row.washType as { name?: string } | undefined;
+      return [
+        d ? new Date(d).toLocaleDateString("en-IN") : "-",
+        String(row.vehicleNumber || "-"),
+        c?.name || String(row.customerId || "-"),
+        w?.name || "-",
+        `₹ ${Number(row.rate || row.amount || 0).toLocaleString("en-IN")}`,
+        String(row.status || "-").toUpperCase(),
+      ];
+    });
+    const filteredTotal = filteredEntries.reduce((acc, r) => acc + Number(r.rate || r.amount || 0), 0);
+    printDataDocument({
+      title: "Daily Sales & Wash Register",
+      subtitle: "Operations Revenue & Turnover Log",
+      metadata: {
+        "Total Washes": filteredEntries.length,
+        "Completed Washes": completedCount,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Total Entries", value: filteredEntries.length },
+        { label: "Net Sales Value", value: `₹ ${filteredTotal.toLocaleString("en-IN")}` },
+      ],
+      action: "pdf",
+    });
+  };
+
+  const handlePrint = () => {
+    if (filteredEntries.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "date", header: "Date", align: "left" },
+      { id: "vehicle", header: "Vehicle No", align: "left" },
+      { id: "customer", header: "Customer", align: "left" },
+      { id: "washType", header: "Wash Type", align: "left" },
+      { id: "rate", header: "Amount (₹)", align: "right" },
+      { id: "status", header: "Status", align: "center" },
+    ];
+    const printRows = filteredEntries.map((row) => {
+      const d = String(row.createdAt || row.date || "");
+      const c = row.customer as { name?: string } | undefined;
+      const w = row.washType as { name?: string } | undefined;
+      return [
+        d ? new Date(d).toLocaleDateString("en-IN") : "-",
+        String(row.vehicleNumber || "-"),
+        c?.name || String(row.customerId || "-"),
+        w?.name || "-",
+        `₹ ${Number(row.rate || row.amount || 0).toLocaleString("en-IN")}`,
+        String(row.status || "-").toUpperCase(),
+      ];
+    });
+    const filteredTotal = filteredEntries.reduce((acc, r) => acc + Number(r.rate || r.amount || 0), 0);
+    printDataDocument({
+      title: "Daily Sales & Wash Register",
+      subtitle: "Operations Revenue & Turnover Log",
+      metadata: {
+        "Total Washes": filteredEntries.length,
+        "Completed Washes": completedCount,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Total Entries", value: filteredEntries.length },
+        { label: "Net Sales Value", value: `₹ ${filteredTotal.toLocaleString("en-IN")}` },
+      ],
+      action: "print",
+    });
+  };
+
   return (
     <div className="erp-module">
       <ErpPageHeader
@@ -121,6 +225,9 @@ export default function DailySalesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search vehicle, customer, or wash type..."
+          onExportCsv={filteredEntries.length > 0 ? handleExportCsv : undefined}
+          onExportPdf={filteredEntries.length > 0 ? handleExportPdf : undefined}
+          onPrint={filteredEntries.length > 0 ? handlePrint : undefined}
         />
 
         <div className="erp-table-container">
@@ -134,7 +241,6 @@ export default function DailySalesPage() {
         </div>
 
         <div className="erp-table-footer">
-          <span>Total of {filteredEntries.length} line(s)</span>
           <span className="erp-cell-number">
             Net Sales: ₹ {totalSales.toLocaleString("en-IN")}
           </span>

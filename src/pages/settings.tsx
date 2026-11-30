@@ -2,14 +2,13 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import Button from "@/components/common/Button";
-import { CheckCircleIcon } from "@/components/common/Icons";
 import { apiRequest } from "@/lib/api";
+import { toast } from "react-toastify";
 
 export default function SettingsPage() {
   const [businessName, setBusinessName] = useState("");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
-  const [saved, setSaved] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -32,7 +31,6 @@ export default function SettingsPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setSaved("");
     setLoading(true);
     try {
       await apiRequest("settings", {
@@ -43,9 +41,9 @@ export default function SettingsPage() {
           value: { businessName, address, phone },
         }),
       });
-      setSaved("Business profile and operational settings saved.");
+      toast.success("Business profile and operational settings saved.");
     } catch {
-      setSaved("Error saving settings.");
+      toast.error("Error saving settings.");
     } finally {
       setLoading(false);
     }
@@ -57,13 +55,6 @@ export default function SettingsPage() {
         title="Business Profile & Settings"
         description="Configure enterprise company name, operational terminal address, invoice headers and contact details."
       />
-
-      {saved && (
-        <div className="erp-alert erp-alert--success" role="status" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <CheckCircleIcon size={18} color="#0f766e" />
-          <span>{saved}</span>
-        </div>
-      )}
 
       <div className="erp-card" style={{ maxWidth: "680px", padding: "28px" }}>
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "18px" }}>

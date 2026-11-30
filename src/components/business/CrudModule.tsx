@@ -16,6 +16,7 @@ import {
   PlusIcon,
 } from "@/components/common/Icons";
 import IconActionButton from "@/components/common/IconActionButton";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import {
   ApiError,
   createBusinessResource,
@@ -23,6 +24,8 @@ import {
   getBusinessResource,
   updateBusinessResource,
 } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { toast } from "react-toastify";
 
 export type CrudField = {
   name: string;
@@ -50,7 +53,8 @@ type Props = {
   description: string;
   path: string;
   fields: CrudField[];
-  permission?: boolean;
+  /** Permission module this screen belongs to, e.g. "customers". Defaults to path. */
+  module?: string;
   registerSetValue?: (setter: (fieldName: string, value: string | number) => void) => void;
   registerOpenCreate?: (opener: () => void) => void;
   externalValues?: Record<string, string | number>;
@@ -61,17 +65,22 @@ export default function CrudModule({
   description,
   path,
   fields,
+  module: propModule,
   registerSetValue,
   registerOpenCreate,
   externalValues,
 }: Props) {
+  const module = propModule || (path === "expense-categories" ? "expenses" : path);
+  const { can, viewScope } = useAuth();
+  const canCreate = can(module, "create");
+  const canUpdate = can(module, "update");
+  const canDelete = can(module, "delete");
+  const scope = viewScope(module);
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [form, setForm] = useState<Record<string, string | number>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"all" | "active" | "inactive">("all");
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
   const [loading, setLoading] = useState(true);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -100,9 +109,8 @@ export default function CrudModule({
         limit: 100,
       });
       setItems("items" in result ? result.items : []);
-      setError("");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load records.");
+      toast.error(err instanceof ApiError ? err.message : "Could not load records.");
     } finally {
       setLoading(false);
     }
@@ -178,8 +186,6 @@ export default function CrudModule({
   const handleOpenCreate = useCallback(() => {
     setEditing(null);
     setForm({});
-    setError("");
-    setSaved("");
     setFieldErrors({});
     setIsDrawerOpen(true);
   }, []);
@@ -223,8 +229,6 @@ export default function CrudModule({
       }
     });
     setForm(next);
-    setError("");
-    setSaved("");
     setFieldErrors({});
     setIsDrawerOpen(true);
   }, [fields]);
@@ -238,8 +242,6 @@ export default function CrudModule({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError("");
-    setSaved("");
 
     // Required + format validation (client-side)
     const errors: Record<string, string> = {};
@@ -264,7 +266,7 @@ export default function CrudModule({
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      setError("Please correct the errors in the form before saving.");
+      toast.error("Please correct the errors in the form before saving.");
       return;
     }
 
@@ -274,10 +276,10 @@ export default function CrudModule({
       const body = { ...form };
       if (editing) {
         await updateBusinessResource(path, editing, body);
-        setSaved("Record updated successfully.");
+        toast.success("Record updated successfully.");
       } else {
         await createBusinessResource(path, body);
-        setSaved("Record created successfully.");
+        toast.success("Record created successfully.");
       }
       handleCloseDrawer();
       await load();
@@ -288,9 +290,9 @@ export default function CrudModule({
         } else if (err.message.toLowerCase().includes("plate") || err.message.toLowerCase().includes("vehicle")) {
           setFieldErrors((prev) => ({ ...prev, vehicleNumber: err.message }));
         }
-        setError(err.message);
+        toast.error(err.message);
       } else {
-        setError("Could not save record.");
+        toast.error("Could not save record.");
       }
     } finally {
       setIsSubmitting(false);
@@ -298,14 +300,12 @@ export default function CrudModule({
   }
 
   const deleteRecord = useCallback(async (id: string) => {
-    setError("");
-    setSaved("");
     try {
       await deleteBusinessResource(path, id);
-      setSaved("Record deleted permanently.");
+      toast.success("Record deleted permanently.");
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not delete record.");
+      toast.error(err instanceof ApiError ? err.message : "Could not delete record.");
     }
   }, [load, path]);
 
@@ -357,30 +357,114 @@ export default function CrudModule({
           return <ErpStatusBadge status={st} />;
         },
       },
-      {
-        id: "actions",
-        header: "ACTIONS",
-        align: "right" as const,
-        cell: (row: Record<string, unknown>) => {
-          const id = String(row._id);
-          return (
-            <div className="erp-table-actions">
-              <IconActionButton
-                action="edit"
-                onClick={() => handleOpenEdit(id, row)}
-                title="Edit record"
-              />
-              <IconActionButton
-                action="delete"
-                onClick={() => setPendingDeleteId(id)}
-                title="Permanently delete record"
-              />
-            </div>
-          );
-        },
-      },
+      ...(canUpdate || canDelete
+        ? [{
+            id: "actions",
+            header: "ACTIONS",
+            align: "right" as const,
+            cell: (row: Record<string, unknown>) => {
+              const id = String(row._id);
+              return (
+                <div className="erp-table-actions">
+                  {canUpdate && (
+                    <IconActionButton
+                      action="edit"
+                      onClick={() => handleOpenEdit(id, row)}
+                      title="Edit record"
+                    />
+                  )}
+                  {canDelete && (
+                    <IconActionButton
+                      action="delete"
+                      onClick={() => setPendingDeleteId(id)}
+                      title="Permanently delete record"
+                    />
+                  )}
+                </div>
+              );
+            },
+          }]
+        : []),
     ];
-  }, [fields, handleOpenEdit]);
+  }, [fields, handleOpenEdit, canUpdate, canDelete]);
+
+  const exportData = useMemo(() => {
+    const exportCols: PrintColumn[] = [
+      ...fields.map((f) => ({
+        id: f.name,
+        header: f.label,
+        align: f.type === "number" ? ("right" as const) : ("left" as const),
+      })),
+      { id: "status", header: "Status", align: "center" as const },
+    ];
+
+    const exportRows = filteredItems.map((item) => {
+      const rowValues = fields.map((f) => {
+        const val = item[f.name];
+        if (val === null || val === undefined) return "-";
+        if (f.options && typeof val === "string") {
+          const match = f.options.find((o) => o.value === val);
+          return match ? match.label : val;
+        }
+        if (f.type === "number" && typeof val === "number") {
+          const lowName = f.name.toLowerCase();
+          return lowName.includes("rate") ||
+            lowName.includes("balance") ||
+            lowName.includes("amount") ||
+            lowName.includes("price") ||
+            lowName.includes("salary")
+            ? `₹ ${val.toLocaleString("en-IN")}`
+            : val;
+        }
+        if (val instanceof Date) return val.toLocaleDateString("en-IN");
+        return String(val);
+      });
+
+      const st = String(item.status ?? (item.active === false ? "Inactive" : "Active"));
+      rowValues.push(st.charAt(0).toUpperCase() + st.slice(1).toLowerCase());
+      return rowValues;
+    });
+
+    return { cols: exportCols, rows: exportRows };
+  }, [fields, filteredItems]);
+
+  const handleExportCsv = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    const headers = exportData.cols.map((c) => c.header);
+    exportToCsv(`${title.toLowerCase().replace(/\s+/g, "_")}_export`, headers, exportData.rows);
+  }, [filteredItems.length, exportData, title]);
+
+  const handleExportPdf = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    printDataDocument({
+      title: `${title} Register`,
+      subtitle: "Tanker Wash Operations Management ERP",
+      metadata: {
+        "Total Records": filteredItems.length,
+        "Tab Filter": activeTab === "all" ? "All Records" : activeTab === "active" ? "Active Only" : "Inactive Only",
+        "Search Query": search || undefined,
+      },
+      columns: exportData.cols,
+      rows: exportData.rows,
+      action: "pdf",
+    });
+  }, [filteredItems.length, title, activeTab, search, exportData]);
+
+  const handlePrint = useCallback(() => {
+    if (filteredItems.length === 0) return;
+    printDataDocument({
+      title: `${title} Register`,
+      subtitle: "Tanker Wash Operations Management ERP",
+      metadata: {
+        "Total Records": filteredItems.length,
+        "Tab Filter": activeTab === "all" ? "All Records" : activeTab === "active" ? "Active Only" : "Inactive Only",
+        "Search Query": search || undefined,
+      },
+      columns: exportData.cols,
+      rows: exportData.rows,
+      action: "print",
+    });
+  }, [filteredItems.length, title, activeTab, search, exportData]);
 
   return (
     <div className="erp-module">
@@ -400,16 +484,24 @@ export default function CrudModule({
             >
               <RefreshIcon size={14} /> Refresh
             </button>
-            <button
-              type="button"
-              className="erp-btn erp-btn--primary"
-              onClick={handleOpenCreate}
-            >
-              <PlusIcon size={14} /> Add {title.replace(/s\b|&.*/g, "").trim()}
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={handleOpenCreate}
+              >
+                <PlusIcon size={14} /> Add {title.replace(/s\b|&.*/g, "").trim()}
+              </button>
+            )}
           </>
         }
       />
+
+      {scope === "own" && (
+        <div className="erp-alert erp-alert--info" role="status">
+          You are seeing only the records you created.
+        </div>
+      )}
 
       {/* KPI Summary Cards */}
       <ErpStatsGrid stats={statItems} />
@@ -425,18 +517,6 @@ export default function CrudModule({
         ]}
       />
 
-      {/* Alerts */}
-      {error ? (
-        <div className="erp-alert erp-alert--error" role="alert">
-          {error}
-        </div>
-      ) : null}
-      {saved ? (
-        <div className="erp-alert erp-alert--success" role="status">
-          {saved}
-        </div>
-      ) : null}
-
       {/* Main Table Card */}
       <div className="erp-card">
         <ErpToolbar
@@ -445,6 +525,9 @@ export default function CrudModule({
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder={`Search ${title.toLowerCase()}...`}
+          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+          onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
+          onPrint={filteredItems.length > 0 ? handlePrint : undefined}
         />
 
         <div className="erp-table-container">
@@ -454,11 +537,11 @@ export default function CrudModule({
             emptyMessage={loading ? "Loading data from server..." : `No ${title.toLowerCase()} found.`}
             getRowKey={(row) => String(row._id || Math.random())}
             rows={filteredItems}
+            loading={loading}
           />
         </div>
 
         <div className="erp-table-footer">
-          <span>Total of {filteredItems.length} line(s)</span>
           {loading && <span className="erp-loading-indicator">Updating...</span>}
         </div>
       </div>

@@ -52,6 +52,7 @@ export default function VehiclesPage() {
         title="Tanker Vehicle Registration"
         description="Register tanker vehicles, link to customer company, and maintain driver records."
         path="vehicles"
+        module="vehicles"
         externalValues={externalValues}
         registerSetValue={(setter) => {
           setFieldValueRef.current = setter;

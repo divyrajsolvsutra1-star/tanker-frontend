@@ -1,13 +1,16 @@
 import "@/styles/globals.css";
 import "@/styles/erp.css";
+import "react-toastify/dist/ReactToastify.css";
 import { useEffect } from "react";
 import type { AppProps } from "next/app";
 import { Montserrat } from "next/font/google";
 import { useRouter } from "next/router";
+import { ToastContainer } from "react-toastify";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import Layout from "@/components/Layout";
 import ForcePasswordChange from "@/components/ForcePasswordChange";
-import { SpinnerIcon } from "@/components/common/Icons";
+import RouteProgressBar from "@/components/common/RouteProgressBar";
+import AppInitialLoader from "@/components/common/AppInitialLoader";
 
 const montserrat = Montserrat({
   display: "swap",
@@ -20,7 +23,21 @@ export default function App({ Component, pageProps }: AppProps) {
   return (
     <div className={`${montserrat.variable} app-font-root`}>
       <AuthProvider>
+        <RouteProgressBar />
         <AuthenticatedApp Component={Component} pageProps={pageProps} />
+        <ToastContainer
+          position="top-right"
+          autoClose={3500}
+          hideProgressBar={false}
+          newestOnTop
+          closeOnClick
+          rtl={false}
+          pauseOnFocusLoss
+          draggable
+          pauseOnHover
+          theme="light"
+          style={{ zIndex: 99999, fontSize: "13.5px", fontFamily: "var(--font-montserrat), sans-serif" }}
+        />
       </AuthProvider>
     </div>
   );
@@ -43,11 +60,7 @@ function AuthenticatedApp({
   }, [isPublicRoute, isLoading, router, user]);
 
   if (!isPublicRoute && (isLoading || !user)) {
-    return (
-      <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc", color: "#64748b", gap: "10px", fontSize: "14px", fontWeight: 500 }}>
-        <SpinnerIcon size={20} color="#0f766e" /> Loading application...
-      </main>
-    );
+    return <AppInitialLoader />;
   }
 
   if (user?.mustChangePassword) {

@@ -1,5 +1,5 @@
 import CrudModule from "@/components/business/CrudModule";
-export default function CustomersPage(){return <CrudModule title="Customers & Companies" description="Manage company and individual customers, credit, terms and opening balances." path="customers" fields={[
+export default function CustomersPage(){return <CrudModule title="Customers & Companies" description="Manage company and individual customers, credit, terms and opening balances." path="customers" module="customers" fields={[
 {name:"customerType",label:"Customer Type",required:true,options:[{value:"company",label:"Company"},{value:"individual",label:"Individual"}]},
 {name:"name",label:"Name",required:true},{name:"ownerName",label:"Owner Name"},
 {name:"contactPerson",label:"Contact Person"},

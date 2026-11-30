@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { SearchIcon } from "@/components/common/Icons";
+import { DownloadIcon, PdfIcon, PrintIcon, SearchIcon } from "@/components/common/Icons";
 
 interface ErpToolbarProps {
   title?: string;
@@ -8,6 +8,9 @@ interface ErpToolbarProps {
   onSearchChange: (value: string) => void;
   searchPlaceholder?: string;
   extraFilters?: ReactNode;
+  onExportCsv?: () => void;
+  onExportPdf?: () => void;
+  onPrint?: () => void;
 }
 
 export default function ErpToolbar({
@@ -17,6 +20,9 @@ export default function ErpToolbar({
   onSearchChange,
   searchPlaceholder = "Search records...",
   extraFilters,
+  onExportCsv,
+  onExportPdf,
+  onPrint,
 }: ErpToolbarProps) {
   return (
     <div className="erp-table-toolbar">
@@ -52,7 +58,48 @@ export default function ErpToolbar({
             </button>
           ) : null}
         </div>
+        {(onExportCsv || onExportPdf || onPrint) && (
+          <div className="erp-toolbar-actions">
+            {onExportCsv && (
+              <button
+                type="button"
+                className="erp-toolbar-btn erp-toolbar-btn--csv"
+                onClick={onExportCsv}
+                title="Download CSV / Excel"
+                aria-label="Download CSV"
+              >
+                <DownloadIcon size={14} />
+                <span>CSV</span>
+              </button>
+            )}
+            {onExportPdf && (
+              <button
+                type="button"
+                className="erp-toolbar-btn erp-toolbar-btn--pdf"
+                onClick={onExportPdf}
+                title="Download PDF"
+                aria-label="Download PDF"
+              >
+                <PdfIcon size={14} />
+                <span>PDF</span>
+              </button>
+            )}
+            {onPrint && (
+              <button
+                type="button"
+                className="erp-toolbar-btn erp-toolbar-btn--print"
+                onClick={onPrint}
+                title="Print Data (Clean Table)"
+                aria-label="Print clean data"
+              >
+                <PrintIcon size={14} />
+                <span>Print</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
+

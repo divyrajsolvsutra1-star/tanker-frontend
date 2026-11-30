@@ -1,131 +1,1306 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
+import type { FormEvent } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
-import { apiRequest } from "@/lib/api";
+import ErpToolbar from "@/components/common/ErpToolbar";
+import ErpLoader from "@/components/common/ErpLoader";
+import DataTable from "@/components/common/DataTable";
+import Button from "@/components/common/Button";
+import ErpSelect from "@/components/common/ErpSelect";
+import IconActionButton from "@/components/common/IconActionButton";
+import { PlusIcon, RefreshIcon } from "@/components/common/Icons";
+import { ApiError, apiRequest } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { toast } from "react-toastify";
+
+type AccountItem = {
+  _id: string;
+  code: string;
+  name: string;
+  type: "asset" | "liability" | "equity" | "income" | "expense";
+  openingBalance?: number;
+  active: boolean;
+};
+
+type JournalLine = {
+  accountId: { _id: string; code: string; name: string; type: string } | string;
+  debit: number;
+  credit: number;
+  description?: string;
+};
+
+type JournalItem = {
+  _id: string;
+  voucherNumber: string;
+  voucherType: string;
+  date: string;
+  narration?: string;
+  status: string;
+  lines: JournalLine[];
+  createdAt: string;
+};
 
 interface AccountingData {
-  accounts: Record<string, unknown>[];
-  journals: Record<string, unknown>[];
+  accounts: AccountItem[];
+  journals: JournalItem[];
 }
 
 export default function AccountingPage() {
+  const { can } = useAuth();
+  const canCreateAccounting = can("accounting", "create");
+  const canUpdateAccounting = can("accounting", "update");
+  const canDeleteAccounting = can("accounting", "delete");
+
+  const [activeTab, setActiveTab] = useState<"accounts" | "journals">("accounts");
   const [data, setData] = useState<AccountingData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  // Account edit / delete
+  const [editingAccount, setEditingAccount] = useState<AccountItem | null>(null);
+  const [pendingDeleteAccount, setPendingDeleteAccount] = useState<AccountItem | null>(null);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+
+  // Voucher reversal
+  const [pendingReverse, setPendingReverse] = useState<JournalItem | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [isReversing, setIsReversing] = useState(false);
+
+  // Search & Filters
+  const [accountsSearch, setAccountsSearch] = useState("");
+  const [accountsTypeFilter, setAccountsTypeFilter] = useState("all");
+  const [journalsSearch, setJournalsSearch] = useState("");
+  const [journalsTypeFilter, setJournalsTypeFilter] = useState("all");
+
+  // Modal States
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [newAccount, setNewAccount] = useState({
+    code: "",
+    name: "",
+    type: "asset" as "asset" | "liability" | "equity" | "income" | "expense",
+    openingBalance: "0",
+  });
+  const [savingAccount, setSavingAccount] = useState(false);
+
+  const [showVoucherModal, setShowVoucherModal] = useState(false);
+  const [voucherType, setVoucherType] = useState("journal");
+  const [voucherNarration, setVoucherNarration] = useState("");
+  const [voucherDate, setVoucherDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [savingVoucher, setSavingVoucher] = useState(false);
+
+  // A voucher is a list of lines, each carrying either a debit or a credit.
+  const emptyVoucherLine = { accountId: "", debit: "", credit: "" };
+  const [voucherLines, setVoucherLines] = useState<{ accountId: string; debit: string; credit: string }[]>([
+    { ...emptyVoucherLine },
+    { ...emptyVoucherLine },
+  ]);
+
+  function updateVoucherLine(index: number, patch: Partial<{ accountId: string; debit: string; credit: string }>) {
+    setVoucherLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  }
+
+  function addVoucherLine() {
+    setVoucherLines((prev) => [...prev, { ...emptyVoucherLine }]);
+  }
+
+  function removeVoucherLine(index: number) {
+    setVoucherLines((prev) => (prev.length <= 2 ? prev : prev.filter((_, i) => i !== index)));
+  }
+
+  function resetVoucherForm() {
+    setVoucherNarration("");
+    setVoucherLines([{ ...emptyVoucherLine }, { ...emptyVoucherLine }]);
+  }
+
+  const voucherTotals = useMemo(() => {
+    return voucherLines.reduce(
+      (acc, line) => ({
+        debit: acc.debit + (Number(line.debit) || 0),
+        credit: acc.credit + (Number(line.credit) || 0),
+      }),
+      { debit: 0, credit: 0 },
+    );
+  }, [voucherLines]);
+
+  const isVoucherBalanced =
+    voucherTotals.debit > 0 && Math.abs(voucherTotals.debit - voucherTotals.credit) < 0.001;
+
+  const loadData = useCallback(async () => {
     setLoading(true);
-    apiRequest<AccountingData>("accounting")
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
+    try {
+      const res = await apiRequest<AccountingData>("accounting");
+      setData(res);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Failed to load accounting data.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const accountsCount = data?.accounts?.length || 0;
-  const journalsCount = data?.journals?.length || 0;
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  // Derived Account Lists & Statistics
+  const accounts = useMemo(() => data?.accounts || [], [data?.accounts]);
+  const journals = useMemo(() => data?.journals || [], [data?.journals]);
+
+  /**
+   * Closing balance per account: opening balance plus the net of every posted
+   * journal line. Assets and expenses increase on the debit side, everything
+   * else on the credit side.
+   */
+  const balanceByAccount = useMemo(() => {
+    const movement = new Map<string, { debit: number; credit: number }>();
+    for (const journal of journals) {
+      if (journal.status !== "posted") continue;
+      for (const line of journal.lines || []) {
+        const id = typeof line.accountId === "object" && line.accountId ? line.accountId._id : String(line.accountId);
+        const acc = movement.get(id) || { debit: 0, credit: 0 };
+        acc.debit += line.debit || 0;
+        acc.credit += line.credit || 0;
+        movement.set(id, acc);
+      }
+    }
+    const result = new Map<string, { debit: number; credit: number; closing: number }>();
+    for (const account of accounts) {
+      const m = movement.get(account._id) || { debit: 0, credit: 0 };
+      const opening = Number(account.openingBalance || 0);
+      const closing =
+        account.type === "asset" || account.type === "expense"
+          ? opening + m.debit - m.credit
+          : opening + m.credit - m.debit;
+      result.set(account._id, { ...m, closing });
+    }
+    return result;
+  }, [accounts, journals]);
+
+  /** Closing-balance totals per account type, used for the summary tiles. */
+  const typeTotals = useMemo(() => {
+    const totals: Record<AccountItem["type"], number> = {
+      asset: 0,
+      liability: 0,
+      equity: 0,
+      income: 0,
+      expense: 0,
+    };
+    for (const account of accounts) {
+      totals[account.type] += balanceByAccount.get(account._id)?.closing ?? 0;
+    }
+    return totals;
+  }, [accounts, balanceByAccount]);
+
+  /** Books balance when total debits equal total credits across posted vouchers. */
+  const ledgerTotals = useMemo(() => {
+    let debit = 0;
+    let credit = 0;
+    for (const journal of journals) {
+      if (journal.status !== "posted") continue;
+      for (const line of journal.lines || []) {
+        debit += line.debit || 0;
+        credit += line.credit || 0;
+      }
+    }
+    return { debit, credit, balanced: Math.abs(debit - credit) < 0.001 };
+  }, [journals]);
+
+  const money = (value: number) => `₹ ${Math.round(value).toLocaleString("en-IN")}`;
 
   const stats = [
-    { label: "CHART OF ACCOUNTS", value: accountsCount, color: "teal" as const },
-    { label: "POSTED JOURNALS", value: journalsCount, color: "active" as const },
+    { label: "TOTAL ACCOUNTS", value: accounts.length, color: "teal" as const },
+    { label: "ASSETS", value: money(typeTotals.asset), color: "active" as const },
+    { label: "LIABILITIES", value: money(typeTotals.liability), color: "default" as const },
+    { label: "INCOME", value: money(typeTotals.income), color: "active" as const },
+    { label: "EXPENSES", value: money(typeTotals.expense), color: "default" as const },
+    {
+      label: ledgerTotals.balanced ? "BOOKS BALANCED" : "OUT OF BALANCE",
+      value: ledgerTotals.balanced
+        ? money(ledgerTotals.debit)
+        : money(Math.abs(ledgerTotals.debit - ledgerTotals.credit)),
+      color: ledgerTotals.balanced ? ("active" as const) : ("inactive" as const),
+    },
+  ];
+
+  // Filtered Accounts
+  const filteredAccounts = useMemo(() => {
+    return accounts.filter((a) => {
+      const matchesType = accountsTypeFilter === "all" || a.type === accountsTypeFilter;
+      if (!matchesType) return false;
+      if (!accountsSearch.trim()) return true;
+      const q = accountsSearch.toLowerCase().trim();
+      return (
+        a.code.toLowerCase().includes(q) ||
+        a.name.toLowerCase().includes(q) ||
+        a.type.toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, accountsTypeFilter, accountsSearch]);
+
+  // Filtered Journals
+  const filteredJournals = useMemo(() => {
+    return journals.filter((j) => {
+      const matchesType = journalsTypeFilter === "all" || j.voucherType === journalsTypeFilter;
+      if (!matchesType) return false;
+      if (!journalsSearch.trim()) return true;
+      const q = journalsSearch.toLowerCase().trim();
+      return (
+        j.voucherNumber.toLowerCase().includes(q) ||
+        j.voucherType.toLowerCase().includes(q) ||
+        (j.narration && j.narration.toLowerCase().includes(q)) ||
+        (j.date && j.date.includes(q))
+      );
+    });
+  }, [journals, journalsTypeFilter, journalsSearch]);
+
+  // Account creation handler
+  async function handleCreateAccount(e: FormEvent) {
+    e.preventDefault();
+    if (!newAccount.code.trim() || !newAccount.name.trim()) return;
+    setSavingAccount(true);
+    try {
+      await apiRequest("accounting/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: newAccount.code.trim().toUpperCase(),
+          name: newAccount.name.trim(),
+          type: newAccount.type,
+          openingBalance: Number(newAccount.openingBalance) || 0,
+        }),
+      });
+      toast.success(`Account "${newAccount.name}" created successfully.`);
+      setShowAccountModal(false);
+      setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+      await loadData();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Failed to create account.");
+    } finally {
+      setSavingAccount(false);
+    }
+  }
+
+  function openEditAccount(account: AccountItem) {
+    setEditingAccount(account);
+    setNewAccount({
+      code: account.code,
+      name: account.name,
+      type: account.type,
+      openingBalance: String(account.openingBalance ?? 0),
+    });
+    setShowAccountModal(true);
+  }
+
+  async function handleUpdateAccount(e: FormEvent) {
+    e.preventDefault();
+    if (!editingAccount) return;
+    setSavingAccount(true);
+    try {
+      await apiRequest(`accounting/accounts/${editingAccount._id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newAccount.name.trim(),
+          openingBalance: Number(newAccount.openingBalance) || 0,
+        }),
+      });
+      toast.success(`Account "${newAccount.name}" updated.`);
+      closeAccountModal();
+      await loadData();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Failed to update account.");
+    } finally {
+      setSavingAccount(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!pendingDeleteAccount) return;
+    setIsDeletingAccount(true);
+    try {
+      await apiRequest(`accounting/accounts/${pendingDeleteAccount._id}`, { method: "DELETE" });
+      toast.success(`Account "${pendingDeleteAccount.name}" deleted.`);
+      setPendingDeleteAccount(null);
+      await loadData();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Failed to delete account.");
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  }
+
+  function closeAccountModal() {
+    setShowAccountModal(false);
+    setEditingAccount(null);
+    setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+  }
+
+  /** Posted vouchers are never edited or deleted - they are reversed. */
+  async function handleReverseVoucher() {
+    if (!pendingReverse) return;
+    setIsReversing(true);
+    try {
+      await apiRequest(`accounting/vouchers/${pendingReverse._id}/reverse`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reverseReason.trim() || undefined }),
+      });
+      toast.success(`${pendingReverse.voucherNumber} reversed with a contra adjustment voucher.`);
+      setPendingReverse(null);
+      setReverseReason("");
+      await loadData();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Failed to reverse voucher.");
+    } finally {
+      setIsReversing(false);
+    }
+  }
+
+  // Double-entry voucher creation handler
+  async function handleCreateVoucher(e: FormEvent) {
+    e.preventDefault();
+
+    const lines = voucherLines
+      .map((line) => ({
+        accountId: line.accountId,
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      }))
+      .filter((line) => line.accountId && (line.debit > 0 || line.credit > 0));
+
+    if (lines.length < 2) {
+      toast.error("A voucher needs at least two lines with an account and an amount.");
+      return;
+    }
+    if (lines.some((line) => line.debit > 0 && line.credit > 0)) {
+      toast.error("A single line cannot carry both a debit and a credit.");
+      return;
+    }
+    if (!isVoucherBalanced) {
+      toast.error(
+        `Voucher does not balance: debit ₹${voucherTotals.debit.toLocaleString("en-IN")} vs credit ₹${voucherTotals.credit.toLocaleString("en-IN")}.`,
+      );
+      return;
+    }
+
+    setSavingVoucher(true);
+    try {
+      await apiRequest("accounting/vouchers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          voucherType,
+          date: voucherDate ? new Date(voucherDate).toISOString() : new Date().toISOString(),
+          narration: voucherNarration.trim() || undefined,
+          lines: lines.map((line) => ({ ...line, description: voucherNarration.trim() || undefined })),
+        }),
+      });
+
+      toast.success("Journal voucher posted successfully with balanced Dr/Cr entries.");
+      setShowVoucherModal(false);
+      resetVoucherForm();
+      await loadData();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Failed to post journal voucher.");
+    } finally {
+      setSavingVoucher(false);
+    }
+  }
+
+  // Export Accounts
+  const handleExportAccountsCsv = () => {
+    if (!filteredAccounts.length) return;
+    const headers = ["Account Code", "Account Name", "Account Type", "Opening Balance (₹)", "Status"];
+    const rows = filteredAccounts.map((a) => [
+      a.code,
+      a.name,
+      a.type.toUpperCase(),
+      `₹ ${Number(a.openingBalance || 0).toLocaleString("en-IN")}`,
+      a.active ? "ACTIVE" : "INACTIVE",
+    ]);
+    exportToCsv(`chart_of_accounts_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportAccountsPdf = (action: "pdf" | "print" = "pdf") => {
+    if (!filteredAccounts.length) return;
+    const printCols: PrintColumn[] = [
+      { id: "code", header: "Code", align: "left" },
+      { id: "name", header: "Account Title", align: "left" },
+      { id: "type", header: "Type", align: "center" },
+      { id: "balance", header: "Opening Balance", align: "right" },
+      { id: "status", header: "Status", align: "center" },
+    ];
+    const printRows = filteredAccounts.map((a) => [
+      a.code,
+      a.name,
+      a.type.toUpperCase(),
+      `₹ ${Number(a.openingBalance || 0).toLocaleString("en-IN")}`,
+      a.active ? "ACTIVE" : "INACTIVE",
+    ]);
+    printDataDocument({
+      title: "Chart of Accounts Master",
+      subtitle: "General Ledger Classification & Account Balances",
+      metadata: {
+        "Total Accounts": filteredAccounts.length,
+        "Filtered By Type": accountsTypeFilter.toUpperCase(),
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [{ label: "Total Accounts Configured", value: filteredAccounts.length }],
+      action,
+    });
+  };
+
+  // Export Journals
+  const handleExportJournalsCsv = () => {
+    if (!filteredJournals.length) return;
+    const headers = ["Voucher Number", "Voucher Type", "Date", "Narration", "Total Amount (₹)", "Status"];
+    const rows = filteredJournals.map((j) => {
+      const totalAmt = j.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
+      return [
+        j.voucherNumber,
+        j.voucherType.toUpperCase(),
+        j.date ? new Date(j.date).toLocaleDateString("en-IN") : "-",
+        j.narration || "-",
+        `₹ ${Number(totalAmt).toLocaleString("en-IN")}`,
+        j.status.toUpperCase(),
+      ];
+    });
+    exportToCsv(`posted_journal_daybook_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportJournalsPdf = (action: "pdf" | "print" = "pdf") => {
+    if (!filteredJournals.length) return;
+    const printCols: PrintColumn[] = [
+      { id: "voucher", header: "Voucher Number", align: "left" },
+      { id: "type", header: "Type", align: "center" },
+      { id: "date", header: "Date", align: "center" },
+      { id: "narration", header: "Narration / Particulars", align: "left" },
+      { id: "amount", header: "Voucher Amount", align: "right" },
+      { id: "status", header: "Status", align: "center" },
+    ];
+    const printRows = filteredJournals.map((j) => {
+      const totalAmt = j.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
+      return [
+        j.voucherNumber,
+        j.voucherType.toUpperCase(),
+        j.date ? new Date(j.date).toLocaleDateString("en-IN") : "-",
+        j.narration || "-",
+        `₹ ${Number(totalAmt).toLocaleString("en-IN")}`,
+        j.status.toUpperCase(),
+      ];
+    });
+    printDataDocument({
+      title: "Journal Day Book / General Ledger",
+      subtitle: "Chronological Balanced Double-Entry Audit Trail",
+      metadata: {
+        "Total Vouchers": filteredJournals.length,
+        "Type Filter": journalsTypeFilter.toUpperCase(),
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [{ label: "Total Balanced Vouchers", value: filteredJournals.length }],
+      action,
+    });
+  };
+
+  // Account select options
+  const accountSelectOptions = useMemo(() => {
+    return accounts
+      .filter((a) => a.active)
+      .map((a) => ({
+        value: a._id,
+        label: `[${a.code}] ${a.name} (${a.type.toUpperCase()})`,
+      }));
+  }, [accounts]);
+
+  // Account table columns
+  const accountColumns = [
+    {
+      id: "code",
+      header: "CODE",
+      cell: (r: AccountItem) => (
+        <span className="erp-pill erp-pill--company" style={{ fontWeight: 700, fontFamily: "monospace" }}>
+          {r.code}
+        </span>
+      ),
+    },
+    {
+      id: "name",
+      header: "ACCOUNT NAME",
+      cell: (r: AccountItem) => <strong style={{ color: "#0f172a" }}>{r.name}</strong>,
+    },
+    {
+      id: "type",
+      header: "TYPE",
+      cell: (r: AccountItem) => {
+        const typeColors: Record<string, string> = {
+          asset: "#0f766e",
+          liability: "#c2410c",
+          income: "#15803d",
+          expense: "#b91c1c",
+          equity: "#4338ca",
+        };
+        return (
+          <span
+            style={{
+              display: "inline-block",
+              padding: "2px 8px",
+              borderRadius: "4px",
+              fontSize: "11px",
+              fontWeight: 700,
+              textTransform: "uppercase",
+              backgroundColor: "#f1f5f9",
+              color: typeColors[r.type] || "#334155",
+            }}
+          >
+            {r.type}
+          </span>
+        );
+      },
+    },
+    {
+      id: "opening",
+      header: "OPENING",
+      align: "right" as const,
+      cell: (r: AccountItem) => (
+        <span className="erp-cell-number" style={{ color: "#64748b" }}>
+          ₹ {Number(r.openingBalance || 0).toLocaleString("en-IN")}
+        </span>
+      ),
+    },
+    {
+      id: "movement",
+      header: "DEBIT / CREDIT",
+      align: "right" as const,
+      cell: (r: AccountItem) => {
+        const m = balanceByAccount.get(r._id);
+        if (!m || (m.debit === 0 && m.credit === 0)) {
+          return <span style={{ color: "#94a3b8" }}>—</span>;
+        }
+        return (
+          <span className="erp-cell-number" style={{ fontSize: "12px" }}>
+            <span style={{ color: "#b91c1c" }}>₹ {m.debit.toLocaleString("en-IN")}</span>
+            {" / "}
+            <span style={{ color: "#0f766e" }}>₹ {m.credit.toLocaleString("en-IN")}</span>
+          </span>
+        );
+      },
+    },
+    {
+      id: "closing",
+      header: "CLOSING BALANCE",
+      align: "right" as const,
+      cell: (r: AccountItem) => (
+        <span className="erp-cell-number" style={{ fontWeight: 700, color: "#0f172a" }}>
+          ₹ {Number(balanceByAccount.get(r._id)?.closing ?? r.openingBalance ?? 0).toLocaleString("en-IN")}
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      header: "STATUS",
+      cell: (r: AccountItem) => (
+        <ErpStatusBadge status={r.active ? "ACTIVE" : "INACTIVE"} type="pill" />
+      ),
+    },
+    ...(canUpdateAccounting || canDeleteAccounting
+      ? [{
+          id: "actions",
+          header: "ACTIONS",
+          align: "right" as const,
+          cell: (r: AccountItem) => (
+            <div className="erp-table-actions">
+              {canUpdateAccounting && (
+                <IconActionButton
+                  action="edit"
+                  title="Edit account"
+                  onClick={() => openEditAccount(r)}
+                />
+              )}
+              {canDeleteAccounting && (
+                <IconActionButton
+                  action="delete"
+                  title="Delete account"
+                  onClick={() => setPendingDeleteAccount(r)}
+                />
+              )}
+            </div>
+          ),
+        }]
+      : []),
+  ];
+
+  // Journal table columns
+  const journalColumns = [
+    {
+      id: "voucherNumber",
+      header: "VOUCHER #",
+      cell: (r: JournalItem) => (
+        <strong style={{ color: "#0f766e", fontFamily: "monospace" }}>
+          {r.voucherNumber}
+        </strong>
+      ),
+    },
+    {
+      id: "voucherType",
+      header: "TYPE",
+      cell: (r: JournalItem) => (
+        <span className="erp-pill erp-pill--vehicle" style={{ textTransform: "uppercase" }}>
+          {r.voucherType}
+        </span>
+      ),
+    },
+    {
+      id: "date",
+      header: "DATE",
+      cell: (r: JournalItem) => (r.date ? new Date(r.date).toLocaleDateString("en-IN") : "-"),
+    },
+    {
+      id: "narration",
+      header: "NARRATION / PARTICULARS",
+      cell: (r: JournalItem) => (
+        <div>
+          <div style={{ color: "#0f172a", fontSize: "13px" }}>{r.narration || "—"}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
+            {r.lines.map((l, idx) => {
+              const accName = typeof l.accountId === "object" && l.accountId ? l.accountId.name : "Account";
+              return (
+                <span
+                  key={idx}
+                  style={{
+                    fontSize: "11px",
+                    background: "#f1f5f9",
+                    padding: "2px 6px",
+                    borderRadius: "4px",
+                    color: l.debit > 0 ? "#b91c1c" : "#0f766e",
+                  }}
+                >
+                  {l.debit > 0 ? `Dr ${accName}: ₹${l.debit}` : `Cr ${accName}: ₹${l.credit}`}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "amount",
+      header: "TOTAL AMOUNT",
+      align: "right" as const,
+      cell: (r: JournalItem) => {
+        const totalAmt = r.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
+        return (
+          <span className="erp-cell-number" style={{ fontWeight: 700, color: "#0f172a" }}>
+            ₹ {Number(totalAmt).toLocaleString("en-IN")}
+          </span>
+        );
+      },
+    },
+    {
+      id: "status",
+      header: "STATUS",
+      cell: (r: JournalItem) => (
+        <ErpStatusBadge status={r.status ? r.status.toUpperCase() : "POSTED"} type="pill" />
+      ),
+    },
+    ...(canUpdateAccounting
+      ? [{
+          id: "actions",
+          header: "ACTIONS",
+          align: "right" as const,
+          cell: (r: JournalItem) =>
+            r.status === "cancelled" ? (
+              <span style={{ fontSize: "11px", color: "#94a3b8" }}>Reversed</span>
+            ) : (
+              <button
+                type="button"
+                className="erp-action-btn"
+                title="Post a reversing voucher that cancels this one"
+                onClick={() => {
+                  setReverseReason("");
+                  setPendingReverse(r);
+                }}
+              >
+                Reverse
+              </button>
+            ),
+        }]
+      : []),
   ];
 
   return (
     <div className="erp-module">
       <ErpPageHeader
-        title="Accounting & General Ledger"
-        description="Double-entry chart of accounts, automatically balanced vouchers, and journal records."
+        title="Accounting & General Ledger Suite"
+        description="Double-entry chart of accounts, automated journal entries, voucher audit trails, and balanced books."
+        actions={
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="erp-btn erp-btn--secondary"
+              onClick={() => void loadData()}
+              title="Refresh Accounting Data"
+            >
+              <RefreshIcon size={14} /> Refresh
+            </button>
+            {canCreateAccounting && (
+              <Button
+                type="button"
+                className="erp-btn erp-btn--secondary"
+                onClick={() => {
+                  setEditingAccount(null);
+                  setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+                  setShowAccountModal(true);
+                }}
+              >
+                <PlusIcon size={14} /> New Account
+              </Button>
+            )}
+            {canCreateAccounting && (
+              <Button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={() => setShowVoucherModal(true)}
+              >
+                <PlusIcon size={14} /> New Journal Voucher
+              </Button>
+            )}
+          </div>
+        }
       />
 
       <ErpStatsGrid stats={stats} />
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "20px" }}>
-        {/* Chart of Accounts */}
+      {/* Tabs Switcher */}
+      <div style={{ display: "flex", gap: "8px", borderBottom: "2px solid #e2e8f0", paddingBottom: "2px", marginBottom: "16px" }}>
+        <button
+          type="button"
+          onClick={() => setActiveTab("accounts")}
+          style={{
+            padding: "8px 16px",
+            fontSize: "14px",
+            fontWeight: 600,
+            border: "none",
+            background: "none",
+            cursor: "pointer",
+            borderBottom: activeTab === "accounts" ? "3px solid #0f766e" : "3px solid transparent",
+            color: activeTab === "accounts" ? "#0f766e" : "#64748b",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          Chart of Accounts
+          <span
+            style={{
+              backgroundColor: activeTab === "accounts" ? "#ccfbf1" : "#f1f5f9",
+              color: activeTab === "accounts" ? "#0f766e" : "#64748b",
+              borderRadius: "10px",
+              padding: "2px 8px",
+              fontSize: "12px",
+            }}
+          >
+            {accounts.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("journals")}
+          style={{
+            padding: "8px 16px",
+            fontSize: "14px",
+            fontWeight: 600,
+            border: "none",
+            background: "none",
+            cursor: "pointer",
+            borderBottom: activeTab === "journals" ? "3px solid #0f766e" : "3px solid transparent",
+            color: activeTab === "journals" ? "#0f766e" : "#64748b",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          Journal Day Book / Audit Trail
+          <span
+            style={{
+              backgroundColor: activeTab === "journals" ? "#ccfbf1" : "#f1f5f9",
+              color: activeTab === "journals" ? "#0f766e" : "#64748b",
+              borderRadius: "10px",
+              padding: "2px 8px",
+              fontSize: "12px",
+            }}
+          >
+            {journals.length}
+          </span>
+        </button>
+      </div>
+
+      {loading ? (
+        <ErpLoader variant="card" message="Loading general ledger and chart of accounts..." />
+      ) : activeTab === "accounts" ? (
         <div className="erp-card">
-          <div className="erp-table-toolbar">
-            <span className="erp-toolbar-title">
-              Chart of Accounts - <strong>{accountsCount}</strong>
-            </span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "12px 16px", borderBottom: "1px solid #f1f5f9", gap: "10px" }}>
+            <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginRight: "4px" }}>Filter:</span>
+              {(["all", "asset", "liability", "income", "expense", "equity"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setAccountsTypeFilter(t)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: "6px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    border: "1px solid",
+                    backgroundColor: accountsTypeFilter === t ? "#0f766e" : "#ffffff",
+                    borderColor: accountsTypeFilter === t ? "#0f766e" : "#cbd5e1",
+                    color: accountsTypeFilter === t ? "#ffffff" : "#475569",
+                  }}
+                >
+                  {t.toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div style={{ padding: "16px 20px" }}>
-            {loading ? (
-              <p style={{ color: "#64748b", fontSize: "13px" }}>Loading accounts...</p>
-            ) : accountsCount === 0 ? (
-              <p style={{ color: "#64748b", fontSize: "13px" }}>
-                Accounts will appear automatically after the first posted transaction.
-              </p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {data?.accounts.map((a) => (
+          <ErpToolbar
+            title="Chart of Accounts"
+            count={filteredAccounts.length}
+            search={accountsSearch}
+            onSearchChange={setAccountsSearch}
+            searchPlaceholder="Search account code, name, or classification..."
+            onExportCsv={filteredAccounts.length > 0 ? handleExportAccountsCsv : undefined}
+            onExportPdf={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("pdf") : undefined}
+            onPrint={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("print") : undefined}
+          />
+
+          <div className="erp-table-container">
+            <DataTable
+              caption="Chart of Accounts"
+              columns={accountColumns}
+              rows={filteredAccounts}
+              emptyMessage={
+                accountsSearch || accountsTypeFilter !== "all"
+                  ? "No accounts match your filter query."
+                  : "No accounts configured."
+              }
+              getRowKey={(r) => r._id}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="erp-card">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "12px 16px", borderBottom: "1px solid #f1f5f9", gap: "10px" }}>
+            <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginRight: "4px" }}>Voucher:</span>
+              {(["all", "receipt", "payment", "contra", "journal", "expense", "adjustment"] as const).map((vt) => (
+                <button
+                  key={vt}
+                  type="button"
+                  onClick={() => setJournalsTypeFilter(vt)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: "6px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    border: "1px solid",
+                    backgroundColor: journalsTypeFilter === vt ? "#0f766e" : "#ffffff",
+                    borderColor: journalsTypeFilter === vt ? "#0f766e" : "#cbd5e1",
+                    color: journalsTypeFilter === vt ? "#ffffff" : "#475569",
+                  }}
+                >
+                  {vt.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <ErpToolbar
+            title="Posted Journal Vouchers"
+            count={filteredJournals.length}
+            search={journalsSearch}
+            onSearchChange={setJournalsSearch}
+            searchPlaceholder="Search voucher #, narration, or date..."
+            onExportCsv={filteredJournals.length > 0 ? handleExportJournalsCsv : undefined}
+            onExportPdf={filteredJournals.length > 0 ? () => handleExportJournalsPdf("pdf") : undefined}
+            onPrint={filteredJournals.length > 0 ? () => handleExportJournalsPdf("print") : undefined}
+          />
+
+          <div className="erp-table-container">
+            <DataTable
+              caption="Journal Day Book"
+              columns={journalColumns}
+              rows={filteredJournals}
+              emptyMessage={
+                journalsSearch || journalsTypeFilter !== "all"
+                  ? "No journal vouchers match your filter query."
+                  : "No balanced journal vouchers have been posted yet."
+              }
+              getRowKey={(r) => r._id}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* New Account Modal */}
+      {showAccountModal && (
+        <div className="modal-overlay" onClick={() => !savingAccount && closeAccountModal()}>
+          <div
+            className="modal"
+            style={{ maxWidth: "480px" }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">{editingAccount ? `Edit Account ${editingAccount.code}` : "Create General Ledger Account"}</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => closeAccountModal()}
+                disabled={savingAccount}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={editingAccount ? handleUpdateAccount : handleCreateAccount} className="modal-body">
+              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div className="erp-field-group">
+                  <label>Account Code*</label>
+                  <input
+                    type="text"
+                    required
+                    className="erp-input"
+                    placeholder="e.g. 1010, 2020, 5010"
+                    value={newAccount.code}
+                    disabled={Boolean(editingAccount)}
+                    title={editingAccount ? "An account code cannot change once the account exists." : undefined}
+                    onChange={(e) => setNewAccount({ ...newAccount, code: e.target.value })}
+                  />
+                </div>
+                <div className="erp-field-group">
+                  <label>Account Name*</label>
+                  <input
+                    type="text"
+                    required
+                    className="erp-input"
+                    placeholder="e.g. Chemical Cleaning Supplies"
+                    value={newAccount.name}
+                    onChange={(e) => setNewAccount({ ...newAccount, name: e.target.value })}
+                  />
+                </div>
+                <div className="erp-field-group">
+                  <label>Account Classification Type*</label>
+                  <ErpSelect
+                    value={newAccount.type}
+                    disabled={Boolean(editingAccount)}
+                    options={[
+                      { value: "asset", label: "Asset (Cash, Bank, Receivables, Equipment)" },
+                      { value: "liability", label: "Liability (Payables, Loans, Advance)" },
+                      { value: "equity", label: "Equity / Capital" },
+                      { value: "income", label: "Income / Revenue (Wash Sales)" },
+                      { value: "expense", label: "Expense (Diesel, Water, Maintenance)" },
+                    ]}
+                    onChange={(val) => setNewAccount({ ...newAccount, type: val as AccountItem["type"] })}
+                  />
+                  {editingAccount && (
+                    <span style={{ fontSize: "11px", color: "#64748b" }}>
+                      Classification cannot change once the account exists; it decides which side
+                      increases the balance.
+                    </span>
+                  )}
+                </div>
+                <div className="erp-field-group">
+                  <label>Opening Balance (₹)</label>
+                  <input
+                    type="number"
+                    className="erp-input"
+                    placeholder="0"
+                    value={newAccount.openingBalance}
+                    onChange={(e) => setNewAccount({ ...newAccount, openingBalance: e.target.value })}
+                  />
+                  <span style={{ fontSize: "11px", color: "#64748b" }}>
+                    Locked by the server once this account has posted entries.
+                  </span>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  onClick={() => closeAccountModal()}
+                  disabled={savingAccount}
+                >
+                  Cancel
+                </button>
+                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingAccount}>
+                  {savingAccount ? "Saving..." : editingAccount ? "Save Changes" : "Create Account"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* New Balanced Journal Voucher Modal */}
+      {showVoucherModal && (
+        <div className="modal-overlay" onClick={() => { if (!savingVoucher) { setShowVoucherModal(false); resetVoucherForm(); } }}>
+          <div
+            className="modal"
+            style={{ maxWidth: "680px" }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="modal-header">
+              <h3 className="modal-title">Record Double-Entry Journal Voucher</h3>
+              <button
+                type="button"
+                className="modal-close"
+                onClick={() => { setShowVoucherModal(false); resetVoucherForm(); }}
+                disabled={savingVoucher}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateVoucher} className="modal-body">
+              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                  <div className="erp-field-group">
+                    <label>Voucher Type*</label>
+                    <ErpSelect
+                      value={voucherType}
+                      options={[
+                        { value: "journal", label: "Journal Voucher (JV)" },
+                        { value: "receipt", label: "Receipt Voucher (RCV)" },
+                        { value: "payment", label: "Payment Voucher (PAY)" },
+                        { value: "contra", label: "Contra Entry (Cash/Bank)" },
+                        { value: "expense", label: "Expense Booking (EXP)" },
+                        { value: "adjustment", label: "Adjustment (ADJ)" },
+                      ]}
+                      onChange={setVoucherType}
+                    />
+                  </div>
+                  <div className="erp-field-group">
+                    <label>Voucher Date*</label>
+                    <input
+                      type="date"
+                      required
+                      className="erp-input"
+                      value={voucherDate}
+                      onChange={(e) => setVoucherDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="erp-field-group">
+                  <label>Voucher Lines*</label>
+                  <span style={{ fontSize: "11.5px", color: "#64748b", marginBottom: "6px" }}>
+                    Enter either a debit or a credit on each line. Total debits must equal total
+                    credits before the voucher can be posted.
+                  </span>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {voucherLines.map((line, index) => (
+                      <div
+                        key={index}
+                        style={{ display: "grid", gridTemplateColumns: "1fr 110px 110px 32px", gap: "8px", alignItems: "start" }}
+                      >
+                        <ErpSelect
+                          value={line.accountId}
+                          options={accountSelectOptions}
+                          placeholder="Select account..."
+                          onChange={(val) => updateVoucherLine(index, { accountId: val })}
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          className="erp-input"
+                          placeholder="Debit"
+                          value={line.debit}
+                          onChange={(e) => updateVoucherLine(index, { debit: e.target.value, credit: "" })}
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          className="erp-input"
+                          placeholder="Credit"
+                          value={line.credit}
+                          onChange={(e) => updateVoucherLine(index, { credit: e.target.value, debit: "" })}
+                        />
+                        <button
+                          type="button"
+                          className="erp-action-btn"
+                          title="Remove line"
+                          disabled={voucherLines.length <= 2}
+                          onClick={() => removeVoucherLine(index)}
+                          style={{ height: "38px" }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn--secondary"
+                    style={{ marginTop: "8px", alignSelf: "flex-start" }}
+                    onClick={addVoucherLine}
+                  >
+                    <PlusIcon size={13} /> Add line
+                  </button>
+
                   <div
-                    key={String(a._id)}
                     style={{
                       display: "flex",
-                      alignItems: "center",
                       justifyContent: "space-between",
-                      padding: "10px 14px",
-                      background: "#f8fafc",
-                      borderRadius: "8px",
-                      border: "1px solid #e2e8f0",
+                      marginTop: "10px",
+                      padding: "8px 12px",
+                      borderRadius: "6px",
+                      background: isVoucherBalanced ? "#f0fdf4" : "#fef2f2",
+                      color: isVoucherBalanced ? "#15803d" : "#b91c1c",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
                     }}
                   >
-                    <div>
-                      <strong style={{ color: "#0f172a", fontSize: "13.5px", marginRight: "8px" }}>
-                        {String(a.code)}
-                      </strong>
-                      <span style={{ color: "#334155", fontSize: "13px" }}>{String(a.name)}</span>
-                    </div>
-                    <ErpStatusBadge status={String(a.type || "—")} type="pill" />
+                    <span>Total Debit: ₹ {voucherTotals.debit.toLocaleString("en-IN")}</span>
+                    <span>Total Credit: ₹ {voucherTotals.credit.toLocaleString("en-IN")}</span>
+                    <span>
+                      {isVoucherBalanced
+                        ? "Balanced"
+                        : `Difference ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
+                    </span>
                   </div>
-                ))}
+                </div>
+
+                <div className="erp-field-group">
+                  <label>Narration / Particulars</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="e.g. Being payment made for water tanker supply..."
+                    value={voucherNarration}
+                    onChange={(e) => setVoucherNarration(e.target.value)}
+                  />
+                </div>
               </div>
-            )}
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  onClick={() => { setShowVoucherModal(false); resetVoucherForm(); }}
+                  disabled={savingVoucher}
+                >
+                  Cancel
+                </button>
+                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher || !isVoucherBalanced}>
+                  {savingVoucher ? "Posting..." : "Post Balanced Voucher"}
+                </Button>
+              </div>
+            </form>
           </div>
         </div>
+      )}
 
-        {/* Posted Journals */}
-        <div className="erp-card">
-          <div className="erp-table-toolbar">
-            <span className="erp-toolbar-title">
-              Posted Journals - <strong>{journalsCount}</strong>
-            </span>
-          </div>
-
-          <div style={{ padding: "16px 20px" }}>
-            {loading ? (
-              <p style={{ color: "#64748b", fontSize: "13px" }}>Loading journal vouchers...</p>
-            ) : journalsCount === 0 ? (
-              <p style={{ color: "#64748b", fontSize: "13px" }}>
-                No balanced journal vouchers have been posted yet.
+      {pendingDeleteAccount && (
+        <div className="modal-overlay" onClick={() => !isDeletingAccount && setPendingDeleteAccount(null)}>
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-account-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 id="delete-account-title">
+                Delete account {pendingDeleteAccount.code}?
+              </h2>
+            </div>
+            <div className="modal-body">
+              <p style={{ marginTop: 0 }}>
+                <strong>{pendingDeleteAccount.name}</strong> will be removed from the chart of
+                accounts. Accounts that already carry journal entries cannot be deleted — deactivate
+                them instead so the history stays intact.
               </p>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                {data?.journals.map((j) => (
-                  <div
-                    key={String(j._id)}
-                    style={{
-                      padding: "10px 14px",
-                      background: "#f8fafc",
-                      borderRadius: "8px",
-                      border: "1px solid #e2e8f0",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                      <strong style={{ color: "#0f766e", fontSize: "13px" }}>
-                        {String(j.voucherNumber)}
-                      </strong>
-                      <span className="erp-pill erp-pill--company">{String(j.voucherType)}</span>
-                    </div>
-                    <div style={{ color: "#64748b", fontSize: "12.5px" }}>
-                      {String(j.narration || "—")}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isDeletingAccount}
+                onClick={() => setPendingDeleteAccount(null)}
+              >
+                Keep account
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={isDeletingAccount}
+                onClick={() => void handleDeleteAccount()}
+              >
+                {isDeletingAccount ? "Deleting..." : "Delete account"}
+              </button>
+            </div>
+          </section>
         </div>
-      </div>
+      )}
+
+      {pendingReverse && (
+        <div className="modal-overlay" onClick={() => !isReversing && setPendingReverse(null)}>
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reverse-voucher-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 id="reverse-voucher-title">Reverse {pendingReverse.voucherNumber}?</h2>
+            </div>
+            <div className="modal-body">
+              <p style={{ marginTop: 0 }}>
+                A posted voucher is never edited or deleted. A new adjustment voucher will be
+                created with the debits and credits swapped, and this voucher will be marked
+                reversed. Both stay in the books.
+              </p>
+              <div className="erp-field-group">
+                <label htmlFor="reverse-reason">Reason</label>
+                <input
+                  id="reverse-reason"
+                  className="erp-input"
+                  placeholder="e.g. Posted to the wrong account"
+                  value={reverseReason}
+                  onChange={(e) => setReverseReason(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isReversing}
+                onClick={() => setPendingReverse(null)}
+              >
+                Keep as posted
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={isReversing}
+                onClick={() => void handleReverseVoucher()}
+              >
+                {isReversing ? "Reversing..." : "Post reversal"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

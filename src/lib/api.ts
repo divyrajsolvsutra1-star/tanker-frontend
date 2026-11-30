@@ -26,6 +26,9 @@ export interface UserRecord extends AuthUser {
   createdAt: string;
 }
 
+/** module name -> granted actions, e.g. { customers: ["view_global", "create"] } */
+export type PermissionMap = Record<string, string[]>;
+
 export interface RolePermissionSet {
   role: UserRole;
   name: string;
@@ -84,7 +87,7 @@ export function getApiHealth(signal?: AbortSignal) {
 }
 
 export function login(email: string, password: string) {
-  return apiRequest<{ user: AuthUser; expiresAt: string }>("auth/login", {
+  return apiRequest<{ user: AuthUser; permissions: PermissionMap; expiresAt: string }>("auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -92,7 +95,7 @@ export function login(email: string, password: string) {
 }
 
 export function getCurrentUser() {
-  return apiRequest<{ user: AuthUser }>("auth/me");
+  return apiRequest<{ user: AuthUser; permissions: PermissionMap }>("auth/me");
 }
 
 export function logout() {
@@ -108,7 +111,7 @@ export function changePassword(currentPassword: string, newPassword: string) {
 }
 
 export function acceptInvitation(token: string, password: string) {
-  return apiRequest<{ user: AuthUser; expiresAt: string }>("auth/invitations/accept", {
+  return apiRequest<{ user: AuthUser; permissions: PermissionMap; expiresAt: string }>("auth/invitations/accept", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token, password }),
@@ -245,6 +248,13 @@ export function deleteBusinessResource(path: string, id: string) {
   return apiRequest<void>(`${path}/${id}`, { method: "DELETE" });
 }
 
+export interface DashboardAlert {
+  type: "credit_exceeded" | "credit_approaching" | "overdue";
+  customerId: string;
+  customerName: string;
+  message: string;
+}
+
 export interface DashboardSummary {
   todayWashEntries:number;
   todayVehicles:number;
@@ -256,8 +266,7 @@ export interface DashboardSummary {
   cashBalance:number;
   bankBalances:{id:string;name:string;bankName:string;balance:number}[];
   monthlyExpenses:number;
-  creditAlerts?:unknown[];
-  overduePayments?:unknown[];
+  alerts?:DashboardAlert[];
 }
 
 export function getDashboardSummary() {

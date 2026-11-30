@@ -115,6 +115,13 @@ export default function Dashboard() {
           icon={<AlertTriangleIcon size={26} color="#d97706" />}
           color="#d97706"
         />
+        <KPICard
+          title="Expenses This Month"
+          value={`₹${(metrics.monthlyExpenses || 0).toLocaleString()}`}
+          subtitle="Operating spend posted this month"
+          icon={<ExpensesIcon size={26} color="#dc2626" />}
+          color="#dc2626"
+        />
       </div>
 
       {/* Status Breakdown & Balances */}
@@ -189,9 +196,8 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Operational Alerts if any */}
-      {((metrics.creditAlerts && metrics.creditAlerts.length > 0) ||
-        (metrics.overduePayments && metrics.overduePayments.length > 0)) && (
+      {/* Credit-limit and overdue alerts, one row per affected customer */}
+      {metrics.alerts && metrics.alerts.length > 0 && (
         <div className="erp-card" style={{ padding: "20px", marginBottom: "24px" }}>
           <div style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: "12px", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px" }}>
             <AlertTriangleIcon size={18} color="#d97706" />
@@ -200,42 +206,28 @@ export default function Dashboard() {
             </h3>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            {metrics.creditAlerts && metrics.creditAlerts.length > 0 && (
-              <div
-                style={{
-                  padding: "10px 14px",
-                  borderLeft: "4px solid #f59e0b",
-                  background: "#fffbeb",
-                  color: "#92400e",
-                  fontSize: "13px",
-                  borderRadius: "6px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                }}
-              >
-                <AlertTriangleIcon size={16} color="#d97706" />
-                <span>{metrics.creditAlerts.length} customer(s) have reached or exceeded credit limits.</span>
-              </div>
-            )}
-            {metrics.overduePayments && metrics.overduePayments.length > 0 && (
-              <div
-                style={{
-                  padding: "10px 14px",
-                  borderLeft: "4px solid #ef4444",
-                  background: "#fef2f2",
-                  color: "#991b1b",
-                  fontSize: "13px",
-                  borderRadius: "6px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                }}
-              >
-                <AlertTriangleIcon size={16} color="#dc2626" />
-                <span>{metrics.overduePayments.length} payment(s) are past due settlement terms.</span>
-              </div>
-            )}
+            {metrics.alerts.map((alert, index) => {
+              const isSevere = alert.type !== "credit_approaching";
+              return (
+                <div
+                  key={`${alert.type}-${alert.customerId}-${index}`}
+                  style={{
+                    padding: "10px 14px",
+                    borderLeft: `4px solid ${isSevere ? "#ef4444" : "#f59e0b"}`,
+                    background: isSevere ? "#fef2f2" : "#fffbeb",
+                    color: isSevere ? "#991b1b" : "#92400e",
+                    fontSize: "13px",
+                    borderRadius: "6px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "10px",
+                  }}
+                >
+                  <AlertTriangleIcon size={16} color={isSevere ? "#dc2626" : "#d97706"} />
+                  <span>{alert.message}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -255,6 +247,10 @@ export default function Dashboard() {
           <Link href="/customers" className="erp-btn erp-btn--secondary">
             <PlusIcon size={15} />
             <span>Add Customer</span>
+          </Link>
+          <Link href="/expenses" className="erp-btn erp-btn--secondary">
+            <ExpensesIcon size={15} />
+            <span>Record Expense</span>
           </Link>
           <Link href="/ledger" className="erp-btn erp-btn--secondary">
             <LedgerIcon size={15} />

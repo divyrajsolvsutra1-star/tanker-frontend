@@ -3,8 +3,9 @@ import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpDatePicker from "@/components/common/ErpDatePicker";
 import ErpSelect from "@/components/common/ErpSelect";
-import { DownloadIcon, PrintIcon } from "@/components/common/Icons";
+import { DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
 import { apiRequest } from "@/lib/api";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 
 const REPORT_OPTIONS = [
   { value: "reports/wash", label: "Wash Operations Daily / Date-to-Date Report" },
@@ -48,51 +49,131 @@ export default function ReportsPage() {
     void loadReport();
   }, [selectedReport]);
 
-  function exportCSV() {
-    if (!data) return;
-    let rows: string[] = [];
+  function prepareReportExport() {
+    if (!data) return null;
+    const title = String(data.report || selectedReport.split("/")[1].toUpperCase().replace(/-/g, " "));
+    const subtitle = `Financial & Operations Report (${from || "All Time"} to ${to || "Today"})`;
+    let columns: PrintColumn[] = [];
+    let rows: (string | number)[][] = [];
+    let summaryRows: { label: string; value: string | number }[] = [];
 
-    if (Array.isArray(data.items)) {
-      const items = data.items as Record<string, unknown>[];
-      rows = [
-        "Entry,Customer,Vehicle,WashType,Rate,PaymentType,Status,Date",
-        ...items.map((r) => {
-          const cust = typeof r.customerId === "object" && r.customerId ? (r.customerId as { name: string }).name : "";
-          const veh = typeof r.vehicleId === "object" && r.vehicleId ? (r.vehicleId as { vehicleNumber: string }).vehicleNumber : "";
-          const wt = typeof r.washTypeId === "object" && r.washTypeId ? (r.washTypeId as { name: string }).name : "";
-          return `"${r.entryNumber || ""}","${cust}","${veh}","${wt}",${r.savedRate || 0},"${r.paymentType || ""}","${r.status || ""}","${r.entryDate || ""}"`;
-        }),
+    if (Array.isArray(data.lines)) {
+      columns = [
+        { id: "code", header: "Code", align: "left" },
+        { id: "name", header: "Account / Description", align: "left" },
+        { id: "debit", header: "Debit (₹)", align: "right" },
+        { id: "credit", header: "Credit (₹)", align: "right" },
       ];
-    } else if (Array.isArray(data.lines)) {
-      const lines = data.lines as Record<string, unknown>[];
-      if (lines.length > 0) {
-        const headers = Object.keys(lines[0]);
-        rows = [
-          headers.join(","),
-          ...lines.map((l) => headers.map((h) => `"${String(l[h] ?? "")}"`).join(",")),
+      rows = (data.lines as Record<string, unknown>[]).map((l) => [
+        String(l.code || l.voucherNumber || "-"),
+        String(l.name || l.narration || l.accountName || "-"),
+        Number(l.debit) > 0 ? `₹ ${Number(l.debit).toLocaleString("en-IN")}` : "-",
+        Number(l.credit) > 0 ? `₹ ${Number(l.credit).toLocaleString("en-IN")}` : "-",
+      ]);
+      if (typeof data.totalDebit === "number" || typeof data.totalCredit === "number") {
+        summaryRows = [
+          { label: "Total Debit", value: `₹ ${Number(data.totalDebit || 0).toLocaleString("en-IN")}` },
+          { label: "Total Credit", value: `₹ ${Number(data.totalCredit || 0).toLocaleString("en-IN")}` },
+        ];
+      }
+    } else if (Array.isArray(data.items)) {
+      columns = [
+        { id: "slip", header: "Slip No", align: "left" },
+        { id: "customer", header: "Customer", align: "left" },
+        { id: "vehicle", header: "Vehicle", align: "left" },
+        { id: "service", header: "Service Type", align: "left" },
+        { id: "payment", header: "Payment", align: "left" },
+        { id: "amount", header: "Amount (₹)", align: "right" },
+      ];
+      rows = (data.items as Record<string, unknown>[]).map((item) => {
+        const c = item.customerId as { name?: string } | undefined;
+        const v = item.vehicleId as { vehicleNumber?: string } | undefined;
+        const w = item.washTypeId as { name?: string } | undefined;
+        return [
+          `#${String(item.entryNumber || "")}`,
+          c?.name || "-",
+          v?.vehicleNumber || "-",
+          w?.name || "-",
+          String(item.paymentType || "").toUpperCase(),
+          `₹ ${Number(item.savedRate || 0).toLocaleString("en-IN")}`,
+        ];
+      });
+      const totals = data.totals as { amount?: number; count?: number } | undefined;
+      if (totals) {
+        summaryRows = [
+          { label: "Total Washes", value: totals.count ?? rows.length },
+          { label: "Total Revenue", value: `₹ ${Number(totals.amount || 0).toLocaleString("en-IN")}` },
         ];
       }
     } else if (Array.isArray(data.byWashType)) {
-      const items = data.byWashType as Record<string, unknown>[];
-      rows = [
-        "WashType,Count,TotalAmount,AvgAmount,Immediate,Credit",
-        ...items.map((i) => `"${i.washType}",${i.count},${i.totalAmount},${i.avgAmount},${i.immediate},${i.credit}`),
+      columns = [
+        { id: "washType", header: "Wash Service", align: "left" },
+        { id: "count", header: "Vehicles Washed", align: "right" },
+        { id: "immediate", header: "Immediate Payment", align: "right" },
+        { id: "credit", header: "Credit Washes", align: "right" },
+        { id: "totalAmount", header: "Total Revenue (₹)", align: "right" },
       ];
-    } else {
-      rows = [JSON.stringify(data, null, 2)];
+      rows = (data.byWashType as Record<string, unknown>[]).map((row) => [
+        String(row.washType),
+        Number(row.count),
+        Number(row.immediate),
+        Number(row.credit),
+        `₹ ${Number(row.totalAmount).toLocaleString("en-IN")}`,
+      ]);
+      const totalRev = (data.byWashType as Record<string, unknown>[]).reduce(
+        (sum, r) => sum + Number(r.totalAmount || 0),
+        0
+      );
+      summaryRows = [
+        { label: "Total Services", value: rows.length },
+        { label: "Net Revenue", value: `₹ ${totalRev.toLocaleString("en-IN")}` },
+      ];
     }
 
-    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${selectedReport.replace("/", "_")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    return { title, subtitle, columns, rows, summaryRows };
+  }
+
+  function exportCSV() {
+    const prepared = prepareReportExport();
+    if (!prepared || prepared.columns.length === 0) return;
+    const filename = `${selectedReport.replace(/\//g, "_")}_${new Date().toISOString().slice(0, 10)}`;
+    exportToCsv(filename, prepared.columns.map((c) => c.header), prepared.rows);
+  }
+
+  function exportPDF() {
+    const prepared = prepareReportExport();
+    if (!prepared) return;
+    printDataDocument({
+      title: prepared.title,
+      subtitle: prepared.subtitle,
+      metadata: {
+        "Report Type": selectedReport,
+        "Period From": from || "Beginning",
+        "Period To": to || "Present",
+      },
+      columns: prepared.columns,
+      rows: prepared.rows,
+      summaryRows: prepared.summaryRows,
+      action: "pdf",
+    });
   }
 
   function printReport() {
-    window.print();
+    const prepared = prepareReportExport();
+    if (!prepared) return;
+    printDataDocument({
+      title: prepared.title,
+      subtitle: prepared.subtitle,
+      metadata: {
+        "Report Type": selectedReport,
+        "Period From": from || "Beginning",
+        "Period To": to || "Present",
+      },
+      columns: prepared.columns,
+      rows: prepared.rows,
+      summaryRows: prepared.summaryRows,
+      action: "print",
+    });
   }
 
   const stats = [
@@ -153,7 +234,7 @@ export default function ReportsPage() {
               type="button"
               className="erp-btn erp-btn--secondary"
               onClick={exportCSV}
-              disabled={!data}
+              disabled={!data || loading}
               title="Download Excel / CSV"
             >
               <DownloadIcon size={14} /> CSV
@@ -161,9 +242,18 @@ export default function ReportsPage() {
             <button
               type="button"
               className="erp-btn erp-btn--secondary"
+              onClick={exportPDF}
+              disabled={!data || loading}
+              title="Download PDF"
+            >
+              <PdfIcon size={14} /> PDF
+            </button>
+            <button
+              type="button"
+              className="erp-btn erp-btn--secondary"
               onClick={printReport}
-              disabled={!data}
-              title="Print Report"
+              disabled={!data || loading}
+              title="Print Clean Report"
             >
               <PrintIcon size={14} /> Print
             </button>

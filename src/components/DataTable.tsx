@@ -52,8 +52,14 @@ export default function DataTable<T extends { _id?: string; id?: string }>({
 
   if (loading) {
     return (
-      <div className="card">
-        <div className="loading">Loading...</div>
+      <div className="card" style={{ padding: "20px 24px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div className="erp-skeleton" style={{ height: "24px", width: "35%", marginBottom: "6px" }} />
+          <div className="erp-skeleton" style={{ height: "32px", width: "100%" }} />
+          <div className="erp-skeleton" style={{ height: "32px", width: "100%" }} />
+          <div className="erp-skeleton" style={{ height: "32px", width: "100%" }} />
+          <div className="erp-skeleton" style={{ height: "32px", width: "85%" }} />
+        </div>
       </div>
     );
   }

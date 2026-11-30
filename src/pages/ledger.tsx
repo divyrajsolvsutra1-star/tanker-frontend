@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import type { FormEvent } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
+import ErpToolbar from "@/components/common/ErpToolbar";
+import ErpLoader from "@/components/common/ErpLoader";
 import Button from "@/components/common/Button";
 import ErpSelect from "@/components/common/ErpSelect";
 import DataTable from "@/components/common/DataTable";
-import { PrintIcon } from "@/components/common/Icons";
+import { DownloadIcon, PdfIcon, PrintIcon, RefreshIcon } from "@/components/common/Icons";
 import { ApiError, apiRequest, getBusinessResource } from "@/lib/api";
 import { QuickCustomerModal, QuickBankAccountModal } from "@/components/quick-masters";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { toast } from "react-toastify";
 
 type Ledger = {
   customer?: Record<string, unknown>;
@@ -30,9 +34,10 @@ export default function LedgerPage() {
     bankAccountId: "",
   });
   const [allocationsMap, setAllocationsMap] = useState<Record<string, number>>({});
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
+
+
   const [loading, setLoading] = useState(false);
+  const [statementSearch, setStatementSearch] = useState("");
 
   // Quick Master States
   const [showCustomerModal, setShowCustomerModal] = useState(false);
@@ -45,6 +50,7 @@ export default function LedgerPage() {
     if (!newId) return;
     setCustomers((prev) => [created, ...prev.filter((c) => String(c._id || (c as { id?: string }).id) !== newId)]);
     setCustomerId(newId);
+    void load(newId);
   }
 
   function handleBankCreated(created: Record<string, unknown>) {
@@ -67,25 +73,23 @@ export default function LedgerPage() {
       .catch(() => { });
   }, []);
 
-  async function load() {
-    if (!customerId) return;
-    setError("");
+  const load = useCallback(async (targetId?: string) => {
+    const idToLoad = targetId || customerId;
+    if (!idToLoad) return;
     setLoading(true);
     try {
-      const data = await apiRequest<Ledger>(`ledger/${customerId}`);
+      const data = await apiRequest<Ledger>(`ledger/${idToLoad}`);
       setLedger(data);
       setAllocationsMap({});
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not load ledger.");
+      toast.error(e instanceof ApiError ? e.message : "Could not load ledger.");
     } finally {
       setLoading(false);
     }
-  }
+  }, [customerId]);
 
   async function receive(e: FormEvent) {
     e.preventDefault();
-    setError("");
-    setSaved("");
     try {
       const allocations = Object.entries(allocationsMap)
         .filter(([, amt]) => amt > 0)
@@ -103,94 +107,99 @@ export default function LedgerPage() {
           bankAccountId: payment.bankAccountId || undefined,
         }),
       });
-      setSaved("Payment recorded and ledger updated successfully.");
+      toast.success("Payment recorded and ledger updated successfully.");
       setPayment({ paymentMethod: "cash", amount: "", bankAccountId: "" });
       setAllocationsMap({});
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not record payment.");
+      toast.error(e instanceof ApiError ? e.message : "Could not record payment.");
     }
   }
 
-  function printStatement() {
-    if (!ledger || !ledger.customer) return;
+  const filteredLines = useMemo(() => {
+    if (!ledger?.lines) return [];
+    if (!statementSearch.trim()) return ledger.lines;
+    const q = statementSearch.toLowerCase().trim();
+    return ledger.lines.filter((l) =>
+      (l.reference && l.reference.toLowerCase().includes(q)) ||
+      (l.type && l.type.toLowerCase().includes(q)) ||
+      (l.date && l.date.toLowerCase().includes(q)) ||
+      String(l.debit).includes(q) ||
+      String(l.credit).includes(q) ||
+      String(l.balance).includes(q)
+    );
+  }, [ledger?.lines, statementSearch]);
+
+  function prepareLedgerData() {
+    if (!ledger || !ledger.customer) return null;
     const cust = ledger.customer;
-    const lines = ledger.lines || [];
-    const html = `
-      <!DOCTYPE html><html><head><meta charset="utf-8"><title>Customer Ledger - ${String(cust.name)}</title>
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-      <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-      <style>
-        body { font-family: 'Montserrat', sans-serif; max-width: 800px; margin: 20px auto; padding: 24px; color: #1e293b; }
-        .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; display: flex; justify-content: space-between; }
-        .header h1 { margin: 0; font-size: 20px; }
-        .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; background: #f8fafc; padding: 14px; border: 1px solid #e2e8f0; border-radius: 6px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
-        th { background: #f1f5f9; padding: 10px 8px; text-align: left; border-bottom: 2px solid #cbd5e1; }
-        td { padding: 8px; border-bottom: 1px solid #e2e8f0; }
-        .number { text-align: right; }
-        .footer { margin-top: 30px; text-align: center; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
-        @media print { body { padding: 0; max-width: 100%; } }
-      </style></head>
-      <body>
-        <div class="header">
-          <div>
-            <h1>CUSTOMER LEDGER STATEMENT</h1>
-            <p style="margin: 4px 0; color: #64748b;">Tanker Wash Operations & Accounting</p>
-          </div>
-          <div style="text-align: right;">
-            <strong>Statement Date:</strong> ${new Date().toLocaleDateString("en-IN")}<br/>
-            <strong>Outstanding:</strong> ₹ ${Number(ledger.outstanding || 0).toLocaleString("en-IN")}
-          </div>
-        </div>
-        <div class="info-grid">
-          <div>
-            <strong>Customer / Company:</strong> ${String(cust.name)}<br/>
-            <strong>Contact:</strong> ${String(cust.contactPerson || cust.ownerName || "-")}<br/>
-            <strong>Mobile:</strong> ${String(cust.mobileNumber || "-")}
-          </div>
-          <div>
-            <strong>Credit Limit:</strong> ₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}<br/>
-            <strong>Credit Period:</strong> ${Number(ledger.creditPeriod || 0)} Days<br/>
-            <strong>Advance Balance:</strong> ₹ ${Number(ledger.advance || 0).toLocaleString("en-IN")}
-          </div>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Transaction Type</th>
-              <th>Reference</th>
-              <th class="number">Debit (Charge)</th>
-              <th class="number">Credit (Payment)</th>
-              <th class="number">Balance (₹)</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${lines.map((l) => `
-              <tr>
-                <td>${l.date ? new Date(l.date).toLocaleDateString("en-IN") : "-"}</td>
-                <td>${l.type}</td>
-                <td>${l.reference}</td>
-                <td class="number">${l.debit > 0 ? "₹ " + Number(l.debit).toLocaleString("en-IN") : "-"}</td>
-                <td class="number">${l.credit > 0 ? "₹ " + Number(l.credit).toLocaleString("en-IN") : "-"}</td>
-                <td class="number" style="font-weight: bold;">₹ ${Number(l.balance).toLocaleString("en-IN")}</td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-        <div class="footer">
-          System-generated statement from Tanker Wash Management System. Please contact accounts for discrepancies.
-        </div>
-        <script>window.onload=()=>window.print();<\/script>
-      </body></html>
-    `;
-    const win = window.open("", "", "width=850,height=800");
-    if (win) {
-      win.document.write(html);
-      win.document.close();
-    }
+    const lines = filteredLines;
+    const customerName = String(cust.name || "Customer");
+    const columns: PrintColumn[] = [
+      { id: "date", header: "Date", align: "left" },
+      { id: "type", header: "Transaction Type", align: "left" },
+      { id: "reference", header: "Reference", align: "left" },
+      { id: "debit", header: "Debit (Charge)", align: "right" },
+      { id: "credit", header: "Credit (Payment)", align: "right" },
+      { id: "balance", header: "Balance (₹)", align: "right" },
+    ];
+    const rows = lines.map((l) => [
+      l.date ? new Date(l.date).toLocaleDateString("en-IN") : "-",
+      l.type,
+      l.reference,
+      l.debit > 0 ? `₹ ${Number(l.debit).toLocaleString("en-IN")}` : "-",
+      l.credit > 0 ? `₹ ${Number(l.credit).toLocaleString("en-IN")}` : "-",
+      `₹ ${Number(l.balance).toLocaleString("en-IN")}`,
+    ]);
+    const metadata = {
+      "Customer / Company": customerName,
+      "Contact Person": String(cust.contactPerson || cust.ownerName || "-"),
+      "Mobile": String(cust.mobileNumber || "-"),
+      "Credit Limit": `₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}`,
+      "Credit Period": `${Number(ledger.creditPeriod || 0)} Days`,
+      "Advance Balance": `₹ ${Number(ledger.advance || 0).toLocaleString("en-IN")}`,
+      "Total Outstanding": `₹ ${Number(ledger.outstanding || 0).toLocaleString("en-IN")}`,
+    };
+    const summaryRows = [
+      { label: "Total Transactions", value: lines.length },
+      { label: "Current Outstanding Due", value: `₹ ${Number(ledger.outstanding || 0).toLocaleString("en-IN")}` },
+    ];
+    return { customerName, columns, rows, metadata, summaryRows };
+  }
+
+  function exportCsv() {
+    const data = prepareLedgerData();
+    if (!data) return;
+    const headers = data.columns.map((c) => c.header);
+    exportToCsv(`customer_ledger_${data.customerName.replace(/\s+/g, "_")}`, headers, data.rows);
+  }
+
+  function exportPdf() {
+    const data = prepareLedgerData();
+    if (!data) return;
+    printDataDocument({
+      title: "Customer Ledger Statement",
+      subtitle: `Account Statement for ${data.customerName}`,
+      metadata: data.metadata,
+      columns: data.columns,
+      rows: data.rows,
+      summaryRows: data.summaryRows,
+      action: "pdf",
+    });
+  }
+
+  function printStatement() {
+    const data = prepareLedgerData();
+    if (!data) return;
+    printDataDocument({
+      title: "Customer Ledger Statement",
+      subtitle: `Account Statement for ${data.customerName}`,
+      metadata: data.metadata,
+      columns: data.columns,
+      rows: data.rows,
+      summaryRows: data.summaryRows,
+      action: "print",
+    });
   }
 
   const customerOptions = useMemo(() => {
@@ -299,13 +308,32 @@ export default function LedgerPage() {
         description="Track credit limits, customer-wise wash debits, payments, advance unallocated funds and statements."
         actions={
           ledger ? (
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={printStatement}
-            >
-              <PrintIcon size={14} /> Print Statement
-            </button>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                type="button"
+                className="erp-btn erp-btn--secondary"
+                onClick={exportCsv}
+                title="Download CSV / Excel"
+              >
+                <DownloadIcon size={14} /> CSV
+              </button>
+              <button
+                type="button"
+                className="erp-btn erp-btn--secondary"
+                onClick={exportPdf}
+                title="Download PDF"
+              >
+                <PdfIcon size={14} /> PDF
+              </button>
+              <button
+                type="button"
+                className="erp-btn erp-btn--secondary"
+                onClick={printStatement}
+                title="Print Clean Statement"
+              >
+                <PrintIcon size={14} /> Print
+              </button>
+            </div>
           ) : undefined
         }
       />
@@ -318,28 +346,17 @@ export default function LedgerPage() {
           </div>
       )}
 
-          {error ? (
-            <div className="erp-alert erp-alert--error" role="alert">
-              {error}
-            </div>
-          ) : null}
-          {saved ? (
-            <div className="erp-alert erp-alert--success" role="status">
-              {saved}
-            </div>
-          ) : null}
-
           {/* Select Customer Box */}
           <div className="erp-card" style={{ padding: "20px" }}>
             <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 12px", color: "#0f172a" }}>
               Select Customer Account
             </h3>
             <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
-              <div style={{ width: "380px" }}>
+              <div style={{ minWidth: "320px", flex: "1 1 360px" }}>
                 <ErpSelect
                   value={customerId}
                   options={customerOptions}
-                  placeholder="-- Choose Customer Account --"
+                  placeholder="Select Customer Account..."
                   onAddNew={(query) => {
                     setCustomerSearch(query || "");
                     setShowCustomerModal(true);
@@ -347,30 +364,51 @@ export default function LedgerPage() {
                   addNewLabel="Add New Customer"
                   onChange={(val) => {
                     setCustomerId(val);
-                    setLedger(null);
+                    if (val) {
+                      void load(val);
+                    } else {
+                      setLedger(null);
+                    }
                   }}
                 />
               </div>
 
               <button
                 type="button"
-                className="erp-btn erp-btn--primary"
+                className="erp-btn erp-btn--secondary"
                 onClick={() => void load()}
                 disabled={!customerId || loading}
+                title="Refresh Customer Statement"
               >
-                {loading ? "Loading..." : "Load Customer Ledger"}
+                <RefreshIcon size={14} /> Refresh
               </button>
             </div>
           </div>
 
+          {loading && (
+            <ErpLoader variant="card" message="Loading customer account statement and ledger records..." />
+          )}
+
           {/* Payment Collection & Outstanding Washes Allocation Form */}
-          {ledger ? (
+          {ledger && !loading ? (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "20px" }}>
               {/* Payment Collection Form */}
               <div className="erp-card" style={{ padding: "24px" }}>
-                <h3 style={{ fontSize: "17px", fontWeight: 700, margin: "0 0 16px", color: "#0f172a" }}>
-                  Record Payment Collection
-                </h3>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+                  <h3 style={{ fontSize: "17px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
+                    Record Payment Collection
+                  </h3>
+                  {Number(ledger.outstanding || 0) > 0 && (
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn--secondary"
+                      style={{ fontSize: "12px", padding: "4px 8px" }}
+                      onClick={() => setPayment((prev) => ({ ...prev, amount: String(ledger.outstanding || 0) }))}
+                    >
+                      Autofill Full Due (₹{Number(ledger.outstanding || 0).toLocaleString("en-IN")})
+                    </button>
+                  )}
+                </div>
                 <form onSubmit={receive} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                   <div className="erp-field-group">
                     <label>Received Amount (₹)*</label>
@@ -401,7 +439,7 @@ export default function LedgerPage() {
                         required
                         value={payment.bankAccountId}
                         options={bankOptions}
-                        placeholder="-- Select Bank Account --"
+                        placeholder="Select Bank Account..."
                         onAddNew={(query) => {
                           setBankSearch(query || "");
                           setShowBankModal(true);
@@ -493,18 +531,28 @@ export default function LedgerPage() {
           ) : null}
 
           {/* Customer Ledger Statement Table */}
-          {ledger && ledger.lines && ledger.lines.length > 0 && (
+          {ledger && !loading && (
             <div className="erp-card" style={{ marginTop: "20px" }}>
-              <div className="erp-table-toolbar">
-                <span className="erp-toolbar-title">
-                  Customer Ledger Statement - <strong>{String(ledger.customer?.name || "")}</strong>
-                </span>
-              </div>
+              <ErpToolbar
+                title={`Ledger Statement - ${String(ledger.customer?.name || "")}`}
+                count={filteredLines.length}
+                search={statementSearch}
+                onSearchChange={setStatementSearch}
+                searchPlaceholder="Search statement reference, type, amount..."
+                onExportCsv={filteredLines.length > 0 ? exportCsv : undefined}
+                onExportPdf={filteredLines.length > 0 ? exportPdf : undefined}
+                onPrint={filteredLines.length > 0 ? printStatement : undefined}
+              />
               <div className="erp-table-container">
                 <DataTable
                   caption="Ledger Statement"
                   columns={statementCols}
-                  rows={ledger.lines}
+                  rows={filteredLines}
+                  emptyMessage={
+                    statementSearch
+                      ? "No ledger transactions match your search filter."
+                      : "No ledger transactions recorded for this customer yet."
+                  }
                   getRowKey={(r) => `${r.date}-${r.reference}-${r.type}`}
                 />
               </div>

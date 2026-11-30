@@ -4,6 +4,7 @@ import { createBusinessResource, getBusinessResource, ApiError } from "@/lib/api
 import { CheckIcon, PlusIcon, XIcon } from "@/components/common/Icons";
 import ErpSelect from "@/components/common/ErpSelect";
 import QuickCustomerModal from "./QuickCustomerModal";
+import { toast } from "react-toastify";
 
 interface Props {
   isOpen: boolean;
@@ -27,7 +28,6 @@ export default function QuickVehicleModal({
   const [customerId, setCustomerId] = useState(initialCustomerId);
   const [driverName, setDriverName] = useState("");
   const [driverMobileNumber, setDriverMobileNumber] = useState("");
-  const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
@@ -36,7 +36,6 @@ export default function QuickVehicleModal({
     if (isOpen) {
       setVehicleNumber(initialVehicleNumber);
       setCustomerId(initialCustomerId);
-      setError("");
       setFieldErrors({});
 
       getBusinessResource<Record<string, unknown>>("customers", { limit: 100 })
@@ -92,7 +91,6 @@ export default function QuickVehicleModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setError("");
     const errs: Record<string, string> = {};
 
     const veh = vehicleNumber.trim().toUpperCase();
@@ -136,9 +134,9 @@ export default function QuickVehicleModal({
         if (err.field === "vehicleNumber" || err.message.toLowerCase().includes("plate") || err.message.toLowerCase().includes("vehicle")) {
           setFieldErrors((prev) => ({ ...prev, vehicleNumber: err.message }));
         }
-        setError(err.message);
+        toast.error(err.message);
       } else {
-        setError("Failed to register vehicle.");
+        toast.error("Failed to register vehicle.");
       }
     } finally {
       setSubmitting(false);
@@ -173,11 +171,6 @@ export default function QuickVehicleModal({
 
           <form onSubmit={handleSubmit} noValidate>
             <div className="modal-body quick-master-body">
-              {error && (
-                <div className="erp-alert erp-alert--error" style={{ marginBottom: "14px" }}>
-                  {error}
-                </div>
-              )}
 
               <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                 <div className={`erp-field-group ${fieldErrors.vehicleNumber ? "erp-field-group--error" : ""}`} style={{ gridColumn: "span 2" }}>

@@ -4,6 +4,7 @@ import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import DataTable from "@/components/common/DataTable";
 import { apiRequest } from "@/lib/api";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 
 export default function AuditPage() {
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
@@ -73,6 +74,93 @@ export default function AuditPage() {
     },
   ];
 
+  const handleExportCsv = () => {
+    if (filteredItems.length === 0) return;
+    const headers = ["Timestamp", "User / Actor", "Action", "Entity Type", "Entity ID", "IP Address"];
+    const rows = filteredItems.map((r) => {
+      const u = r.userId as { displayName?: string; email?: string } | undefined;
+      return [
+        r.createdAt ? new Date(String(r.createdAt)).toLocaleString("en-IN") : "-",
+        u?.displayName || u?.email || String(r.userId || "-"),
+        String(r.action || "-").toUpperCase(),
+        String(r.entityType || "-"),
+        String(r.entityId || "-"),
+        String(r.ipAddress || "-"),
+      ];
+    });
+    exportToCsv(`audit_trail_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportPdf = () => {
+    if (filteredItems.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "time", header: "Timestamp", align: "left" },
+      { id: "user", header: "User / Actor", align: "left" },
+      { id: "action", header: "Action", align: "left" },
+      { id: "entity", header: "Entity Type", align: "left" },
+      { id: "entityId", header: "Entity ID", align: "left" },
+      { id: "ip", header: "IP Address", align: "left" },
+    ];
+    const printRows = filteredItems.map((r) => {
+      const u = r.userId as { displayName?: string; email?: string } | undefined;
+      return [
+        r.createdAt ? new Date(String(r.createdAt)).toLocaleString("en-IN") : "-",
+        u?.displayName || u?.email || String(r.userId || "-"),
+        String(r.action || "-").toUpperCase(),
+        String(r.entityType || "-"),
+        String(r.entityId || "-"),
+        String(r.ipAddress || "-"),
+      ];
+    });
+    printDataDocument({
+      title: "System Audit Trail",
+      subtitle: "Immutable Security & Activity Log",
+      metadata: {
+        "Total Log Records": filteredItems.length,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [{ label: "Total Logged Events", value: filteredItems.length }],
+      action: "pdf",
+    });
+  };
+
+  const handlePrint = () => {
+    if (filteredItems.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "time", header: "Timestamp", align: "left" },
+      { id: "user", header: "User / Actor", align: "left" },
+      { id: "action", header: "Action", align: "left" },
+      { id: "entity", header: "Entity Type", align: "left" },
+      { id: "entityId", header: "Entity ID", align: "left" },
+      { id: "ip", header: "IP Address", align: "left" },
+    ];
+    const printRows = filteredItems.map((r) => {
+      const u = r.userId as { displayName?: string; email?: string } | undefined;
+      return [
+        r.createdAt ? new Date(String(r.createdAt)).toLocaleString("en-IN") : "-",
+        u?.displayName || u?.email || String(r.userId || "-"),
+        String(r.action || "-").toUpperCase(),
+        String(r.entityType || "-"),
+        String(r.entityId || "-"),
+        String(r.ipAddress || "-"),
+      ];
+    });
+    printDataDocument({
+      title: "System Audit Trail",
+      subtitle: "Immutable Security & Activity Log",
+      metadata: {
+        "Total Log Records": filteredItems.length,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [{ label: "Total Logged Events", value: filteredItems.length }],
+      action: "print",
+    });
+  };
+
   return (
     <div className="erp-module">
       <ErpPageHeader
@@ -89,6 +177,9 @@ export default function AuditPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search action, entity or user..."
+          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+          onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
+          onPrint={filteredItems.length > 0 ? handlePrint : undefined}
         />
 
         <div className="erp-table-container">
@@ -101,9 +192,6 @@ export default function AuditPage() {
           />
         </div>
 
-        <div className="erp-table-footer">
-          <span>Total of {filteredItems.length} log entry(ies)</span>
-        </div>
       </div>
     </div>
   );

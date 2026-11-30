@@ -31,6 +31,8 @@ import {
 } from "@/lib/api";
 import type { RolePermissionSet, UserRecord, UserRole } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { toast } from "react-toastify";
 
 export default function UsersPage() {
   const { user } = useAuth();
@@ -44,7 +46,6 @@ export default function UsersPage() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activationUrl, setActivationUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
   const [deleteErrorMessage, setDeleteErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -144,11 +145,10 @@ export default function UsersPage() {
     if (!pendingDeleteUser) return;
     setIsDeleting(true);
     setDeleteErrorMessage("");
-    setSuccessMessage("");
 
     try {
       await deleteUserAccount(pendingDeleteUser.id);
-      setSuccessMessage(`${pendingDeleteUser.displayName} was deleted.`);
+      toast.success(`${pendingDeleteUser.displayName} was deleted.`);
       setPendingDeleteUser(null);
       await loadUsers();
     } catch (error) {
@@ -164,13 +164,12 @@ export default function UsersPage() {
     if (!roleUser || !selectedRole) return;
     setIsUpdatingRole(true);
     setErrorMessage("");
-    setSuccessMessage("");
     try {
       const result = await updateUserRole(roleUser.id, selectedRole);
       setUsers((current) =>
         current.map((item) => item.id === roleUser.id ? result.user : item),
       );
-      setSuccessMessage(`${roleUser.displayName}'s role was updated.`);
+      toast.success(`${roleUser.displayName}'s role was updated.`);
       setRoleUser(null);
     } catch (error) {
       setErrorMessage(
@@ -195,7 +194,6 @@ export default function UsersPage() {
     setIsSavingUser(true);
     setEditError("");
     setErrorMessage("");
-    setSuccessMessage("");
     try {
       const result = await updateUser(editUser.id, {
         displayName: editDisplayName.trim(),
@@ -205,7 +203,7 @@ export default function UsersPage() {
       setUsers((current) =>
         current.map((item) => (item.id === editUser.id ? result.user : item)),
       );
-      setSuccessMessage(
+      toast.success(
         `${editDisplayName.trim()} was updated successfully${editPassword ? " with a new password" : ""}.`,
       );
       setEditUser(null);
@@ -228,13 +226,12 @@ export default function UsersPage() {
     setIsResettingPassword(true);
     setResetPasswordError("");
     setErrorMessage("");
-    setSuccessMessage("");
     try {
       const result = await resetUserPassword(passwordUser.id, resetPasswordVal.trim());
       setUsers((current) =>
         current.map((item) => (item.id === passwordUser.id ? result.user : item)),
       );
-      setSuccessMessage(`Password for ${passwordUser.displayName} was reset successfully.`);
+      toast.success(`Password for ${passwordUser.displayName} was reset successfully.`);
       setPasswordUser(null);
       setResetPasswordVal("");
     } catch (error) {
@@ -251,7 +248,6 @@ export default function UsersPage() {
     setIsActivating(true);
     setActivationError("");
     setErrorMessage("");
-    setSuccessMessage("");
     try {
       const result = await activateUserAccount(
         activationUser.id,
@@ -260,7 +256,7 @@ export default function UsersPage() {
       setUsers((current) =>
         current.map((item) => item.id === activationUser.id ? result.user : item),
       );
-      setSuccessMessage(
+      toast.success(
         `${activationUser.displayName} is active. They must change the temporary password at sign-in.`,
       );
       setActivationUser(null);
@@ -415,6 +411,81 @@ export default function UsersPage() {
     );
   }
 
+  const handleExportCsv = () => {
+    if (filteredUsers.length === 0) return;
+    const headers = ["Staff Name", "Email Address", "System Role", "Status", "Created Date"];
+    const rows = filteredUsers.map((u) => [
+      u.displayName || "-",
+      u.email,
+      u.role.toUpperCase(),
+      u.status.toUpperCase(),
+      u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "-",
+    ]);
+    exportToCsv(`staff_directory_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportPdf = () => {
+    if (filteredUsers.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "name", header: "Staff Name", align: "left" },
+      { id: "email", header: "Email Address", align: "left" },
+      { id: "role", header: "System Role", align: "left" },
+      { id: "status", header: "Status", align: "center" },
+      { id: "createdAt", header: "Created Date", align: "left" },
+    ];
+    const printRows = filteredUsers.map((u) => [
+      u.displayName || "-",
+      u.email,
+      u.role.toUpperCase(),
+      u.status.toUpperCase(),
+      u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "-",
+    ]);
+    printDataDocument({
+      title: "Staff & User Accounts Directory",
+      subtitle: "System Roles, Terminal Operators & Authorization Registry",
+      metadata: {
+        "Total Accounts": filteredUsers.length,
+        "Active Accounts": filteredUsers.filter((u) => u.status === "active").length,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [{ label: "Total Staff Members", value: filteredUsers.length }],
+      action: "pdf",
+    });
+  };
+
+  const handlePrint = () => {
+    if (filteredUsers.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "name", header: "Staff Name", align: "left" },
+      { id: "email", header: "Email Address", align: "left" },
+      { id: "role", header: "System Role", align: "left" },
+      { id: "status", header: "Status", align: "center" },
+      { id: "createdAt", header: "Created Date", align: "left" },
+    ];
+    const printRows = filteredUsers.map((u) => [
+      u.displayName || "-",
+      u.email,
+      u.role.toUpperCase(),
+      u.status.toUpperCase(),
+      u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "-",
+    ]);
+    printDataDocument({
+      title: "Staff & User Accounts Directory",
+      subtitle: "System Roles, Terminal Operators & Authorization Registry",
+      metadata: {
+        "Total Accounts": filteredUsers.length,
+        "Active Accounts": filteredUsers.filter((u) => u.status === "active").length,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [{ label: "Total Staff Members", value: filteredUsers.length }],
+      action: "print",
+    });
+  };
+
   return (
     <div className="erp-module">
       <ErpPageHeader
@@ -447,12 +518,6 @@ export default function UsersPage() {
           </div>
         }
       />
-
-      {successMessage && (
-        <div className="erp-alert erp-alert--success" role="status" style={{ marginTop: "12px" }}>
-          {successMessage}
-        </div>
-      )}
       {errorMessage && !isDrawerOpen && !roleUser && (
         <div className="erp-alert erp-alert--danger" role="alert">
           {errorMessage}
@@ -469,6 +534,9 @@ export default function UsersPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search by name, email, or role..."
+          onExportCsv={filteredUsers.length > 0 ? handleExportCsv : undefined}
+          onExportPdf={filteredUsers.length > 0 ? handleExportPdf : undefined}
+          onPrint={filteredUsers.length > 0 ? handlePrint : undefined}
         />
 
         <div className="erp-table-container">
@@ -481,9 +549,6 @@ export default function UsersPage() {
           />
         </div>
 
-        <div className="erp-table-footer">
-          <span>Showing {filteredUsers.length} of {users.length} user accounts</span>
-        </div>
       </div>
 
       {/* Invite User Slide-over Drawer */}

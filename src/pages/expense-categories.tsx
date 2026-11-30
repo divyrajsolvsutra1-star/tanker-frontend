@@ -6,6 +6,7 @@ export default function ExpenseCategoriesPage() {
       title="Expense Categories"
       description="Manage operating expense categories for classifying business spending, repairs, and utilities."
       path="expense-categories"
+      module="expenses"
       fields={[
         {
           name: "name",

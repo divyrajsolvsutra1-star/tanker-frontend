@@ -23,10 +23,20 @@ import {
   QuickWashTypeModal,
   QuickEmployeeModal,
 } from "@/components/quick-masters";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { useAuth } from "@/lib/auth-context";
+import { toast } from "react-toastify";
 
 type Item = Record<string, unknown>;
 
 export default function WashEntriesPage() {
+  const { can } = useAuth();
+  const canCreateEntry = can("washEntries", "create");
+  const canEditEntry = can("washEntries", "update");
+  const canDeleteEntry = can("washEntries", "delete");
+  const canUpdateStatus = can("washStatuses", "update");
+  const canPrintReceipt = can("receipts", "view");
+
   const [items, setItems] = useState<Item[]>([]);
   const [customers, setCustomers] = useState<Item[]>([]);
   const [vehicles, setVehicles] = useState<Item[]>([]);
@@ -35,10 +45,15 @@ export default function WashEntriesPage() {
   const [activeTab, setActiveTab] = useState<"all" | "booked" | "washing" | "completed" | "delivered" | "cancelled">("all");
   const [search, setSearch] = useState("");
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  // Set when the drawer is editing an existing entry rather than creating one.
+  const [editingEntry, setEditingEntry] = useState<Item | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // Quick Master Modals State
   const router = useRouter();
@@ -56,16 +71,16 @@ export default function WashEntriesPage() {
     paymentMethod: "cash",
     status: "booked",
   });
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
   const [loading, setLoading] = useState(true);
+  // Business profile printed on receipts, configured under Settings.
+  const [business, setBusiness] = useState<{ businessName?: string; address?: string; phone?: string }>({});
 
   // Keyboard shortcut listener for Wash Entries page
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.altKey && (e.key === "n" || e.key === "N")) {
         e.preventDefault();
-        setIsDrawerOpen(true);
+        openCreateDrawer();
       }
       if (isDrawerOpen && (e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
@@ -79,7 +94,7 @@ export default function WashEntriesPage() {
 
   useEffect(() => {
     if (router.query.action === "new") {
-      setIsDrawerOpen(true);
+      openCreateDrawer();
     }
   }, [router.query.action]);
 
@@ -88,9 +103,8 @@ export default function WashEntriesPage() {
     try {
       const r = await apiRequest<{ items: Item[] }>("wash-entries?limit=100");
       setItems(r.items || []);
-      setError("");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not load wash entries.");
+      toast.error(e instanceof ApiError ? e.message : "Could not load wash entries.");
     } finally {
       setLoading(false);
     }
@@ -110,18 +124,47 @@ export default function WashEntriesPage() {
     getBusinessResource<Item>("employees", { limit: 100 })
       .then((res) => setEmployees("items" in res ? res.items : []))
       .catch(() => { });
+    apiRequest<{ items: { key: string; value: Record<string, string> }[] }>("settings")
+      .then((res) => {
+        const profile = res.items?.find((s) => s.key === "business")?.value;
+        if (profile) setBusiness(profile);
+      })
+      .catch(() => { });
   }, []);
+
+  /**
+   * The rate the business has configured for this customer + wash type, or
+   * undefined when neither a company rate nor a base rate exists.
+   */
+  function configuredRateFor(customerId: string, washTypeId: string): number | undefined {
+    const wt = washTypes.find((w) => String(w._id) === washTypeId);
+    if (!wt) return undefined;
+    const rates = Array.isArray(wt.rates) ? (wt.rates as { customerId?: string; amount?: number }[]) : [];
+    const companyRate = rates.find((r) => String(r.customerId) === customerId)?.amount;
+    if (companyRate !== undefined) return companyRate;
+    const base = Number(wt.baseRate ?? 0);
+    return base > 0 ? base : undefined;
+  }
 
   // Auto-fetch rate helper when customer or wash type changes
   function updateRate(customerId: string, washTypeId: string) {
     if (!washTypeId) return;
-    const wt = washTypes.find((w) => String(w._id) === washTypeId);
-    if (!wt) return;
-    const rates = Array.isArray(wt.rates) ? (wt.rates as { customerId?: string; amount?: number }[]) : [];
-    const customRate = rates.find((r) => String(r.customerId) === customerId)?.amount;
-    const rateToSet = customRate !== undefined ? customRate : Number(wt.baseRate || wt.rate || 350);
-    setForm((prev) => ({ ...prev, savedRate: rateToSet, rateModified: false }));
+    // No invented fallback: if nothing is configured the field stays at 0 so
+    // the gap is visible to the operator, who can type the price in.
+    const rate = configuredRateFor(customerId, washTypeId);
+    setForm((prev) => ({ ...prev, savedRate: rate ?? 0, rateModified: false }));
   }
+
+  /**
+   * True only when a configured rate exists and the typed value deviates from
+   * it. Typing a price where none is configured is not an override.
+   */
+  const isRateOverride = useMemo(() => {
+    const configured = configuredRateFor(String(form.customerId || ""), String(form.washTypeId || ""));
+    if (configured === undefined) return false;
+    return Math.abs(Number(form.savedRate || 0) - configured) > 0.001;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.customerId, form.washTypeId, form.savedRate, washTypes]);
 
   function handleCustomerCreated(newCust: Item) {
     const cid = String(newCust._id || newCust.id || "");
@@ -154,7 +197,7 @@ export default function WashEntriesPage() {
     const wid = String(newWt._id || newWt.id || "");
     if (!wid) return;
     setWashTypes((prev) => [newWt, ...prev.filter((w) => String(w._id || w.id) !== wid)]);
-    const baseRate = Number(newWt.baseRate || newWt.rate || 350);
+    const baseRate = Number(newWt.baseRate ?? 0);
     setForm((prev) => ({ ...prev, washTypeId: wid, savedRate: baseRate, rateModified: false }));
   }
 
@@ -167,8 +210,6 @@ export default function WashEntriesPage() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError("");
-    setSaved("");
 
     const errors: Record<string, string> = {};
     if (!form.customerId) {
@@ -193,10 +234,14 @@ export default function WashEntriesPage() {
     if (driverMobile && !/^[6-9]\d{9}$/.test(driverMobile)) {
       errors.driverMobileNumber = "Enter a valid 10-digit mobile number (starting 6-9).";
     }
+    // The server records rate overrides and rejects them without a reason.
+    if (isRateOverride && !String(form.rateModificationReason || "").trim()) {
+      errors.rateModificationReason = "A reason is required when you change the fetched rate.";
+    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      setError("Please fill in all required fields marked with * before registering wash entry.");
+      toast.error("Please fill in all required fields marked with * before registering wash entry.");
       return;
     }
 
@@ -204,49 +249,136 @@ export default function WashEntriesPage() {
     setIsSubmitting(true);
     try {
       const employeeIds = form.employeeId ? [String(form.employeeId)] : [];
-      const r = await apiRequest<{ item: Item }>("wash-entries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, employeeIds }),
-      });
-      setSaved(`Wash entry #${String(r.item.entryNumber)} registered successfully.`);
+
+      if (editingEntry) {
+        // Only the operational fields are editable; the server rejects changes
+        // to charge, payment or customer once the entry is posted.
+        await apiRequest(`wash-entries/${String(editingEntry._id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vehicleId: form.vehicleId,
+            employeeIds,
+            driverName: form.driverName,
+            driverMobileNumber: form.driverMobileNumber,
+          }),
+        });
+        toast.success(`Wash entry #${String(editingEntry.entryNumber)} updated.`);
+      } else {
+        const r = await apiRequest<{ item: Item }>("wash-entries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...form, employeeIds, rateModified: isRateOverride }),
+        });
+        toast.success(`Wash entry #${String(r.item.entryNumber)} registered successfully.`);
+      }
+
+      closeDrawer();
       setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked" });
-      setFieldErrors({});
-      setIsDrawerOpen(false);
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not create wash entry.");
+      toast.error(
+        e instanceof ApiError
+          ? e.message
+          : editingEntry
+            ? "Could not update wash entry."
+            : "Could not create wash entry.",
+      );
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  async function updateStatus(id: string, newStatus: string) {
+  function refId(value: unknown): string {
+    if (value && typeof value === "object") return String((value as { _id?: string })._id ?? "");
+    return String(value ?? "");
+  }
+
+  function openCreateDrawer() {
+    setEditingEntry(null);
+    setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked" });
+    setFieldErrors({});
+    setIsDrawerOpen(true);
+  }
+
+  function openEditDrawer(row: Item) {
+    setEditingEntry(row);
+    const employeeIds = Array.isArray(row.employeeIds) ? row.employeeIds : [];
+    setForm({
+      customerId: refId(row.customerId),
+      vehicleId: refId(row.vehicleId),
+      washTypeId: refId(row.washTypeId),
+      savedRate: Number(row.savedRate || 0),
+      paymentType: String(row.paymentType || "immediate"),
+      paymentMethod: String(row.paymentMethod || "cash"),
+      employeeId: employeeIds.length ? refId(employeeIds[0]) : "",
+      driverName: String(row.driverName || ""),
+      driverMobileNumber: String(row.driverMobileNumber || ""),
+    });
+    setFieldErrors({});
+    setIsDrawerOpen(true);
+  }
+
+  function closeDrawer() {
+    setIsDrawerOpen(false);
+    setEditingEntry(null);
+    setFieldErrors({});
+  }
+
+  async function updateStatus(id: string, newStatus: string, note?: string) {
     try {
-      await apiRequest(`wash-entries/${id}/status`, {
+      const res = await apiRequest<{ item: Item }>(`wash-entries/${id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify({ status: newStatus, note }),
       });
-      setSaved(`Entry status updated to ${newStatus}.`);
+      toast.success(`Entry status updated to ${newStatus}.`);
       await load();
+      return res.item;
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not update status.");
+      toast.error(e instanceof ApiError ? e.message : "Could not update status.");
+      return null;
+    }
+  }
+
+  /**
+   * Handing the vehicle over is the point the driver gets their slip, so the
+   * thermal receipt is printed automatically on delivery. The row already in
+   * the table carries the populated customer/vehicle/wash-type refs that the
+   * PATCH response does not, so the slip is built from it.
+   */
+  async function deliverAndPrint(row: Item) {
+    const updated = await updateStatus(String(row._id), "delivered");
+    if (!updated) return;
+    printReceipt({ ...row, status: "delivered" }, "thermal");
+  }
+
+  async function confirmCancel() {
+    if (!pendingCancelId) return;
+    if (!cancelReason.trim()) {
+      toast.error("A cancellation reason is required.");
+      return;
+    }
+    setIsCancelling(true);
+    try {
+      await updateStatus(pendingCancelId, "cancelled", cancelReason.trim());
+      setPendingCancelId(null);
+      setCancelReason("");
+    } finally {
+      setIsCancelling(false);
     }
   }
 
   async function deleteEntry() {
     if (!pendingDeleteId) return;
     setIsDeleting(true);
-    setError("");
-    setSaved("");
     try {
       await deleteBusinessResource("wash-entries", pendingDeleteId);
       setPendingDeleteId(null);
-      setSaved("Wash entry deleted. Linked accounting amounts, allocations, and audit records were removed; shared receipts were adjusted.");
+      toast.success("Wash entry deleted. Linked accounting amounts, allocations, and audit records were removed; shared receipts were adjusted.");
       await load();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not delete wash entry.");
+      toast.error(e instanceof ApiError ? e.message : "Could not delete wash entry.");
     } finally {
       setIsDeleting(false);
     }
@@ -264,12 +396,15 @@ export default function WashEntriesPage() {
     const washType =
       typeof r.washTypeId === "object" && r.washTypeId
         ? (r.washTypeId as { name: string }).name
-        : "Standard Tanker Wash";
+        : "-";
     const employeesList = Array.isArray(r.employeeIds)
       ? r.employeeIds.map((e) => (typeof e === "object" && e ? (e as { name: string }).name : String(e))).join(", ")
       : "-";
     const entryDate = r.entryDate ? new Date(String(r.entryDate)).toLocaleString("en-IN") : new Date().toLocaleString("en-IN");
     const amount = Number(r.savedRate || 0).toLocaleString("en-IN");
+    const bizName = business.businessName || "";
+    const bizAddress = business.address || "";
+    const bizPhone = business.phone || "";
 
     const thermalCss = `
       body { font-family: 'Montserrat', sans-serif; width: 72mm; margin: 0 auto; padding: 12px; font-size: 12px; line-height: 1.3; color: #000; }
@@ -305,9 +440,9 @@ export default function WashEntriesPage() {
       <!DOCTYPE html><html><head><meta charset="utf-8"><title>Slip #${String(r.entryNumber)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>${thermalCss}</style></head>
       <body>
         <div class="header">
-          <h2>TANKER WASH SERVICES</h2>
-          <p>Solvsutra Wash Management Center</p>
-          <p>Ph: +91 98765 43210</p>
+          ${bizName ? `<h2>${bizName}</h2>` : ""}
+          ${bizAddress ? `<p>${bizAddress}</p>` : ""}
+          ${bizPhone ? `<p>Ph: ${bizPhone}</p>` : ""}
         </div>
         <div class="row"><span>Slip No:</span><strong>#${String(r.entryNumber)}</strong></div>
         <div class="row"><span>Date/Time:</span><span>${entryDate}</span></div>
@@ -332,9 +467,9 @@ export default function WashEntriesPage() {
       <body>
         <div class="header">
           <div>
-            <h1>TANKER WASH MANAGEMENT SYSTEM</h1>
-            <p>Professional Tanker Chemical & High-Pressure Wash Center</p>
-            <p>Highway Bypass Junction, Industrial Zone | Phone: +91 98765 43210</p>
+            ${bizName ? `<h1>${bizName}</h1>` : ""}
+            ${bizAddress ? `<p>${bizAddress}</p>` : ""}
+            ${bizPhone ? `<p>Phone: ${bizPhone}</p>` : ""}
           </div>
           <div style="text-align: right;">
             <span class="badge">WASH RECEIPT</span>
@@ -501,7 +636,21 @@ export default function WashEntriesPage() {
     {
       id: "number",
       header: "ENTRY NO",
-      cell: (r: Item) => <strong style={{ color: "#0f172a" }}>#{String(r.entryNumber)}</strong>,
+      cell: (r: Item) => (
+        <div>
+          <strong style={{ color: "#0f172a", display: "block" }}>#{String(r.entryNumber)}</strong>
+          <span style={{ fontSize: "11px", color: "#64748b" }}>
+            {r.entryDate
+              ? new Date(String(r.entryDate)).toLocaleString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : "-"}
+          </span>
+        </div>
+      ),
     },
     {
       id: "customer",
@@ -513,20 +662,74 @@ export default function WashEntriesPage() {
     },
     {
       id: "vehicle",
-      header: "VEHICLE NO",
+      header: "VEHICLE / DRIVER",
       cell: (r: Item) => {
         const v = r.vehicleId as { vehicleNumber?: string } | undefined;
-        return <span className="erp-cell-number">{v?.vehicleNumber || String(r.vehicleId || "-")}</span>;
+        const driver = String(r.driverName || "");
+        return (
+          <div>
+            <span className="erp-cell-number" style={{ display: "block", fontWeight: 600 }}>
+              {v?.vehicleNumber || String(r.vehicleId || "-")}
+            </span>
+            {driver && <span style={{ fontSize: "11px", color: "#64748b" }}>{driver}</span>}
+          </div>
+        );
+      },
+    },
+    {
+      id: "washType",
+      header: "WASH SERVICE",
+      cell: (r: Item) => {
+        const w = r.washTypeId as { name?: string } | undefined;
+        const washers = Array.isArray(r.employeeIds)
+          ? (r.employeeIds as { name?: string }[])
+              .map((e) => (e && typeof e === "object" ? e.name : undefined))
+              .filter(Boolean)
+          : [];
+        return (
+          <div>
+            <span style={{ display: "block", color: "#0f172a" }}>{w?.name || "-"}</span>
+            {washers.length > 0 && (
+              <span style={{ fontSize: "11px", color: "#64748b" }}>
+                {washers.length === 1 ? washers[0] : `${washers.length} washers`}
+              </span>
+            )}
+          </div>
+        );
       },
     },
     {
       id: "charge",
       header: "CHARGE",
-      cell: (r: Item) => (
-        <span className="erp-cell-number" style={{ color: "#0f766e" }}>
-          ₹ {Number(r.savedRate || 0).toLocaleString("en-IN")}
-        </span>
-      ),
+      align: "right" as const,
+      cell: (r: Item) => {
+        const rate = Number(r.savedRate || 0);
+        // A zero charge means no rate is configured for this customer + wash
+        // type, so flag it rather than showing a bare "₹ 0".
+        if (rate === 0) {
+          return (
+            <span
+              title="No rate is configured for this customer and wash type. Set it under Wash Types."
+              style={{ color: "#b45309", fontWeight: 600, fontSize: "12px", whiteSpace: "nowrap" }}
+            >
+              ₹ 0 · rate not set
+            </span>
+          );
+        }
+        return (
+          <span className="erp-cell-number" style={{ color: "#0f766e", fontWeight: 600 }}>
+            ₹ {rate.toLocaleString("en-IN")}
+            {r.rateModified ? (
+              <span
+                title="This rate was overridden at entry time."
+                style={{ color: "#b45309", fontSize: "11px", marginLeft: "4px" }}
+              >
+                ●
+              </span>
+            ) : null}
+          </span>
+        );
+      },
     },
     {
       id: "payment",
@@ -557,63 +760,215 @@ export default function WashEntriesPage() {
         const st = String(r.status || "");
         return (
           <div className="erp-table-actions">
-            {st === "booked" && (
+            {/* The one action that moves this entry forward, shown first. */}
+            {canUpdateStatus && st === "booked" && (
               <button
                 type="button"
                 className="erp-action-btn erp-action-btn--edit"
+                title="Move this vehicle into the washing bay"
                 onClick={() => void updateStatus(id, "washing")}
               >
                 Start Wash
               </button>
             )}
-            {st === "washing" && (
+            {canUpdateStatus && st === "washing" && (
               <button
                 type="button"
                 className="erp-action-btn erp-action-btn--edit"
+                title="Mark the wash finished and ready for handover"
                 onClick={() => void updateStatus(id, "completed")}
               >
                 Mark Completed
               </button>
             )}
-            {st === "completed" && (
+            {canUpdateStatus && st === "completed" && (
               <button
                 type="button"
                 className="erp-btn erp-btn--primary"
                 style={{ padding: "3px 8px", fontSize: "11px" }}
-                onClick={() => void updateStatus(id, "delivered")}
+                title="Hand over the vehicle and print the thermal slip"
+                onClick={() => void deliverAndPrint(r)}
               >
-                Deliver
+                Deliver &amp; Print
               </button>
             )}
-            <IconActionButton
-              action="delete"
-              title="Delete wash entry and linked records"
-              disabled={isDeleting}
-              onClick={() => setPendingDeleteId(id)}
-            />
-            <button
-              type="button"
-              className="erp-action-btn"
-              onClick={() => printReceipt(r, "thermal")}
-              title="Print Thermal Slip (72mm)"
-            >
-              <PrintIcon size={12} style={{ display: "inline-block", marginRight: "3px" }} />
-              Thermal
-            </button>
-            <button
-              type="button"
-              className="erp-action-btn"
-              onClick={() => printReceipt(r, "a4")}
-              title="Print A4 Receipt"
-            >
-              <PrintIcon size={12} style={{ display: "inline-block", marginRight: "3px" }} />
-              A4
-            </button>
+
+            {canPrintReceipt && (
+              <button
+                type="button"
+                className="erp-action-btn"
+                onClick={() => printReceipt(r, "thermal")}
+                title="Print thermal slip (72mm)"
+              >
+                <PrintIcon size={12} style={{ display: "inline-block", marginRight: "3px" }} />
+                Thermal
+              </button>
+            )}
+            {canPrintReceipt && (
+              <button
+                type="button"
+                className="erp-action-btn"
+                onClick={() => printReceipt(r, "a4")}
+                title="Print A4 receipt"
+              >
+                <PrintIcon size={12} style={{ display: "inline-block", marginRight: "3px" }} />
+                A4
+              </button>
+            )}
+
+            {canEditEntry && st !== "cancelled" && (
+              <IconActionButton
+                action="edit"
+                title="Edit vehicle, driver or assigned washers"
+                onClick={() => openEditDrawer(r)}
+              />
+            )}
+            {canUpdateStatus && st !== "cancelled" && st !== "delivered" && (
+              <button
+                type="button"
+                className="erp-action-btn"
+                title="Cancel this wash entry and reverse its accounting entries"
+                onClick={() => {
+                  setCancelReason("");
+                  setPendingCancelId(id);
+                }}
+              >
+                Cancel
+              </button>
+            )}
+            {canDeleteEntry && (
+              <IconActionButton
+                action="delete"
+                title="Delete wash entry and linked records"
+                disabled={isDeleting}
+                onClick={() => setPendingDeleteId(id)}
+              />
+            )}
           </div>
         );
       },
     },
   ];
+
+  const handleExportCsv = () => {
+    if (filteredItems.length === 0) return;
+    const headers = [
+      "Entry No",
+      "Customer",
+      "Vehicle No",
+      "Wash Service",
+      "Rate (₹)",
+      "Payment Type",
+      "Payment Method",
+      "Status",
+      "Date",
+    ];
+    const rows = filteredItems.map((r) => {
+      const c = r.customerId as { name?: string } | undefined;
+      const v = r.vehicleId as { vehicleNumber?: string } | undefined;
+      const w = r.washTypeId as { name?: string } | undefined;
+      return [
+        `#${String(r.entryNumber || "")}`,
+        c?.name || String(r.customerId || "-"),
+        v?.vehicleNumber || String(r.vehicleId || "-"),
+        w?.name || String(r.washTypeId || "-"),
+        Number(r.savedRate || 0),
+        String(r.paymentType || "").toUpperCase(),
+        String(r.paymentMethod || "-"),
+        String(r.status || "").toUpperCase(),
+        r.entryDate ? new Date(String(r.entryDate)).toLocaleDateString("en-IN") : "-",
+      ];
+    });
+    exportToCsv(`wash_entries_${activeTab}_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+  };
+
+  const handleExportPdf = () => {
+    if (filteredItems.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "number", header: "Entry No", align: "left" },
+      { id: "customer", header: "Customer", align: "left" },
+      { id: "vehicle", header: "Vehicle No", align: "left" },
+      { id: "service", header: "Wash Service", align: "left" },
+      { id: "payment", header: "Payment", align: "left" },
+      { id: "charge", header: "Amount (₹)", align: "right" },
+      { id: "status", header: "Status", align: "center" },
+    ];
+    const printRows = filteredItems.map((r) => {
+      const c = r.customerId as { name?: string } | undefined;
+      const v = r.vehicleId as { vehicleNumber?: string } | undefined;
+      const w = r.washTypeId as { name?: string } | undefined;
+      return [
+        `#${String(r.entryNumber || "")}`,
+        c?.name || String(r.customerId || "-"),
+        v?.vehicleNumber || String(r.vehicleId || "-"),
+        w?.name || "-",
+        String(r.paymentType || "").toUpperCase(),
+        `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+        String(r.status || "").toUpperCase(),
+      ];
+    });
+    const totalAmount = filteredItems.reduce((acc, r) => acc + Number(r.savedRate || 0), 0);
+    printDataDocument({
+      title: "Wash Operations Register",
+      subtitle: `Status Queue: ${activeTab.toUpperCase()}`,
+      metadata: {
+        "Total Entries": filteredItems.length,
+        "Status Queue": activeTab.toUpperCase(),
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Total Washes", value: filteredItems.length },
+        { label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` },
+      ],
+      action: "pdf",
+    });
+  };
+
+  const handlePrint = () => {
+    if (filteredItems.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "number", header: "Entry No", align: "left" },
+      { id: "customer", header: "Customer", align: "left" },
+      { id: "vehicle", header: "Vehicle No", align: "left" },
+      { id: "service", header: "Wash Service", align: "left" },
+      { id: "payment", header: "Payment", align: "left" },
+      { id: "charge", header: "Amount (₹)", align: "right" },
+      { id: "status", header: "Status", align: "center" },
+    ];
+    const printRows = filteredItems.map((r) => {
+      const c = r.customerId as { name?: string } | undefined;
+      const v = r.vehicleId as { vehicleNumber?: string } | undefined;
+      const w = r.washTypeId as { name?: string } | undefined;
+      return [
+        `#${String(r.entryNumber || "")}`,
+        c?.name || String(r.customerId || "-"),
+        v?.vehicleNumber || String(r.vehicleId || "-"),
+        w?.name || "-",
+        String(r.paymentType || "").toUpperCase(),
+        `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+        String(r.status || "").toUpperCase(),
+      ];
+    });
+    const totalAmount = filteredItems.reduce((acc, r) => acc + Number(r.savedRate || 0), 0);
+    printDataDocument({
+      title: "Wash Operations Register",
+      subtitle: `Status Queue: ${activeTab.toUpperCase()}`,
+      metadata: {
+        "Total Entries": filteredItems.length,
+        "Status Queue": activeTab.toUpperCase(),
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Total Washes", value: filteredItems.length },
+        { label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` },
+      ],
+      action: "print",
+    });
+  };
 
   return (
     <div className="erp-module">
@@ -629,13 +984,15 @@ export default function WashEntriesPage() {
             >
               <RefreshIcon size={14} /> Refresh
             </button>
-            <button
-              type="button"
-              className="erp-btn erp-btn--primary"
-              onClick={() => setIsDrawerOpen(true)}
-            >
-              <PlusIcon size={14} /> New Wash Entry
-            </button>
+            {canCreateEntry && (
+              <button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={openCreateDrawer}
+              >
+                <PlusIcon size={14} /> New Wash Entry
+              </button>
+            )}
           </>
         }
       />
@@ -655,17 +1012,6 @@ export default function WashEntriesPage() {
         ]}
       />
 
-      {error ? (
-        <div className="erp-alert erp-alert--error" role="alert">
-          {error}
-        </div>
-      ) : null}
-      {saved ? (
-        <div className="erp-alert erp-alert--success" role="status">
-          {saved}
-        </div>
-      ) : null}
-
       <div className="erp-card">
         <ErpToolbar
           title="Wash Operations Queue"
@@ -673,6 +1019,9 @@ export default function WashEntriesPage() {
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search entry number, customer, or vehicle number..."
+          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+          onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
+          onPrint={filteredItems.length > 0 ? handlePrint : undefined}
         />
 
         <div className="erp-table-container">
@@ -685,9 +1034,6 @@ export default function WashEntriesPage() {
           />
         </div>
 
-        <div className="erp-table-footer">
-          <span>Total of {filteredItems.length} wash entry(ies)</span>
-        </div>
       </div>
 
       {pendingDeleteId && (
@@ -711,11 +1057,6 @@ export default function WashEntriesPage() {
                   wash entries, only this entry&apos;s allocation and amount will be removed.
                 </span>
               </p>
-              {error && (
-                <div className="erp-alert erp-alert--error" role="alert">
-                  {error}
-                </div>
-              )}
             </div>
             <div className="modal-footer">
               <button
@@ -739,23 +1080,87 @@ export default function WashEntriesPage() {
         </div>
       )}
 
-      {/* New Wash Entry Slide-over Drawer with Custom Selects */}
+      {pendingCancelId && (
+        <div className="modal-overlay" onClick={() => !isCancelling && setPendingCancelId(null)}>
+          <section
+            aria-labelledby="cancel-wash-entry-title"
+            aria-modal="true"
+            className="modal"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <div className="modal-header">
+              <h2 id="cancel-wash-entry-title">Cancel this wash entry?</h2>
+            </div>
+            <div className="modal-body">
+              <p style={{ marginTop: 0 }}>
+                The entry is kept for audit but marked <strong>Cancelled</strong>, and a reversing
+                journal voucher is posted so the wash income and any cash/bank movement are undone.
+                Entries that already have a payment allocated to them cannot be cancelled.
+              </p>
+              <div className="erp-field-group">
+                <label htmlFor="cancel-reason">
+                  Reason <span className="erp-required-star">*</span>
+                </label>
+                <input
+                  id="cancel-reason"
+                  className="erp-input"
+                  placeholder="e.g. Vehicle left without washing"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={isCancelling}
+                onClick={() => setPendingCancelId(null)}
+              >
+                Keep entry
+              </button>
+              <button
+                className="btn btn-danger"
+                type="button"
+                disabled={isCancelling}
+                onClick={() => void confirmCancel()}
+              >
+                {isCancelling ? "Cancelling..." : "Cancel wash entry"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Wash Entry Slide-over Drawer with Custom Selects */}
       <ErpDrawer
         isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
-        title="New Tanker Wash Check-In"
-        subtitle="Record entry details, select vehicle, choose wash service and payment method."
+        onClose={closeDrawer}
+        title={editingEntry ? `Edit Wash Entry #${String(editingEntry.entryNumber)}` : "New Tanker Wash Check-In"}
+        subtitle={
+          editingEntry
+            ? "Correct the vehicle, driver or assigned washers. Charge and payment are fixed once posted."
+            : "Record entry details, select vehicle, choose wash service and payment method."
+        }
       >
         <form className="erp-drawer-form" onSubmit={submit}>
+          {editingEntry && (
+            <div className="erp-alert erp-alert--info" role="status" style={{ marginBottom: "14px" }}>
+              Charge, payment method and customer cannot change after posting, because the accounting
+              entries are already in the books. To change those, cancel this entry and create a new one.
+            </div>
+          )}
           <div className="erp-form-grid">
             <div className={`erp-field-group ${fieldErrors.customerId ? "erp-field-group--error" : ""}`}>
               <label>Select Customer <span className="erp-required-star">*</span></label>
               <ErpSelect
                 required
                 hasError={Boolean(fieldErrors.customerId)}
+                disabled={Boolean(editingEntry)}
                 value={String(form.customerId || "")}
                 options={customerOptions}
-                placeholder="-- Choose Customer --"
+                placeholder="Select Customer..."
                 onAddNew={(query) => {
                   setCustomerSearch(query || "");
                   setShowCustomerModal(true);
@@ -787,7 +1192,7 @@ export default function WashEntriesPage() {
                 hasError={Boolean(fieldErrors.vehicleId)}
                 value={String(form.vehicleId || "")}
                 options={vehicleOptions}
-                placeholder="-- Choose Vehicle --"
+                placeholder="Select Vehicle..."
                 onAddNew={(query) => {
                   setVehicleSearch(query || "");
                   setShowVehicleModal(true);
@@ -822,9 +1227,10 @@ export default function WashEntriesPage() {
               <ErpSelect
                 required
                 hasError={Boolean(fieldErrors.washTypeId)}
+                disabled={Boolean(editingEntry)}
                 value={String(form.washTypeId || "")}
                 options={washTypeOptions}
-                placeholder="-- Choose Wash Service --"
+                placeholder="Select Wash Service..."
                 onAddNew={(query) => {
                   setWashTypeSearch(query || "");
                   setShowWashTypeModal(true);
@@ -853,11 +1259,12 @@ export default function WashEntriesPage() {
                 type="number"
                 min="0"
                 required
+                disabled={Boolean(editingEntry)}
                 className={`erp-input ${fieldErrors.savedRate ? "erp-input--error" : ""}`}
                 placeholder="Rate in ₹"
                 value={String(form.savedRate ?? "")}
                 onChange={(e) => {
-                  setForm({ ...form, savedRate: Number(e.target.value), rateModified: true });
+                  setForm({ ...form, savedRate: Number(e.target.value) });
                   if (fieldErrors.savedRate) {
                     setFieldErrors((prev) => {
                       const next = { ...prev };
@@ -870,14 +1277,52 @@ export default function WashEntriesPage() {
               {fieldErrors.savedRate && (
                 <span className="erp-field-error-msg">{fieldErrors.savedRate}</span>
               )}
+              {!fieldErrors.savedRate && form.washTypeId && Number(form.savedRate) === 0 && (
+                <span style={{ fontSize: "11.5px", color: "#b45309" }}>
+                  No rate is configured for this customer and wash service. Set a base rate or a
+                  company rate under Wash Types, or type the charge here.
+                </span>
+              )}
+              {!fieldErrors.savedRate && isRateOverride && (
+                <span style={{ fontSize: "11.5px", color: "#b45309" }}>
+                  You have changed the fetched rate — a reason is required and the override is
+                  recorded against this entry.
+                </span>
+              )}
             </div>
+
+            {isRateOverride && (
+              <div
+                className={`erp-field-group ${fieldErrors.rateModificationReason ? "erp-field-group--error" : ""}`}
+              >
+                <label>Reason for Rate Change <span className="erp-required-star">*</span></label>
+                <input
+                  className={`erp-input ${fieldErrors.rateModificationReason ? "erp-input--error" : ""}`}
+                  placeholder="e.g. Agreed discount for bulk washes"
+                  value={String(form.rateModificationReason || "")}
+                  onChange={(e) => {
+                    setForm({ ...form, rateModificationReason: e.target.value });
+                    if (fieldErrors.rateModificationReason) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.rateModificationReason;
+                        return next;
+                      });
+                    }
+                  }}
+                />
+                {fieldErrors.rateModificationReason && (
+                  <span className="erp-field-error-msg">{fieldErrors.rateModificationReason}</span>
+                )}
+              </div>
+            )}
 
             <div className="erp-field-group">
               <label>Assign Washer / Employee</label>
               <ErpSelect
                 value={String(form.employeeId || "")}
                 options={employeeOptions}
-                placeholder="-- Optional Washer Assignment --"
+                placeholder="Assign Washer (Optional)..."
                 onAddNew={(query) => {
                   setEmployeeSearch(query || "");
                   setShowEmployeeModal(true);
@@ -994,13 +1439,17 @@ export default function WashEntriesPage() {
             <button
               type="button"
               className="erp-btn erp-btn--secondary"
-              onClick={() => setIsDrawerOpen(false)}
+              onClick={closeDrawer}
               disabled={isSubmitting}
             >
               Cancel
             </button>
             <Button type="submit" disabled={isSubmitting} className="erp-btn erp-btn--primary">
-              {isSubmitting ? "Registering..." : "Save & Generate Receipt"}
+              {isSubmitting
+                ? "Saving..."
+                : editingEntry
+                  ? "Save Changes"
+                  : "Register Wash Entry"}
             </Button>
           </div>
         </form>

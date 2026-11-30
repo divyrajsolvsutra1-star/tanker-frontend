@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { BuildingIcon, UserIcon, XIcon, CheckIcon } from "@/components/common/Icons";
 import ErpSelect from "@/components/common/ErpSelect";
+import { toast } from "react-toastify";
 
 interface Props {
   isOpen: boolean;
@@ -35,7 +36,6 @@ export default function QuickCustomerModal({
     creditLimit: 0,
     paymentTerms: "immediate",
   });
-  const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -45,7 +45,6 @@ export default function QuickCustomerModal({
         ...prev,
         name: initialName || prev.name,
       }));
-      setError("");
       setFieldErrors({});
     }
   }, [isOpen, initialName]);
@@ -75,7 +74,6 @@ export default function QuickCustomerModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setError("");
     const errs: Record<string, string> = {};
 
     if (!formData.name.trim()) {
@@ -119,7 +117,7 @@ export default function QuickCustomerModal({
       onSuccess(createdRecord);
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create customer.");
+      toast.error(err instanceof ApiError ? err.message : "Failed to create customer.");
     } finally {
       setSubmitting(false);
     }
@@ -146,11 +144,6 @@ export default function QuickCustomerModal({
 
           <form onSubmit={handleSubmit} noValidate>
             <div className="modal-body quick-master-body">
-              {error && (
-                <div className="erp-alert erp-alert--error" style={{ marginBottom: "14px" }}>
-                  {error}
-                </div>
-              )}
 
               <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                 {/* Segmented Customer Type Buttons (No ugly radio circles) */}

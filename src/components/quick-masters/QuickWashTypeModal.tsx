@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { CheckIcon, XIcon } from "@/components/common/Icons";
+import { toast } from "react-toastify";
 
 interface Props {
   isOpen: boolean;
@@ -19,14 +20,12 @@ export default function QuickWashTypeModal({
   const [name, setName] = useState(initialName);
   const [baseRate, setBaseRate] = useState<number | string>(350);
   const [description, setDescription] = useState("");
-  const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setName(initialName);
-      setError("");
       setFieldErrors({});
     }
   }, [isOpen, initialName]);
@@ -54,7 +53,6 @@ export default function QuickWashTypeModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setError("");
     const errs: Record<string, string> = {};
 
     if (!name.trim()) {
@@ -85,7 +83,7 @@ export default function QuickWashTypeModal({
       onSuccess(createdRecord);
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add wash service type.");
+      toast.error(err instanceof ApiError ? err.message : "Failed to add wash service type.");
     } finally {
       setSubmitting(false);
     }
@@ -112,11 +110,6 @@ export default function QuickWashTypeModal({
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="modal-body quick-master-body">
-            {error && (
-              <div className="erp-alert erp-alert--error" style={{ marginBottom: "14px" }}>
-                {error}
-              </div>
-            )}
 
             <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr", gap: "14px" }}>
               <div className={`erp-field-group ${fieldErrors.name ? "erp-field-group--error" : ""}`}>

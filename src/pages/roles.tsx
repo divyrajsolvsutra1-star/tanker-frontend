@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
+import ErpLoader from "@/components/common/ErpLoader";
 import IconActionButton from "@/components/common/IconActionButton";
 import {
   CheckCircleIcon,
   PlusIcon,
   RefreshIcon,
-  SpinnerIcon,
   TrashIcon,
 } from "@/components/common/Icons";
 import {
@@ -22,6 +22,7 @@ import type {
   UserRole,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { toast } from "react-toastify";
 
 const moduleLabels: Record<string, string> = {
   dashboard: "Dashboard",
@@ -56,7 +57,6 @@ export default function RolesPage() {
   const { user } = useAuth();
   const [settings, setSettings] = useState<RolePermissionsResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
-  const [savedMessage, setSavedMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [savingRole, setSavingRole] = useState<UserRole | null>(null);
   const [editingRole, setEditingRole] = useState<UserRole | null>(null);
@@ -107,6 +107,13 @@ export default function RolesPage() {
     setPermissionsDraft(null);
   }
 
+  const CRUD_ACTIONS = [
+    { key: "read", label: "View" },
+    { key: "create", label: "Create" },
+    { key: "update", label: "Edit" },
+    { key: "delete", label: "Delete" },
+  ];
+
   function togglePermission(
     roleName: UserRole,
     moduleName: string,
@@ -117,12 +124,42 @@ export default function RolesPage() {
     setPermissionsDraft((current) => {
       if (!current) return current;
       const currentActions = current[moduleName] ?? [];
-      const nextActions = enabled
-        ? Array.from(new Set([...currentActions, action]))
-        : currentActions.filter((item) => item !== action);
+      let nextActions = [...currentActions];
+
+      if (enabled) {
+        nextActions.push(action);
+        if (action === "read") nextActions.push("export");
+        if (action === "update") nextActions.push("deactivate", "approve");
+      } else {
+        nextActions = nextActions.filter((item) => item !== action);
+        if (action === "read") {
+          nextActions = [];
+        }
+        if (action === "update") {
+          nextActions = nextActions.filter((item) => item !== "deactivate" && item !== "approve");
+        }
+      }
+
       return {
         ...current,
-        [moduleName]: nextActions,
+        [moduleName]: Array.from(new Set(nextActions)),
+      };
+    });
+  }
+
+  function toggleModuleAll(
+    roleName: UserRole,
+    moduleName: string,
+    enableAll: boolean,
+  ) {
+    if (editingRole !== roleName) return;
+    setPermissionsDraft((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        [moduleName]: enableAll
+          ? ["read", "create", "update", "delete", "deactivate", "approve", "export"]
+          : [],
       };
     });
   }
@@ -130,7 +167,6 @@ export default function RolesPage() {
   async function savePermissions(role: RolePermissionSet) {
     setSavingRole(role.role);
     setErrorMessage("");
-    setSavedMessage("");
 
     try {
       const saved = await saveRolePermissions(role.role, role.permissions);
@@ -144,9 +180,8 @@ export default function RolesPage() {
             }
           : current,
       );
-      setSavedMessage(`${role.name} permissions saved successfully.`);
+      toast.success(`${role.name} permissions saved successfully.`);
       closePermissions();
-      setTimeout(() => setSavedMessage(""), 4000);
     } catch (error) {
       setErrorMessage(
         error instanceof ApiError
@@ -168,15 +203,14 @@ export default function RolesPage() {
     if (!roleDialog) return;
     setSavingRoleDefinition(true);
     setErrorMessage("");
-    setSavedMessage("");
 
     try {
       if (roleDialog.role) {
         await renameRole(roleDialog.role, roleNameDraft);
-        setSavedMessage("Role updated successfully.");
+        toast.success("Role updated successfully.");
       } else {
         await createRole(roleNameDraft);
-        setSavedMessage("Role created successfully.");
+        toast.success("Role created successfully.");
       }
       setRoleDialog(null);
       await loadPermissions();
@@ -193,12 +227,11 @@ export default function RolesPage() {
     if (!roleToDelete) return;
     setDeletingRole(true);
     setErrorMessage("");
-    setSavedMessage("");
 
     try {
       await deleteRole(roleToDelete.role);
       setRoleToDelete(null);
-      setSavedMessage(`${roleToDelete.name} role deleted.`);
+      toast.success(`${roleToDelete.name} role deleted.`);
       await loadPermissions();
     } catch (error) {
       setErrorMessage(
@@ -258,18 +291,8 @@ export default function RolesPage() {
         </div>
       )}
 
-      {savedMessage && (
-        <div className="erp-alert erp-alert--success" role="status" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <CheckCircleIcon size={16} color="#0f766e" />
-          <span>{savedMessage}</span>
-        </div>
-      )}
-
       {isLoading ? (
-        <div className="erp-card" style={{ padding: "36px", textAlign: "center", color: "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-          <SpinnerIcon size={20} color="#0f766e" />
-          <span>Loading security matrices...</span>
-        </div>
+        <ErpLoader message="Loading security matrices & staff roles..." />
       ) : settings ? (
         <div className="erp-card" style={{ overflow: "hidden" }}>
           <div style={{ overflowX: "auto" }}>
@@ -378,67 +401,179 @@ export default function RolesPage() {
                   {errorMessage}
                 </div>
               )}
+
+              {/* 1. SEPARATE DASHBOARD CARD - Read-Only Access, NO CRUD Checkboxes */}
+              {settings.modules.includes("dashboard") && (
+                <div
+                  style={{
+                    background: "linear-gradient(135deg, #f0fdfa 0%, #e6fffa 100%)",
+                    border: "1.5px solid #99f6e4",
+                    borderRadius: "10px",
+                    padding: "16px 20px",
+                    marginBottom: "18px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "16px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <strong style={{ fontSize: "14.5px", color: "#0f766e" }}>
+                        Dashboard & Business Analytics Overview
+                      </strong>
+                      <span className="erp-pill erp-pill--company" style={{ fontSize: "11px" }}>
+                        Live KPIs & Summary
+                      </span>
+                    </div>
+                    <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#475569" }}>
+                      Executive live stats, revenue summaries, vehicle queue counters, and liquidity. Dashboard has no create, edit or delete actions.
+                    </p>
+                  </div>
+
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      color: (permissionsDraft?.["dashboard"] ?? []).includes("read") ? "#0f766e" : "#64748b",
+                      background: "#ffffff",
+                      padding: "8px 16px",
+                      borderRadius: "8px",
+                      border: `1.5px solid ${(permissionsDraft?.["dashboard"] ?? []).includes("read") ? "#0f766e" : "#cbd5e1"}`,
+                      cursor: "pointer",
+                      boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+                      userSelect: "none",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={(permissionsDraft?.["dashboard"] ?? []).includes("read")}
+                      onChange={(event) =>
+                        togglePermission(
+                          selectedRole.role,
+                          "dashboard",
+                          "read",
+                          event.target.checked
+                        )
+                      }
+                      style={{ accentColor: "#0f766e", width: "16px", height: "16px" }}
+                    />
+                    <span>Allow Dashboard Access</span>
+                  </label>
+                </div>
+              )}
+
+              {/* 2. OPERATIONAL & MASTER MODULES (Strictly View, Create, Edit, Delete) */}
+              <div style={{ marginBottom: "10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Operational & Master Modules Authorization (CRUD)
+                </span>
+                <span style={{ fontSize: "12px", color: "#64748b" }}>
+                  Active/Inactive status and PDF/CSV export are accessible automatically with View permissions.
+                </span>
+              </div>
+
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-                  gap: "12px",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                  gap: "14px",
                 }}
               >
-                {settings.modules.map((moduleName) => (
-                  <fieldset
-                    key={moduleName}
-                    style={{
-                      minWidth: 0,
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "8px",
-                      padding: "12px",
-                    }}
-                  >
-                    <legend style={{ padding: "0 4px", fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>
-                      {moduleLabels[moduleName] ?? moduleName}
-                    </legend>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                      {settings.actions.map((action) => {
-                        const isChecked = (permissionsDraft?.[moduleName] ?? []).includes(action);
-                        return (
-                          <label
-                            key={action}
+                {settings.modules
+                  .filter((m) => m !== "dashboard")
+                  .map((moduleName) => {
+                    const moduleActions = permissionsDraft?.[moduleName] ?? [];
+                    const allCrudChecked = CRUD_ACTIONS.every((a) => moduleActions.includes(a.key));
+
+                    return (
+                      <fieldset
+                        key={moduleName}
+                        style={{
+                          minWidth: 0,
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "8px",
+                          padding: "12px 14px",
+                          background: "#ffffff",
+                        }}
+                      >
+                        <legend
+                          style={{
+                            padding: "0 6px",
+                            fontSize: "13px",
+                            fontWeight: 700,
+                            color: "#0f172a",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "8px",
+                          }}
+                        >
+                          <span>{moduleLabels[moduleName] ?? moduleName}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              toggleModuleAll(selectedRole.role, moduleName, !allCrudChecked)
+                            }
                             style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "6px",
-                              fontSize: "12px",
-                              color: isChecked ? "#0f766e" : "#64748b",
-                              background: isChecked ? "#f0fdfa" : "#f8fafc",
-                              border: `1px solid ${isChecked ? "#99f6e4" : "#e2e8f0"}`,
-                              padding: "4px 8px",
-                              borderRadius: "6px",
+                              border: "none",
+                              background: "none",
+                              color: allCrudChecked ? "#dc2626" : "#0f766e",
+                              fontSize: "11px",
                               cursor: "pointer",
-                              userSelect: "none",
-                              fontWeight: isChecked ? 600 : 400,
+                              fontWeight: 600,
+                              padding: "0 4px",
                             }}
                           >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={(event) =>
-                                togglePermission(
-                                  selectedRole.role,
-                                  moduleName,
-                                  action,
-                                  event.target.checked,
-                                )
-                              }
-                              style={{ accentColor: "#0f766e" }}
-                            />
-                            {actionLabels[action] ?? action}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-                ))}
+                            {allCrudChecked ? "Clear" : "All"}
+                          </button>
+                        </legend>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                          {CRUD_ACTIONS.map((action) => {
+                            const isChecked = moduleActions.includes(action.key);
+                            return (
+                              <label
+                                key={action.key}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "6px",
+                                  fontSize: "12px",
+                                  color: isChecked ? "#0f766e" : "#64748b",
+                                  background: isChecked ? "#f0fdfa" : "#f8fafc",
+                                  border: `1.5px solid ${isChecked ? "#0f766e" : "#e2e8f0"}`,
+                                  padding: "5px 10px",
+                                  borderRadius: "6px",
+                                  cursor: "pointer",
+                                  userSelect: "none",
+                                  fontWeight: isChecked ? 700 : 500,
+                                  transition: "all 0.15s ease",
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(event) =>
+                                    togglePermission(
+                                      selectedRole.role,
+                                      moduleName,
+                                      action.key,
+                                      event.target.checked,
+                                    )
+                                  }
+                                  style={{ accentColor: "#0f766e", width: "14px", height: "14px" }}
+                                />
+                                {action.label}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
+                    );
+                  })}
               </div>
             </div>
 

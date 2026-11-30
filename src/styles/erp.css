@@ -500,7 +500,16 @@ main.app-layout {
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
-  overflow: hidden;
+  /* `clip` keeps the rounded-corner clipping that `hidden` gave us, but unlike
+     `hidden` it does not create a scroll container, so absolutely-positioned
+     dropdowns inside the card are still able to escape it. */
+  overflow: clip;
+  overflow-clip-margin: 0;
+}
+
+/* A card that directly contains a filter/select row must let the popover out. */
+.erp-card:has(.erp-select-container) {
+  overflow: visible;
 }
 
 .erp-card--popover-visible {
@@ -604,6 +613,100 @@ main.app-layout {
   font-size: 11.5px;
   color: #64748b;
   background: #fbfcfd;
+}
+
+/* Table pagination */
+.data-table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 20px;
+  border-top: 1px solid #f1f5f9;
+  background: #fbfcfd;
+}
+
+.data-table-pagination__size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.data-table-pagination__size label {
+  font-weight: 600;
+  color: #475569;
+}
+
+.data-table-pagination__size select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.data-table-pagination__size select:focus {
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  outline: none;
+}
+
+.data-table-pagination__range {
+  margin-left: 4px;
+}
+
+.data-table-pagination__pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.data-table-pagination__btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.data-table-pagination__btn:hover:not(:disabled) {
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.data-table-pagination__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.data-table-pagination__btn--active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.data-table-pagination__btn--active:hover {
+  color: #ffffff;
+}
+
+.data-table-pagination__gap {
+  padding: 0 2px;
+  color: #94a3b8;
+  font-size: 12px;
 }
 
 /* Badges & Pills */
@@ -879,8 +982,10 @@ main.app-layout {
 }
 
 .erp-input {
+  height: 38px;
   min-height: 38px;
-  padding: 7px 12px;
+  max-height: 38px;
+  padding: 0 12px;
   border: 1.5px solid #cbd5e1;
   border-radius: 6px;
   font-size: 13px;
@@ -891,6 +996,17 @@ main.app-layout {
   background: #ffffff;
   width: 100%;
   box-sizing: border-box;
+  line-height: normal;
+}
+
+textarea.erp-input,
+.erp-textarea {
+  height: auto !important;
+  min-height: 76px !important;
+  max-height: 180px !important;
+  padding: 8px 12px !important;
+  line-height: 1.4 !important;
+  resize: vertical;
 }
 
 .erp-input::placeholder {
@@ -938,8 +1054,10 @@ main.app-layout {
   align-items: center;
   justify-content: space-between;
   width: 100%;
+  height: 38px;
   min-height: 38px;
-  padding: 7px 12px;
+  max-height: 38px;
+  padding: 0 12px;
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
   border-radius: 6px;
@@ -950,6 +1068,8 @@ main.app-layout {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   text-align: left;
   box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .erp-select-trigger:hover {
@@ -963,10 +1083,23 @@ main.app-layout {
   outline: none;
 }
 
+.erp-select-value {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  line-height: 1.2;
+}
+
 .erp-select-placeholder {
   color: #64748b;
   font-size: 12.5px;
   font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .erp-select-chevron {
@@ -1105,8 +1238,10 @@ main.app-layout {
   align-items: center;
   gap: 10px;
   width: 100%;
+  height: 38px;
   min-height: 38px;
-  padding: 7px 12px;
+  max-height: 38px;
+  padding: 0 12px;
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
   border-radius: 6px;
@@ -1117,6 +1252,8 @@ main.app-layout {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   text-align: left;
   box-sizing: border-box;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .erp-datepicker-trigger:hover {
@@ -1130,6 +1267,16 @@ main.app-layout {
   outline: none;
 }
 
+.erp-datepicker-value {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  line-height: 1.2;
+}
+
 .erp-datepicker-icon {
   color: #475569;
   display: flex;
@@ -1141,6 +1288,9 @@ main.app-layout {
   color: #64748b;
   font-size: 12.5px;
   font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .erp-datepicker-popover {
@@ -1320,26 +1470,32 @@ main.app-layout {
   align-items: center;
   gap: 6px;
   width: 100%;
+  height: 38px;
 }
 
 .erp-select-control-row .erp-select-trigger {
   flex: 1;
   min-width: 0;
+  height: 38px;
 }
 
 .erp-select-quick-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 40px;
-  border-radius: 7px;
+  width: 36px;
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  border-radius: 6px;
   border: 1.5px solid #ccfbf1;
   background: #f0fdfa;
   color: #0f766e;
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.15s ease;
+  box-sizing: border-box;
+  padding: 0;
 }
 
 .erp-select-quick-btn:hover {
@@ -1703,3 +1859,251 @@ main.app-layout {
           border-color: #cbd5e1;
           color: #0f172a;
         }
+
+/* Smooth Page Transitions & Modern Loaders */
+.erp-page-enter {
+  animation: erpPageEnter 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes erpPageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.erp-skeleton {
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+  background-size: 200% 100%;
+  animation: erpSkeletonPulse 1.5s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@keyframes erpSkeletonPulse {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* ERP Table Toolbar Actions & Export Buttons */
+.erp-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.erp-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.erp-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.erp-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.erp-toolbar-btn svg {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.erp-toolbar-btn:hover {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  color: #0f766e;
+  box-shadow: 0 2px 4px rgba(15, 118, 110, 0.08);
+}
+
+.erp-toolbar-btn:hover svg {
+  transform: translateY(-1px);
+}
+
+.erp-toolbar-btn--csv:hover {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  color: #0f766e;
+  box-shadow: 0 2px 4px rgba(15, 118, 110, 0.1);
+}
+
+.erp-toolbar-btn--pdf:hover {
+  background: #fff1f2;
+  border-color: #e11d48;
+  color: #e11d48;
+  box-shadow: 0 2px 4px rgba(225, 29, 72, 0.1);
+}
+
+.erp-toolbar-btn--print:hover {
+  background: #eef2ff;
+  border-color: #4f46e5;
+  color: #4f46e5;
+  box-shadow: 0 2px 4px rgba(79, 70, 229, 0.1);
+}
+
+/* Global Clean Print Rules (Page and Direct Browser Print) */
+@media print {
+  @page {
+    size: auto;
+    margin: 12mm 15mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11pt !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Completely suppress website navigation, shell, buttons, and popups */
+  .app-sidebar,
+  .app-sidebar__backdrop,
+  .app-topbar,
+  .erp-back-btn,
+  .erp-btn,
+  .erp-table-toolbar,
+  .erp-search-box,
+  .erp-drawer__backdrop,
+  .erp-drawer__panel,
+  .quick-master-backdrop,
+  .quick-master-modal,
+  .erp-table-actions,
+  .erp-tabs,
+  .erp-page-header__actions,
+  .erp-module__top-actions,
+  button,
+  input,
+  select {
+    display: none !important;
+  }
+
+  .app-layout {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  .app-layout__content {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .erp-module {
+    padding: 0 !important;
+  }
+
+  .erp-card {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+
+  .erp-table-container {
+    box-shadow: none !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  th, td {
+    border-bottom: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+  }
+
+  th {
+    background: #f1f5f9 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+@keyframes erp-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Toastify ERP Modern Styling */
+.Toastify__toast-container {
+  font-family: var(--font-montserrat), sans-serif !important;
+}
+
+.Toastify__toast {
+  border-radius: 8px !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1) !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  padding: 12px 16px !important;
+  border: 1px solid #e2e8f0 !important;
+}
+
+.Toastify__toast--success {
+  background: #ffffff !important;
+  color: #0f766e !important;
+  border-left: 5px solid #0f766e !important;
+}
+
+.Toastify__toast--error {
+  background: #ffffff !important;
+  color: #b91c1c !important;
+  border-left: 5px solid #ef4444 !important;
+}
+
+.Toastify__toast--info {
+  background: #ffffff !important;
+  color: #0369a1 !important;
+  border-left: 5px solid #0284c7 !important;
+}
+
+.Toastify__toast--warning {
+  background: #ffffff !important;
+  color: #c2410c !important;
+  border-left: 5px solid #f97316 !important;
+}
+
+.Toastify__progress-bar--success {
+  background: #0f766e !important;
+}
+
+.Toastify__progress-bar--error {
+  background: #ef4444 !important;
+}
+
+
+

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { CheckIcon, XIcon } from "@/components/common/Icons";
+import { toast } from "react-toastify";
 
 interface Props {
   isOpen: boolean;
@@ -18,7 +19,6 @@ export default function QuickExpenseCategoryModal({
 }: Props) {
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState("");
-  const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -26,7 +26,6 @@ export default function QuickExpenseCategoryModal({
     if (isOpen) {
       setName(initialName);
       setDescription("");
-      setError("");
       setFieldErrors({});
     }
   }, [isOpen, initialName]);
@@ -54,7 +53,6 @@ export default function QuickExpenseCategoryModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setError("");
     const errs: Record<string, string> = {};
 
     const cleanName = name.trim();
@@ -88,9 +86,9 @@ export default function QuickExpenseCategoryModal({
         if (err.field === "name" || err.message.toLowerCase().includes("duplicate") || err.message.toLowerCase().includes("already exists")) {
           setFieldErrors({ name: `Category '${cleanName}' already exists.` });
         }
-        setError(err.message);
+        toast.error(err.message);
       } else {
-        setError("Failed to create expense category.");
+        toast.error("Failed to create expense category.");
       }
     } finally {
       setSubmitting(false);
@@ -118,11 +116,6 @@ export default function QuickExpenseCategoryModal({
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="modal-body quick-master-body">
-            {error && (
-              <div className="erp-alert erp-alert--error" style={{ marginBottom: "14px" }}>
-                {error}
-              </div>
-            )}
 
             <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr", gap: "14px" }}>
               <div className={`erp-field-group ${fieldErrors.name ? "erp-field-group--error" : ""}`}>

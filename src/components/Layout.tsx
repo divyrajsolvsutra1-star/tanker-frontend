@@ -41,56 +41,58 @@ interface LayoutProps {
   description?: string;
 }
 
+// `module: null` means the entry is not permission-gated - the dashboard is a
+// read-only summary that every signed-in user may open.
 const menuItems = [
   {
     section: "MAIN",
     items: [
-      { icon: <DashboardIcon size={17} />, label: "Dashboard", href: "/" },
-      { icon: <DailySalesIcon size={17} />, label: "Daily Sales", href: "/daily-sales" },
-      { icon: <ReturnsIcon size={17} />, label: "Returns", href: "/returns" },
+      { icon: <DashboardIcon size={17} />, label: "Dashboard", href: "/", module: null },
+      { icon: <DailySalesIcon size={17} />, label: "Daily Sales", href: "/daily-sales", module: "washEntries" },
+      { icon: <ReturnsIcon size={17} />, label: "Cancellations", href: "/returns", module: "washStatuses" },
     ],
   },
   {
     section: "OPERATIONS",
     items: [
-      { icon: <CustomersIcon size={17} />, label: "Customers", href: "/customers" },
-      { icon: <VehiclesIcon size={17} />, label: "Vehicles", href: "/vehicles" },
-      { icon: <WashEntriesIcon size={17} />, label: "Wash Entries", href: "/wash-entries" },
-      { icon: <WashTypesIcon size={17} />, label: "Wash Types", href: "/wash-types" },
+      { icon: <CustomersIcon size={17} />, label: "Customers", href: "/customers", module: "customers" },
+      { icon: <VehiclesIcon size={17} />, label: "Vehicles", href: "/vehicles", module: "vehicles" },
+      { icon: <WashEntriesIcon size={17} />, label: "Wash Entries", href: "/wash-entries", module: "washEntries" },
+      { icon: <WashTypesIcon size={17} />, label: "Wash Types", href: "/wash-types", module: "washTypesRates" },
     ],
   },
   {
     section: "FINANCE",
     items: [
-      { icon: <LedgerIcon size={17} />, label: "Ledger", href: "/ledger" },
-      { icon: <BankAccountsIcon size={17} />, label: "Bank Accounts", href: "/bank-accounts" },
-      { icon: <ExpensesIcon size={17} />, label: "Expenses", href: "/expenses" },
-      { icon: <ExpensesIcon size={17} />, label: "Expense Categories", href: "/expense-categories" },
-      { icon: <EmployeesIcon size={17} />, label: "Employees", href: "/employees" },
-      { icon: <SalaryIcon size={17} />, label: "Salary", href: "/salary" },
+      { icon: <LedgerIcon size={17} />, label: "Ledger", href: "/ledger", module: "customerLedger" },
+      { icon: <BankAccountsIcon size={17} />, label: "Bank Accounts", href: "/bank-accounts", module: "cashBank" },
+      { icon: <ExpensesIcon size={17} />, label: "Expenses", href: "/expenses", module: "expenses" },
+      { icon: <ExpensesIcon size={17} />, label: "Expense Categories", href: "/expense-categories", module: "expenses" },
+      { icon: <EmployeesIcon size={17} />, label: "Employees", href: "/employees", module: "employees" },
+      { icon: <SalaryIcon size={17} />, label: "Salary", href: "/salary", module: "salary" },
     ],
   },
   {
     section: "ACCOUNTING",
     items: [
-      { icon: <AccountingIcon size={17} />, label: "Accounting", href: "/accounting" },
-      { icon: <ReportsIcon size={17} />, label: "Reports", href: "/reports" },
+      { icon: <AccountingIcon size={17} />, label: "Accounting", href: "/accounting", module: "accounting" },
+      { icon: <ReportsIcon size={17} />, label: "Reports", href: "/reports", module: "reports" },
     ],
   },
   {
     section: "SETUP",
     items: [
-      { icon: <UsersIcon size={17} />, label: "Users", href: "/users" },
-      { icon: <RolesIcon size={17} />, label: "Roles", href: "/roles" },
-      { icon: <AuditIcon size={17} />, label: "Audit Logs", href: "/audit" },
-      { icon: <SettingsIcon size={17} />, label: "Settings", href: "/settings" },
+      { icon: <UsersIcon size={17} />, label: "Users", href: "/users", module: "userManagement" },
+      { icon: <RolesIcon size={17} />, label: "Roles", href: "/roles", module: "userManagement" },
+      { icon: <AuditIcon size={17} />, label: "Audit Logs", href: "/audit", module: "auditLogs" },
+      { icon: <SettingsIcon size={17} />, label: "Settings", href: "/settings", module: "auditLogs" },
     ],
   },
 ];
 
 export default function Layout({ children, title, description }: LayoutProps) {
   const router = useRouter();
-  const { user, signOut } = useAuth();
+  const { user, signOut, can } = useAuth();
 
   // Global Quick Master States
   const [showPalette, setShowPalette] = useState(false);
@@ -145,6 +147,19 @@ export default function Layout({ children, title, description }: LayoutProps) {
       .find((i) => i.href === router.pathname);
   }, [router.pathname]);
 
+  // Only show sections/items the signed-in role may actually open.
+  const visibleMenu = useMemo(() => {
+    const isFullAdmin = user?.role === "owner_admin" || user?.role === "admin";
+    if (isFullAdmin) return menuItems;
+
+    return menuItems
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) => item.module === null || can(item.module, "view")),
+      }))
+      .filter((section) => section.items.length > 0);
+  }, [user?.role, can]);
+
   if (isPublicRoute) {
     return <>{children}</>;
   }
@@ -178,7 +193,7 @@ export default function Layout({ children, title, description }: LayoutProps) {
         </div>
 
         <nav className="sidebar-menu">
-          {menuItems.map((section) => (
+          {visibleMenu.map((section) => (
             <div key={section.section} className="sidebar-section">
               <div className="sidebar-label">{section.section}</div>
               <ul className="sidebar-nav">
@@ -266,8 +281,8 @@ export default function Layout({ children, title, description }: LayoutProps) {
           </div>
         </header>
 
-        {/* Page Container */}
-        <div className="page-container">
+        {/* Page Container with smooth route transition */}
+        <div key={router.asPath} className="page-container erp-page-enter">
           {children}
         </div>
       </div>

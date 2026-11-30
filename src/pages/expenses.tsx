@@ -102,6 +102,7 @@ export default function ExpensesPage() {
         title="Expense Management"
         description="Record and categorize daily and monthly tanker wash business operating expenses."
         path="expenses"
+        module="expenses"
         externalValues={externalValues}
         registerSetValue={(setter) => {
           setFieldValueRef.current = setter;

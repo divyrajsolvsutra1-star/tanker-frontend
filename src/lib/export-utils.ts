@@ -1,0 +1,383 @@
+/**
+ * Export & Clean Print Utilities for Tanker Wash Management ERP
+ * Ensures only clean data tables & business letterhead print, never website UI.
+ */
+
+export interface PrintColumn {
+  id: string;
+  header: string;
+  align?: "left" | "center" | "right";
+}
+
+export interface PrintDataOptions {
+  title: string;
+  subtitle?: string;
+  metadata?: Record<string, string | number | undefined | null>;
+  columns: PrintColumn[];
+  rows: (string | number | boolean | null | undefined)[][];
+  summaryRows?: { label: string; value: string | number }[];
+  action?: "print" | "pdf";
+}
+
+/**
+ * Clean CSV export with UTF-8 BOM for flawless Excel / Google Sheets compatibility
+ */
+export function exportToCsv(
+  filename: string,
+  headers: string[],
+  rows: (string | number | boolean | null | undefined)[][]
+) {
+  const sanitize = (val: unknown): string => {
+    if (val === null || val === undefined) return '""';
+    const str = String(val).replace(/"/g, '""');
+    return `"${str}"`;
+  };
+
+  const csvRows: string[] = [
+    headers.map(sanitize).join(","),
+    ...rows.map((row) => row.map(sanitize).join(",")),
+  ];
+
+  const blob = new Blob(["\uFEFF" + csvRows.join("\r\n")], {
+    type: "text/csv;charset=utf-8;",
+  });
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename.endsWith(".csv") ? filename : `${filename}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Formats and prints ONLY the clean data with an executive business letterhead,
+ * completely excluding website sidebar, navigation, search boxes, and UI buttons.
+ */
+export function printDataDocument(options: PrintDataOptions) {
+  const {
+    title,
+    subtitle = "Tanker Wash Operations Management",
+    metadata = {},
+    columns,
+    rows,
+    summaryRows = [],
+  } = options;
+
+  const now = new Date();
+  const dateStr = now.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+  const timeStr = now.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+
+  const metaHtml = Object.entries(metadata)
+    .filter(([_, v]) => v !== undefined && v !== null && v !== "")
+    .map(
+      ([k, v]) => `
+      <div style="display: flex; gap: 6px; font-size: 11.5px; color: #475569;">
+        <strong style="color: #0f172a;">${k}:</strong>
+        <span>${v}</span>
+      </div>`
+    )
+    .join("");
+
+  const thHtml = columns
+    .map(
+      (c) => `
+      <th style="
+        padding: 9px 10px;
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #0f172a;
+        background: #f1f5f9;
+        border-bottom: 2px solid #0f766e;
+        border-top: 1px solid #cbd5e1;
+        border-left: 1px solid #e2e8f0;
+        border-right: 1px solid #e2e8f0;
+        text-align: ${c.align || "left"};
+      ">${c.header}</th>`
+    )
+    .join("");
+
+  const trHtml = rows
+    .map(
+      (row, idx) => `
+      <tr style="background: ${idx % 2 === 1 ? "#f8fafc" : "#ffffff"};">
+        ${row
+          .map((cell, colIdx) => {
+            const align = columns[colIdx]?.align || "left";
+            const val = cell === null || cell === undefined || cell === "" ? "-" : String(cell);
+            return `
+            <td style="
+              padding: 8px 10px;
+              font-size: 12px;
+              color: #1e293b;
+              border: 1px solid #e2e8f0;
+              text-align: ${align};
+              vertical-align: middle;
+            ">${val}</td>`;
+          })
+          .join("")}
+      </tr>`
+    )
+    .join("");
+
+  const summaryHtml =
+    summaryRows.length > 0
+      ? `
+      <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
+        <table style="border-collapse: collapse; min-width: 260px;">
+          ${summaryRows
+            .map(
+              (s) => `
+            <tr>
+              <td style="padding: 6px 12px; font-size: 12px; font-weight: 600; color: #475569; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.label}:</td>
+              <td style="padding: 6px 12px; font-size: 13px; font-weight: 700; color: #0f766e; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.value}</td>
+            </tr>`
+            )
+            .join("")}
+        </table>
+      </div>`
+      : "";
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8" />
+      <title>${title} - Tanker Wash</title>
+      <style>
+        @page {
+          size: auto;
+          margin: 12mm 10mm;
+        }
+        * {
+          box-sizing: border-box;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+        body {
+          margin: 0;
+          padding: 16px 20px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          color: #0f172a;
+          background: #ffffff;
+        }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          page-break-inside: auto;
+        }
+        tr {
+          page-break-inside: avoid;
+          page-break-after: auto;
+        }
+        thead {
+          display: table-header-group;
+        }
+        tfoot {
+          display: table-footer-group;
+        }
+        @media print {
+          body {
+            padding: 0;
+          }
+          .no-print {
+            display: none !important;
+          }
+        }
+      </style>
+    </head>
+    <body>
+      <!-- Top Action Bar (Screen view only) -->
+      <div class="no-print" style="
+        position: sticky;
+        top: 0;
+        background: #0f766e;
+        color: #ffffff;
+        padding: 10px 16px;
+        margin: -16px -20px 20px -20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        z-index: 999;
+      ">
+        <span style="font-size: 13px; font-weight: 600;">
+          Print / PDF Preview: ${title} (${rows.length} records)
+        </span>
+        <div style="display: flex; gap: 8px;">
+          <button onclick="window.print()" style="
+            background: #ffffff;
+            color: #0f766e;
+            border: none;
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 700;
+            border-radius: 6px;
+            cursor: pointer;
+          ">
+            🖨️ Print / Save as PDF
+          </button>
+          <button onclick="window.close()" style="
+            background: rgba(255,255,255,0.2);
+            color: #ffffff;
+            border: none;
+            padding: 6px 12px;
+            font-size: 12px;
+            border-radius: 6px;
+            cursor: pointer;
+          ">
+            Close
+          </button>
+        </div>
+      </div>
+
+      <!-- Business Letterhead Header -->
+      <div style="
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        padding-bottom: 12px;
+        border-bottom: 2px solid #0f766e;
+        margin-bottom: 14px;
+      ">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <div style="
+              width: 28px;
+              height: 28px;
+              background: #0f766e;
+              border-radius: 6px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              color: #ffffff;
+              font-weight: 900;
+              font-size: 14px;
+            ">T</div>
+            <span style="font-size: 18px; font-weight: 800; letter-spacing: 0.5px; color: #0f172a;">
+              TANKER WASH MANAGEMENT
+            </span>
+          </div>
+          <p style="margin: 3px 0 0; font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase;">
+            ${subtitle}
+          </p>
+        </div>
+        <div style="text-align: right; font-size: 11.5px; color: #475569;">
+          <div><strong style="color: #0f172a;">Generated:</strong> ${dateStr} at ${timeStr}</div>
+          <div style="margin-top: 2px;"><strong style="color: #0f172a;">Total Records:</strong> ${rows.length}</div>
+        </div>
+      </div>
+
+      <!-- Document Title & Metadata Section -->
+      <div style="
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin-bottom: 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      ">
+        <div>
+          <h2 style="margin: 0; font-size: 15px; font-weight: 700; color: #0f172a;">
+            ${title}
+          </h2>
+        </div>
+        <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+          ${metaHtml}
+        </div>
+      </div>
+
+      <!-- Main Clean Data Table -->
+      <table>
+        <thead>
+          <tr>${thHtml}</tr>
+        </thead>
+        <tbody>
+          ${rows.length === 0 ? `
+            <tr>
+              <td colspan="${columns.length}" style="padding: 24px; text-align: center; color: #64748b; font-size: 13px;">
+                No records to display.
+              </td>
+            </tr>` : trHtml}
+        </tbody>
+      </table>
+
+      ${summaryHtml}
+
+      <!-- Clean Footer & Signatory Block -->
+      <div style="
+        margin-top: 40px;
+        padding-top: 14px;
+        border-top: 1px solid #cbd5e1;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        font-size: 11px;
+        color: #64748b;
+      ">
+        <div>
+          <span>This is an official system-generated record from Tanker Wash ERP.</span><br />
+          <span>Confidential • For internal & business verification only.</span>
+        </div>
+        <div style="text-align: center; min-width: 160px;">
+          <div style="border-bottom: 1px solid #0f172a; width: 140px; margin: 0 auto 6px;"></div>
+          <strong style="color: #0f172a; font-size: 11.5px;">Authorized Signatory</strong>
+        </div>
+      </div>
+
+      <script>
+        // Auto trigger print dialog on window load
+        window.onload = function() {
+          setTimeout(function() {
+            window.print();
+          }, 300);
+        };
+      </script>
+    </body>
+    </html>
+  `;
+
+  // Open in an isolated clean window dedicated exclusively to this printable document
+  const printWindow = window.open("", "_blank", "width=1000,height=750,menubar=no,toolbar=no,location=no,status=no");
+  if (printWindow) {
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  } else {
+    // Fallback if popup blocked: use hidden iframe
+    let iframe = document.getElementById("erp-print-iframe") as HTMLIFrameElement | null;
+    if (!iframe) {
+      iframe = document.createElement("iframe");
+      iframe.id = "erp-print-iframe";
+      iframe.style.position = "fixed";
+      iframe.style.right = "0";
+      iframe.style.bottom = "0";
+      iframe.style.width = "0";
+      iframe.style.height = "0";
+      iframe.style.border = "none";
+      document.body.appendChild(iframe);
+    }
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+    }
+  }
+}

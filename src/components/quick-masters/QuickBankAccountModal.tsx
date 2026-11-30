@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { CheckIcon, XIcon } from "@/components/common/Icons";
+import { toast } from "react-toastify";
 
 interface Props {
   isOpen: boolean;
@@ -21,14 +22,12 @@ export default function QuickBankAccountModal({
   const [accountNumber, setAccountNumber] = useState("");
   const [ifsc, setIfsc] = useState("");
   const [openingBalance, setOpeningBalance] = useState<number | string>(0);
-  const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setBankName(initialName);
-      setError("");
       setFieldErrors({});
     }
   }, [isOpen, initialName]);
@@ -56,7 +55,6 @@ export default function QuickBankAccountModal({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setError("");
     const errs: Record<string, string> = {};
 
     if (!bankName.trim()) {
@@ -88,7 +86,7 @@ export default function QuickBankAccountModal({
       onSuccess(createdRecord);
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add bank account.");
+      toast.error(err instanceof ApiError ? err.message : "Failed to add bank account.");
     } finally {
       setSubmitting(false);
     }
@@ -115,11 +113,6 @@ export default function QuickBankAccountModal({
 
         <form onSubmit={handleSubmit} noValidate>
           <div className="modal-body quick-master-body">
-            {error && (
-              <div className="erp-alert erp-alert--error" style={{ marginBottom: "14px" }}>
-                {error}
-              </div>
-            )}
 
             <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
               <div className={`erp-field-group ${fieldErrors.bankName ? "erp-field-group--error" : ""}`} style={{ gridColumn: "span 2" }}>

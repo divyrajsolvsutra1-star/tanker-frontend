@@ -6,7 +6,10 @@ import Button from "@/components/common/Button";
 import DataTable from "@/components/common/DataTable";
 import ErpSelect from "@/components/common/ErpSelect";
 import ErpDatePicker from "@/components/common/ErpDatePicker";
+import ErpToolbar from "@/components/common/ErpToolbar";
 import { ApiError, apiRequest, getBusinessResource } from "@/lib/api";
+import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { toast } from "react-toastify";
 
 export default function SalaryPage() {
   const [employees, setEmployees] = useState<Record<string, unknown>[]>([]);
@@ -19,19 +22,14 @@ export default function SalaryPage() {
     paymentMethod: "cash",
   });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState("");
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     getBusinessResource<Record<string, unknown>>("employees", { limit: 100 })
       .then((res) => setEmployees("items" in res ? res.items : []))
       .catch((err: unknown) => {
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Could not load employees.",
-        );
+        toast.error(err instanceof ApiError ? err.message : "Could not load employees.");
       });
   }, []);
 
@@ -43,9 +41,7 @@ export default function SalaryPage() {
       );
       setRegister(data);
     } catch (e) {
-      setError(
-        e instanceof ApiError ? e.message : "Could not load salary register.",
-      );
+      toast.error(e instanceof ApiError ? e.message : "Could not load salary register.");
     } finally {
       setLoading(false);
     }
@@ -57,8 +53,6 @@ export default function SalaryPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setError("");
-    setSaved("");
 
     const errors: Record<string, string> = {};
     if (!month) {
@@ -76,7 +70,7 @@ export default function SalaryPage() {
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
-      setError("Please fill in all required fields marked with *.");
+      toast.error("Please fill in all required fields marked with *.");
       return;
     }
 
@@ -87,16 +81,12 @@ export default function SalaryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...tx, month, amount: Number(tx.amount) }),
       });
-      setSaved("Salary transaction recorded successfully.");
+      toast.success("Salary transaction recorded successfully.");
       setTx({ employeeId: "", type: "salary", amount: "", paymentMethod: "cash" });
       setFieldErrors({});
       await load();
     } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : "Could not record salary transaction.",
-      );
+      toast.error(e instanceof ApiError ? e.message : "Could not record salary transaction.");
     }
   }
 
@@ -107,6 +97,113 @@ export default function SalaryPage() {
         : [],
     [register],
   );
+
+  const filteredRows = useMemo(() => {
+    if (!search) return rows;
+    const q = search.toLowerCase();
+    return rows.filter((r) => {
+      const emp = r.employee as { name?: string } | undefined;
+      return String(emp?.name || "").toLowerCase().includes(q);
+    });
+  }, [rows, search]);
+
+  const handleExportCsv = () => {
+    if (filteredRows.length === 0) return;
+    const headers = ["Employee Name", "Monthly Salary (₹)", "Advances (₹)", "Paid (₹)", "Balance Due (₹)"];
+    const exportData = filteredRows.map((r) => {
+      const emp = r.employee as { name?: string } | undefined;
+      return [
+        emp?.name || "-",
+        Number(r.monthlySalary || 0),
+        Number(r.advances || 0),
+        Number(r.paid || 0),
+        Number(r.remaining || 0),
+      ];
+    });
+    exportToCsv(`salary_payroll_register_${month}`, headers, exportData);
+  };
+
+  const handleExportPdf = () => {
+    if (filteredRows.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "name", header: "Employee Name", align: "left" },
+      { id: "salary", header: "Monthly Salary (₹)", align: "right" },
+      { id: "advances", header: "Advances (₹)", align: "right" },
+      { id: "paid", header: "Paid (₹)", align: "right" },
+      { id: "remaining", header: "Balance Due (₹)", align: "right" },
+    ];
+    const printRows = filteredRows.map((r) => {
+      const emp = r.employee as { name?: string } | undefined;
+      return [
+        emp?.name || "-",
+        `₹ ${Number(r.monthlySalary || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(r.advances || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(r.paid || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(r.remaining || 0).toLocaleString("en-IN")}`,
+      ];
+    });
+    const subTotalSal = filteredRows.reduce((acc, r) => acc + Number(r.monthlySalary || 0), 0);
+    const subTotalPaid = filteredRows.reduce((acc, r) => acc + Number(r.paid || 0), 0);
+    const subTotalRem = filteredRows.reduce((acc, r) => acc + Number(r.remaining || 0), 0);
+    printDataDocument({
+      title: "Monthly Staff Payroll Register",
+      subtitle: `Payroll Statement for Period: ${month}`,
+      metadata: {
+        "Payroll Month": month,
+        "Total Employees": filteredRows.length,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Total Payroll Commitment", value: `₹ ${subTotalSal.toLocaleString("en-IN")}` },
+        { label: "Total Disbursed", value: `₹ ${subTotalPaid.toLocaleString("en-IN")}` },
+        { label: "Net Balance Pending", value: `₹ ${subTotalRem.toLocaleString("en-IN")}` },
+      ],
+      action: "pdf",
+    });
+  };
+
+  const handlePrint = () => {
+    if (filteredRows.length === 0) return;
+    const printCols: PrintColumn[] = [
+      { id: "name", header: "Employee Name", align: "left" },
+      { id: "salary", header: "Monthly Salary (₹)", align: "right" },
+      { id: "advances", header: "Advances (₹)", align: "right" },
+      { id: "paid", header: "Paid (₹)", align: "right" },
+      { id: "remaining", header: "Balance Due (₹)", align: "right" },
+    ];
+    const printRows = filteredRows.map((r) => {
+      const emp = r.employee as { name?: string } | undefined;
+      return [
+        emp?.name || "-",
+        `₹ ${Number(r.monthlySalary || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(r.advances || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(r.paid || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(r.remaining || 0).toLocaleString("en-IN")}`,
+      ];
+    });
+    const subTotalSal = filteredRows.reduce((acc, r) => acc + Number(r.monthlySalary || 0), 0);
+    const subTotalPaid = filteredRows.reduce((acc, r) => acc + Number(r.paid || 0), 0);
+    const subTotalRem = filteredRows.reduce((acc, r) => acc + Number(r.remaining || 0), 0);
+    printDataDocument({
+      title: "Monthly Staff Payroll Register",
+      subtitle: `Payroll Statement for Period: ${month}`,
+      metadata: {
+        "Payroll Month": month,
+        "Total Employees": filteredRows.length,
+        "Search Query": search || undefined,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Total Payroll Commitment", value: `₹ ${subTotalSal.toLocaleString("en-IN")}` },
+        { label: "Total Disbursed", value: `₹ ${subTotalPaid.toLocaleString("en-IN")}` },
+        { label: "Net Balance Pending", value: `₹ ${subTotalRem.toLocaleString("en-IN")}` },
+      ],
+      action: "print",
+    });
+  };
 
   const totalPayroll = useMemo(() => {
     return rows.reduce((acc, r) => acc + Number(r.monthlySalary || 0), 0);
@@ -203,17 +300,6 @@ export default function SalaryPage() {
 
       <ErpStatsGrid stats={stats} />
 
-      {error ? (
-        <div className="erp-alert erp-alert--error" role="alert" style={{ marginBottom: "16px" }}>
-          {error}
-        </div>
-      ) : null}
-      {saved ? (
-        <div className="erp-alert erp-alert--success" role="status" style={{ marginBottom: "16px" }}>
-          {saved}
-        </div>
-      ) : null}
-
       {/* Disburse Salary Form using Custom Dropdowns & Date Picker */}
       <div className="erp-card erp-card--popover-visible" style={{ padding: "24px" }}>
         <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 16px", color: "#0f172a" }}>
@@ -258,7 +344,7 @@ export default function SalaryPage() {
               hasError={Boolean(fieldErrors.employeeId)}
               value={tx.employeeId}
               options={employeeOptions}
-              placeholder="-- Choose Employee --"
+              placeholder="Select Employee..."
               onChange={(val) => {
                 setTx({ ...tx, employeeId: val });
                 if (fieldErrors.employeeId) {
@@ -337,11 +423,16 @@ export default function SalaryPage() {
 
       {/* Salary Register Table */}
       <div className="erp-card">
-        <div className="erp-table-toolbar">
-          <span className="erp-toolbar-title">
-            Payroll Register for <strong>{month}</strong> - {rows.length} employee(s)
-          </span>
-        </div>
+        <ErpToolbar
+          title={`Payroll Register for ${month}`}
+          count={filteredRows.length}
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search employee name..."
+          onExportCsv={filteredRows.length > 0 ? handleExportCsv : undefined}
+          onExportPdf={filteredRows.length > 0 ? handleExportPdf : undefined}
+          onPrint={filteredRows.length > 0 ? handlePrint : undefined}
+        />
 
         <div className="erp-table-container">
           <DataTable
@@ -349,13 +440,10 @@ export default function SalaryPage() {
             columns={columns}
             emptyMessage={loading ? "Loading salary register..." : "No salary records loaded for this month."}
             getRowKey={(r) => String((r.employee as { _id?: string } | undefined)?._id ?? "")}
-            rows={rows}
+            rows={filteredRows}
           />
         </div>
 
-        <div className="erp-table-footer">
-          <span>Total of {rows.length} employee record(s)</span>
-        </div>
       </div>
     </div>
   );
