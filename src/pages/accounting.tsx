@@ -838,7 +838,7 @@ export default function AccountingPage() {
       </div>
 
       {loading ? (
-        <ErpLoader variant="card" message="Loading general ledger and chart of accounts..." />
+        <ErpLoader message="Loading general ledger and chart of accounts..." />
       ) : activeTab === "accounts" ? (
         <div className="erp-card">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "12px 16px", borderBottom: "1px solid #f1f5f9", gap: "10px" }}>

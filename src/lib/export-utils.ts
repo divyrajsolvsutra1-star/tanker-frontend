@@ -19,6 +19,130 @@ export interface PrintDataOptions {
   action?: "print" | "pdf";
 }
 
+function cellText(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "-";
+  return String(value);
+}
+
+function slugify(value: string): string {
+  return value.trim().replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+}
+
+/**
+ * Builds a real PDF file and downloads it, rather than opening the browser's
+ * print dialog and leaving the user to pick "Save as PDF" themselves.
+ */
+export async function exportToPdf(options: PrintDataOptions) {
+  const {
+    title,
+    subtitle = "Tanker Wash Operations Management",
+    metadata = {},
+    columns,
+    rows,
+    summaryRows = [],
+  } = options;
+
+  // Loaded on demand so the PDF engine is not part of the initial page bundle.
+  const [{ jsPDF }, autoTableModule] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const autoTable = autoTableModule.default;
+
+  const landscape = columns.length > 6;
+  const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 36;
+
+  const now = new Date();
+  const generatedAt = `${now.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  })} at ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}`;
+
+  // Letterhead
+  doc.setFillColor(15, 118, 110);
+  doc.rect(marginX, 34, 18, 18, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold").setFontSize(11);
+  doc.text("T", marginX + 9, 47, { align: "center" });
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold").setFontSize(13);
+  doc.text("TANKER WASH MANAGEMENT", marginX + 26, 46);
+  doc.setFont("helvetica", "normal").setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(subtitle.toUpperCase(), marginX + 26, 57);
+
+  doc.setFontSize(8).setTextColor(71, 85, 105);
+  doc.text(`Generated: ${generatedAt}`, pageWidth - marginX, 44, { align: "right" });
+  doc.text(`Total Records: ${rows.length}`, pageWidth - marginX, 55, { align: "right" });
+
+  doc.setDrawColor(15, 118, 110).setLineWidth(1.2);
+  doc.line(marginX, 66, pageWidth - marginX, 66);
+
+  // Title + metadata
+  doc.setFont("helvetica", "bold").setFontSize(11).setTextColor(15, 23, 42);
+  doc.text(title, marginX, 84);
+
+  let cursorY = 84;
+  const metaEntries = Object.entries(metadata).filter(
+    ([, v]) => v !== undefined && v !== null && v !== "",
+  );
+  if (metaEntries.length > 0) {
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(71, 85, 105);
+    const metaLine = metaEntries.map(([k, v]) => `${k}: ${v}`).join("   |   ");
+    const wrapped = doc.splitTextToSize(metaLine, pageWidth - marginX * 2);
+    doc.text(wrapped, marginX, 98);
+    cursorY = 98 + wrapped.length * 10;
+  }
+
+  autoTable(doc, {
+    startY: cursorY + 12,
+    head: [columns.map((c) => c.header)],
+    body: rows.map((row) => row.map(cellText)),
+    margin: { left: marginX, right: marginX },
+    styles: { fontSize: 8, cellPadding: 5, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: 0.5 },
+    headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 8 },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    columnStyles: Object.fromEntries(
+      columns.map((c, i) => [i, { halign: c.align ?? "left" }]),
+    ),
+  });
+
+  // Summary block, right-aligned under the table
+  if (summaryRows.length > 0) {
+    const afterTableY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY;
+    let y = afterTableY + 18;
+    for (const row of summaryRows) {
+      doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(71, 85, 105);
+      doc.text(`${row.label}:`, pageWidth - marginX - 130, y, { align: "right" });
+      doc.setTextColor(15, 118, 110);
+      doc.text(String(row.value), pageWidth - marginX, y, { align: "right" });
+      y += 14;
+    }
+  }
+
+  // Footer on every page
+  const pageCount = doc.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    const pageHeight = doc.internal.pageSize.getHeight();
+    doc.setDrawColor(203, 213, 225).setLineWidth(0.5);
+    doc.line(marginX, pageHeight - 40, pageWidth - marginX, pageHeight - 40);
+    doc.setFont("helvetica", "normal").setFontSize(7).setTextColor(100, 116, 139);
+    doc.text(
+      "System-generated record from Tanker Wash ERP. Confidential - for internal & business verification only.",
+      marginX,
+      pageHeight - 28,
+    );
+    doc.text(`Page ${page} of ${pageCount}`, pageWidth - marginX, pageHeight - 28, { align: "right" });
+  }
+
+  doc.save(`${slugify(title)}_${now.toISOString().slice(0, 10)}.pdf`);
+}
+
 /**
  * Clean CSV export with UTF-8 BOM for flawless Excel / Google Sheets compatibility
  */
@@ -57,6 +181,12 @@ export function exportToCsv(
  * completely excluding website sidebar, navigation, search boxes, and UI buttons.
  */
 export function printDataDocument(options: PrintDataOptions) {
+  // "pdf" downloads a real file; "print" opens the browser print dialog.
+  if (options.action === "pdf") {
+    void exportToPdf(options);
+    return;
+  }
+
   const {
     title,
     subtitle = "Tanker Wash Operations Management",

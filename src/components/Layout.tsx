@@ -41,6 +41,16 @@ interface LayoutProps {
   description?: string;
 }
 
+/** Turns a role key such as "entry_operator" into "Entry Operator". */
+function formatRoleName(role?: string): string {
+  if (!role) return "";
+  return role
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
 // `module: null` means the entry is not permission-gated - the dashboard is a
 // read-only summary that every signed-in user may open.
 const menuItems = [
@@ -263,7 +273,7 @@ export default function Layout({ children, title, description }: LayoutProps) {
                 <span className="topbar-user-name">
                   {user.displayName || user.email?.split("@")[0]}
                 </span>
-                <span className="topbar-user-role">{user.role || "Super Admin"}</span>
+                <span className="topbar-user-role">{formatRoleName(user.role)}</span>
               </div>
             </div>
 

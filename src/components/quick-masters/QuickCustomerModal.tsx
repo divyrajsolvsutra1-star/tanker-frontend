@@ -208,7 +208,7 @@ export default function QuickCustomerModal({
                   </div>
 
                     <div className={`erp-field-group ${fieldErrors.mobileNumber ? "erp-field-group--error" : ""}`}>
-                      <label>Mobile Number (10 Digits)</label>
+                      <label>Contact Person Mobile (10 Digits)</label>
                       <input
                         type="tel"
                         inputMode="numeric"

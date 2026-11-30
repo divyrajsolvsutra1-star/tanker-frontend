@@ -3,14 +3,19 @@ import React from "react";
 interface ErpLoaderProps {
   size?: "sm" | "md" | "lg";
   message?: string;
-  variant?: "inline" | "card" | "fullscreen" | "table";
+  /**
+   * "block" (default) and "table" render on a transparent background so the
+   * spinner sits directly on whatever surface is behind it, never inside a
+   * second card. "card" is kept as an alias of "block" for older call sites.
+   */
+  variant?: "inline" | "block" | "card" | "fullscreen" | "table";
   className?: string;
 }
 
 export default function ErpLoader({
   size = "md",
   message = "Loading...",
-  variant = "card",
+  variant = "block",
   className = "",
 }: ErpLoaderProps) {
   const pixelSizes = {
@@ -28,10 +33,10 @@ export default function ErpLoader({
         width: `${px}px`,
         height: `${px}px`,
         borderRadius: "50%",
-        border: `${size === "sm" ? 2.5 : size === "md" ? 3.5 : 4}px solid #e2e8f0`,
+        border: `${size === "sm" ? 2.5 : size === "md" ? 3.5 : 4}px solid rgba(15, 118, 110, 0.14)`,
         borderTopColor: "#0f766e",
         borderRightColor: "#14b8a6",
-        animation: "erp-spin 0.75s linear infinite",
+        animation: "erp-spin 0.7s linear infinite",
         flexShrink: 0,
       }}
       aria-hidden="true"
@@ -64,8 +69,8 @@ export default function ErpLoader({
         style={{
           position: "fixed",
           inset: 0,
-          background: "rgba(248, 250, 252, 0.8)",
-          backdropFilter: "blur(2px)",
+          background: "rgba(248, 250, 252, 0.72)",
+          backdropFilter: "blur(3px)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -85,26 +90,28 @@ export default function ErpLoader({
     );
   }
 
-  // Pure clean rounded circular animation, no card background/box
+  // Transparent background, rounded spinner only - never a nested card.
   return (
     <div
       className={`erp-loader ${className}`}
       style={{
-        padding: size === "lg" ? "40px 16px" : size === "sm" ? "16px 8px" : "28px 16px",
+        padding: size === "lg" ? "48px 16px" : size === "sm" ? "18px 8px" : "36px 16px",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        gap: "10px",
+        gap: "12px",
         width: "100%",
         textAlign: "center",
         background: "transparent",
+        border: "none",
+        boxShadow: "none",
       }}
       role="status"
     >
       {spinner}
       {message && (
-        <span style={{ fontSize: "13px", color: "#64748b", fontWeight: 500 }}>
+        <span style={{ fontSize: "12.5px", color: "#94a3b8", fontWeight: 500 }}>
           {message}
         </span>
       )}

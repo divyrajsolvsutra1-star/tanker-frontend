@@ -11,6 +11,32 @@ import { ApiError, apiRequest, getBusinessResource } from "@/lib/api";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
+type SalaryTransaction = {
+  _id: string;
+  type: "advance" | "salary";
+  amount: number;
+  month: string;
+  paymentDate: string;
+  paymentMethod: "cash" | "bank";
+  note?: string;
+  bankAccountId?: { bankName?: string; accountName?: string } | null;
+  createdBy?: { displayName?: string } | null;
+};
+
+type EmployeeSalaryLedger = {
+  employee: { _id: string; name: string; monthlySalary?: number; mobileNumber?: string };
+  months: {
+    month: string;
+    monthlySalary: number;
+    advances: number;
+    paid: number;
+    remaining: number;
+    transactions: SalaryTransaction[];
+  }[];
+  transactions: SalaryTransaction[];
+  totals: { advances: number; paid: number };
+};
+
 export default function SalaryPage() {
   const [employees, setEmployees] = useState<Record<string, unknown>[]>([]);
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
@@ -24,6 +50,31 @@ export default function SalaryPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+
+  // Per-employee payment history drill-down
+  const [ledger, setLedger] = useState<EmployeeSalaryLedger | null>(null);
+  const [ledgerName, setLedgerName] = useState("");
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+
+  async function openLedger(employeeId: string, employeeName: string) {
+    setLedgerName(employeeName);
+    setLedgerLoading(true);
+    setLedger(null);
+    try {
+      const data = await apiRequest<EmployeeSalaryLedger>(`salary/ledger/${employeeId}`);
+      setLedger(data);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not load this employee's salary history.");
+      setLedgerName("");
+    } finally {
+      setLedgerLoading(false);
+    }
+  }
+
+  function closeLedger() {
+    setLedger(null);
+    setLedgerName("");
+  }
 
   useEffect(() => {
     getBusinessResource<Record<string, unknown>>("employees", { limit: 100 })
@@ -289,6 +340,25 @@ export default function SalaryPage() {
         </span>
       ),
     },
+    {
+      id: "actions",
+      header: "ACTIONS",
+      align: "right" as const,
+      cell: (r: Record<string, unknown>) => {
+        const emp = r.employee as { _id?: string; name?: string } | undefined;
+        if (!emp?._id) return null;
+        return (
+          <button
+            type="button"
+            className="erp-action-btn"
+            title="See every advance and payment for this employee"
+            onClick={() => void openLedger(emp._id as string, emp.name || "Employee")}
+          >
+            History
+          </button>
+        );
+      },
+    },
   ];
 
   return (
@@ -445,6 +515,151 @@ export default function SalaryPage() {
         </div>
 
       </div>
+
+      {(ledgerLoading || ledger) && (
+        <div className="modal-overlay" onClick={closeLedger}>
+          <section
+            className="modal"
+            style={{ maxWidth: "820px" }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="salary-ledger-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 className="modal-title" id="salary-ledger-title">
+                Salary History — {ledgerName}
+              </h2>
+              <button type="button" className="modal-close" onClick={closeLedger}>
+                ×
+              </button>
+            </div>
+
+            <div className="modal-body">
+              {ledgerLoading ? (
+                <p style={{ margin: 0, color: "#64748b" }}>Loading payment history...</p>
+              ) : !ledger || ledger.transactions.length === 0 ? (
+                <p style={{ margin: 0, color: "#64748b" }}>
+                  No advances or salary payments recorded for this employee yet.
+                </p>
+              ) : (
+                <>
+                  <div style={{ display: "flex", gap: "20px", flexWrap: "wrap", marginBottom: "18px" }}>
+                    <div>
+                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>MONTHLY SALARY</div>
+                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
+                        ₹ {Number(ledger.employee.monthlySalary || 0).toLocaleString("en-IN")}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL ADVANCES</div>
+                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#d97706" }}>
+                        ₹ {ledger.totals.advances.toLocaleString("en-IN")}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL PAID</div>
+                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#059669" }}>
+                        ₹ {ledger.totals.paid.toLocaleString("en-IN")}
+                      </div>
+                    </div>
+                  </div>
+
+                  {ledger.months.map((bucket) => (
+                    <div key={bucket.month} style={{ marginBottom: "18px" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "8px 12px",
+                          background: "#f8fafc",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "6px",
+                          marginBottom: "8px",
+                          flexWrap: "wrap",
+                          gap: "8px",
+                        }}
+                      >
+                        <strong style={{ fontSize: "13px", color: "#0f172a" }}>{bucket.month}</strong>
+                        <span style={{ fontSize: "12px", color: "#475569" }}>
+                          Advance ₹{bucket.advances.toLocaleString("en-IN")} · Paid ₹
+                          {bucket.paid.toLocaleString("en-IN")} ·{" "}
+                          <strong style={{ color: bucket.remaining > 0 ? "#ef4444" : "#059669" }}>
+                            Balance ₹{bucket.remaining.toLocaleString("en-IN")}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="table-scroll-region">
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th className="data-table__cell">DATE</th>
+                              <th className="data-table__cell">TYPE</th>
+                              <th className="data-table__cell data-table__cell--right">AMOUNT</th>
+                              <th className="data-table__cell">MODE</th>
+                              <th className="data-table__cell">RECORDED BY</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {bucket.transactions.map((t) => (
+                              <tr key={t._id}>
+                                <td className="data-table__cell">
+                                  {t.paymentDate
+                                    ? new Date(t.paymentDate).toLocaleDateString("en-IN", {
+                                        day: "2-digit",
+                                        month: "short",
+                                        year: "numeric",
+                                      })
+                                    : "-"}
+                                </td>
+                                <td className="data-table__cell">
+                                  <span
+                                    style={{
+                                      fontSize: "11px",
+                                      fontWeight: 700,
+                                      textTransform: "uppercase",
+                                      color: t.type === "advance" ? "#d97706" : "#059669",
+                                    }}
+                                  >
+                                    {t.type === "advance" ? "Advance" : "Salary"}
+                                  </span>
+                                </td>
+                                <td className="data-table__cell data-table__cell--right">
+                                  <span className="erp-cell-number">
+                                    ₹ {Number(t.amount).toLocaleString("en-IN")}
+                                  </span>
+                                </td>
+                                <td className="data-table__cell">
+                                  {t.paymentMethod === "cash"
+                                    ? "Cash"
+                                    : t.bankAccountId?.bankName
+                                      ? `Bank — ${t.bankAccountId.bankName}`
+                                      : "Bank"}
+                                </td>
+                                <td className="data-table__cell" style={{ color: "#64748b" }}>
+                                  {t.createdBy?.displayName || "-"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={closeLedger}>
+                Close
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

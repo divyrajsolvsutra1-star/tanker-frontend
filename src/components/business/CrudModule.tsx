@@ -37,6 +37,8 @@ export type CrudField = {
   maxLength?: number;
   pattern?: string;
   inputMode?: "text" | "numeric" | "tel" | "email";
+  /** Overrides the generated "Enter <label>..." hint. */
+  placeholder?: string;
   validationMessage?: string;
   validate?: (
     value: string | number | undefined,
@@ -576,7 +578,7 @@ export default function CrudModule({
                         hasError={hasErr}
                         value={String(form[field.name] ?? "")}
                         options={field.options}
-                        placeholder={`Select ${field.label}...`}
+                        placeholder={field.placeholder ?? `Select ${field.label}...`}
                         onAddNew={field.onAddNew}
                         addNewLabel={field.addNewLabel}
                         onChange={(val) => {
@@ -618,7 +620,7 @@ export default function CrudModule({
                         pattern={field.pattern}
                         inputMode={field.inputMode}
                         type={field.type || "text"}
-                        placeholder={`Enter ${field.label.toLowerCase()}...`}
+                        placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
                         value={String(form[field.name] ?? "")}
                         onChange={(e) => {
                           const raw = e.target.value;

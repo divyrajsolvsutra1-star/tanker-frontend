@@ -38,6 +38,8 @@ export default function UsersPage() {
   const { user } = useAuth();
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [roles, setRoles] = useState<RolePermissionSet[]>([]);
+  // The built-in Owner / Admin role, reported by the API rather than hard-coded.
+  const [ownerRole, setOwnerRole] = useState<{ role: UserRole; name: string } | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserRole>("");
@@ -80,6 +82,7 @@ export default function UsersPage() {
       ]);
       setUsers(result.users);
       setRoles(roleResult.roles);
+      setOwnerRole(roleResult.ownerRole ?? null);
       setRole((current) =>
         current && roleResult.roles.some((item) => item.role === current)
           ? current
@@ -271,16 +274,16 @@ export default function UsersPage() {
   }
 
   const roleOptions: SelectOption[] = [
-    { value: "owner_admin", label: "Owner / Admin" },
+    ...(ownerRole ? [{ value: ownerRole.role, label: ownerRole.name }] : []),
     ...roles.map((item) => ({ value: item.role, label: item.name })),
   ];
 
   const roleName = useCallback(
-    (roleId: UserRole) =>
-      roleId === "owner_admin"
-        ? "Owner / Admin"
-        : roles.find((item) => item.role === roleId)?.name ?? roleId,
-    [roles],
+    (roleId: UserRole) => {
+      if (ownerRole && roleId === ownerRole.role) return ownerRole.name;
+      return roles.find((item) => item.role === roleId)?.name ?? roleId;
+    },
+    [roles, ownerRole],
   );
 
   // Filtered users

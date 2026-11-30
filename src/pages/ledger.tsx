@@ -386,7 +386,7 @@ export default function LedgerPage() {
           </div>
 
           {loading && (
-            <ErpLoader variant="card" message="Loading customer account statement and ledger records..." />
+            <ErpLoader message="Loading customer account statement and ledger records..." />
           )}
 
           {/* Payment Collection & Outstanding Washes Allocation Form */}

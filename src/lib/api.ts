@@ -33,12 +33,16 @@ export interface RolePermissionSet {
   role: UserRole;
   name: string;
   permissions: Record<string, string[]>;
+  /** Built-in roles cannot be edited, renamed or deleted. */
+  system?: boolean;
 }
 
 export interface RolePermissionsResponse {
   modules: string[];
   actions: string[];
   roles: RolePermissionSet[];
+  /** The built-in Owner / Admin role, which has no editable permission record. */
+  ownerRole?: { role: UserRole; name: string; system: true };
 }
 
 export interface ApiErrorResponse {
