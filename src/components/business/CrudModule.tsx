@@ -313,7 +313,11 @@ export default function CrudModule({
 
   // Columns for the modern table
   const columns = useMemo(() => {
-    const visibleFields = fields.slice(0, 6);
+    // A dedicated STATUS column is appended below, so a "status"/"active"
+    // field must not also become a column of its own.
+    const visibleFields = fields
+      .filter((field) => field.name !== "status" && field.name !== "active")
+      .slice(0, 6);
     return [
       ...visibleFields.map((field) => ({
         id: field.name,

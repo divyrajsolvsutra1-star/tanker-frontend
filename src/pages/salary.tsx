@@ -47,6 +47,7 @@ export default function SalaryPage() {
     amount: "",
     paymentMethod: "cash",
   });
+  const [bankAccounts, setBankAccounts] = useState<Record<string, unknown>[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -82,6 +83,9 @@ export default function SalaryPage() {
       .catch((err: unknown) => {
         toast.error(err instanceof ApiError ? err.message : "Could not load employees.");
       });
+    getBusinessResource<Record<string, unknown>>("bank-accounts", { limit: 100 })
+      .then((res) => setBankAccounts("items" in res ? res.items : []))
+      .catch(() => {});
   }, []);
 
   const load = useCallback(async () => {
@@ -117,6 +121,10 @@ export default function SalaryPage() {
     }
     if (!tx.paymentMethod) {
       errors.paymentMethod = "Payment mode is required.";
+    }
+    // The server rejects a bank payment that does not say which account.
+    if (tx.paymentMethod === "bank" && !tx.bankAccountId) {
+      errors.bankAccountId = "Select which bank account this is paid from.";
     }
 
     if (Object.keys(errors).length > 0) {
@@ -291,6 +299,16 @@ export default function SalaryPage() {
     { value: "salary", label: "Monthly Salary Payment" },
     { value: "advance", label: "Salary Advance" },
   ];
+
+  const bankOptions = useMemo(
+    () =>
+      bankAccounts.flatMap((acc) => {
+        const id = typeof acc._id === "string" ? acc._id : "";
+        if (!id) return [];
+        return [{ value: id, label: `${String(acc.bankName ?? "")} — ${String(acc.accountName ?? "")}`.trim() }];
+      }),
+    [bankAccounts],
+  );
 
   const paymentMethodOptions = [
     { value: "cash", label: "Cash Counter" },
@@ -470,7 +488,8 @@ export default function SalaryPage() {
               hasError={Boolean(fieldErrors.paymentMethod)}
               options={paymentMethodOptions}
               onChange={(val) => {
-                setTx({ ...tx, paymentMethod: val });
+                // Cash is paid at the counter, so no bank account applies.
+                setTx({ ...tx, paymentMethod: val, bankAccountId: val === "cash" ? "" : tx.bankAccountId });
                 if (fieldErrors.paymentMethod) {
                   setFieldErrors((prev) => {
                     const n = { ...prev };
@@ -482,6 +501,31 @@ export default function SalaryPage() {
             />
             {fieldErrors.paymentMethod && <span className="erp-field-error-msg">{fieldErrors.paymentMethod}</span>}
           </div>
+
+          {tx.paymentMethod === "bank" && (
+            <div className={`erp-field-group ${fieldErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
+              <label>Pay From Bank Account <span className="erp-required-star">*</span></label>
+              <ErpSelect
+                value={tx.bankAccountId || ""}
+                hasError={Boolean(fieldErrors.bankAccountId)}
+                options={bankOptions}
+                placeholder="Select bank account..."
+                onChange={(val) => {
+                  setTx({ ...tx, bankAccountId: val });
+                  if (fieldErrors.bankAccountId) {
+                    setFieldErrors((prev) => {
+                      const n = { ...prev };
+                      delete n.bankAccountId;
+                      return n;
+                    });
+                  }
+                }}
+              />
+              {fieldErrors.bankAccountId && (
+                <span className="erp-field-error-msg">{fieldErrors.bankAccountId}</span>
+              )}
+            </div>
+          )}
 
           <div>
             <Button type="submit" className="erp-btn erp-btn--primary" style={{ width: "100%" }}>

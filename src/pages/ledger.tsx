@@ -428,13 +428,24 @@ export default function LedgerPage() {
                     <ErpSelect
                       value={payment.paymentMethod}
                       options={paymentMethodOptions}
-                      onChange={(val) => setPayment({ ...payment, paymentMethod: val })}
+                      onChange={(val) =>
+                        setPayment({
+                          ...payment,
+                          paymentMethod: val,
+                          // Cash never lands in a bank account, so drop any
+                          // account picked before switching.
+                          bankAccountId: val === "cash" ? "" : payment.bankAccountId,
+                        })
+                      }
                     />
                   </div>
 
-                  {payment.paymentMethod === "bank" && (
+                  {/* UPI settles into a bank account too, so both need one. */}
+                  {payment.paymentMethod !== "cash" && (
                     <div className="erp-field-group">
-                      <label>Receiving Bank Account*</label>
+                      <label>
+                        {payment.paymentMethod === "upi" ? "UPI Settles Into*" : "Receiving Bank Account*"}
+                      </label>
                       <ErpSelect
                         required
                         value={payment.bankAccountId}
