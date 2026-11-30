@@ -9,13 +9,13 @@ interface ErpLoaderProps {
 
 export default function ErpLoader({
   size = "md",
-  message = "Loading data...",
+  message = "Loading...",
   variant = "card",
   className = "",
 }: ErpLoaderProps) {
   const pixelSizes = {
-    sm: 20,
-    md: 32,
+    sm: 22,
+    md: 36,
     lg: 48,
   };
 
@@ -28,7 +28,7 @@ export default function ErpLoader({
         width: `${px}px`,
         height: `${px}px`,
         borderRadius: "50%",
-        border: `${Math.max(2, Math.round(px / 10))}px solid #e2e8f0`,
+        border: `${size === "sm" ? 2.5 : size === "md" ? 3.5 : 4}px solid #e2e8f0`,
         borderTopColor: "#0f766e",
         borderRightColor: "#14b8a6",
         animation: "erp-spin 0.75s linear infinite",
@@ -64,20 +64,20 @@ export default function ErpLoader({
         style={{
           position: "fixed",
           inset: 0,
-          background: "rgba(255, 255, 255, 0.85)",
-          backdropFilter: "blur(4px)",
+          background: "rgba(248, 250, 252, 0.8)",
+          backdropFilter: "blur(2px)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: "14px",
+          gap: "12px",
           zIndex: 99999,
         }}
         role="status"
       >
         {spinner}
         {message && (
-          <span style={{ color: "#0f172a", fontSize: "14px", fontWeight: 600 }}>
+          <span style={{ color: "#334155", fontSize: "13.5px", fontWeight: 600 }}>
             {message}
           </span>
         )}
@@ -85,50 +85,26 @@ export default function ErpLoader({
     );
   }
 
-  if (variant === "table") {
-    return (
-      <div
-        className={`erp-loader erp-loader--table ${className}`}
-        style={{
-          padding: "36px 20px",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "12px",
-          color: "#64748b",
-        }}
-        role="status"
-      >
-        {spinner}
-        {message && (
-          <span style={{ fontSize: "13px", color: "#64748b", fontWeight: 500 }}>
-            {message}
-          </span>
-        )}
-      </div>
-    );
-  }
-
-  // Default: variant === "card"
+  // Pure clean rounded circular animation, no card background/box
   return (
     <div
-      className={`erp-loader erp-loader--card ${className}`}
+      className={`erp-loader ${className}`}
       style={{
-        padding: size === "lg" ? "48px 24px" : "32px 20px",
+        padding: size === "lg" ? "40px 16px" : size === "sm" ? "16px 8px" : "28px 16px",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
         justifyContent: "center",
-        gap: "12px",
+        gap: "10px",
         width: "100%",
         textAlign: "center",
+        background: "transparent",
       }}
       role="status"
     >
       {spinner}
       {message && (
-        <span style={{ fontSize: "13px", color: "#475569", fontWeight: 500 }}>
+        <span style={{ fontSize: "13px", color: "#64748b", fontWeight: 500 }}>
           {message}
         </span>
       )}
