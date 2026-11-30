@@ -3,10 +3,11 @@ import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import ErpLoader from "@/components/common/ErpLoader";
+import ErpDrawer from "@/components/common/ErpDrawer";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import IconActionButton from "@/components/common/IconActionButton";
 import Button from "@/components/common/Button";
-import { PlusIcon, RefreshIcon } from "@/components/common/Icons";
+import { PlusIcon, RefreshIcon, DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
 import {
   ApiError,
   apiRequest,
@@ -79,6 +80,13 @@ export default function BankAccountsPage() {
   const [pendingDelete, setPendingDelete] = useState<AccountSummary | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // Passbook Drawer & Pagination States
+  const [selectedPassbookAccount, setSelectedPassbookAccount] = useState<AccountSummary | null>(null);
+  const [passbookSearch, setPassbookSearch] = useState("");
+  const [passbookFilter, setPassbookFilter] = useState<"all" | "in" | "out">("all");
+  const [passbookPage, setPassbookPage] = useState(1);
+  const PASSBOOK_PAGE_SIZE = 10;
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -117,6 +125,81 @@ export default function BankAccountsPage() {
       { label: "NET BALANCE", value: money(t?.closingBalance ?? 0), color: "teal" as const },
     ];
   }, [accounts.length, summary]);
+
+  const filteredPassbookTransactions = useMemo(() => {
+    if (!selectedPassbookAccount) return [];
+    let list = selectedPassbookAccount.recent ?? [];
+    if (passbookFilter === "in") list = list.filter((m) => m.direction === "in");
+    if (passbookFilter === "out") list = list.filter((m) => m.direction === "out");
+    if (!passbookSearch.trim()) return list;
+    const q = passbookSearch.toLowerCase().trim();
+    return list.filter(
+      (m) =>
+        (m.description && m.description.toLowerCase().includes(q)) ||
+        (m.source && m.source.toLowerCase().includes(q)) ||
+        (m.date && m.date.includes(q)) ||
+        String(m.amount).includes(q)
+    );
+  }, [selectedPassbookAccount, passbookFilter, passbookSearch]);
+
+  const totalPassbookPages = Math.max(1, Math.ceil(filteredPassbookTransactions.length / PASSBOOK_PAGE_SIZE));
+
+  const paginatedPassbookTransactions = useMemo(() => {
+    const start = (passbookPage - 1) * PASSBOOK_PAGE_SIZE;
+    return filteredPassbookTransactions.slice(start, start + PASSBOOK_PAGE_SIZE);
+  }, [filteredPassbookTransactions, passbookPage]);
+
+  function exportPassbookCsv() {
+    if (!selectedPassbookAccount) return;
+    const headers = ["Date", "Description / Particulars", "Category / Source", "Type", "Amount (₹)"];
+    const rows = filteredPassbookTransactions.map((m) => [
+      m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-",
+      m.description || "-",
+      m.source,
+      m.direction === "in" ? "CREDIT (+)" : "DEBIT (-)",
+      money(m.amount),
+    ]);
+    exportToCsv(`passbook_${selectedPassbookAccount.bankName.replace(/\s+/g, "_")}`, headers, rows);
+  }
+
+  function exportPassbookPdf(action: "pdf" | "print" = "pdf") {
+    if (!selectedPassbookAccount) return;
+    const printCols: PrintColumn[] = [
+      { id: "date", header: "Date", align: "left" },
+      { id: "desc", header: "Description", align: "left" },
+      { id: "cat", header: "Category", align: "left" },
+      { id: "type", header: "Type", align: "center" },
+      { id: "amt", header: "Amount (₹)", align: "right" },
+    ];
+    const printRows = filteredPassbookTransactions.map((m) => [
+      m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-",
+      m.description || "-",
+      m.source,
+      m.direction === "in" ? "CREDIT (+)" : "DEBIT (-)",
+      money(m.amount),
+    ]);
+    printDataDocument({
+      title: "Bank Passbook Statement",
+      subtitle: `${selectedPassbookAccount.bankName} - ${selectedPassbookAccount.accountName} (${selectedPassbookAccount.accountNumber || "N/A"})`,
+      metadata: {
+        "Account Holder": selectedPassbookAccount.accountName,
+        "Bank Name": selectedPassbookAccount.bankName,
+        "Account Number": selectedPassbookAccount.accountNumber || "N/A",
+        "IFSC Code": selectedPassbookAccount.ifsc || "N/A",
+        "Closing Balance": money(selectedPassbookAccount.closingBalance),
+        "Total Transactions": filteredPassbookTransactions.length,
+      },
+      columns: printCols,
+      rows: printRows,
+      summaryRows: [
+        { label: "Opening Balance", value: money(selectedPassbookAccount.openingBalance || 0) },
+        { label: "Total Money In", value: money(selectedPassbookAccount.totalIn || 0) },
+        { label: "Total Money Out", value: money(selectedPassbookAccount.totalOut || 0) },
+        { label: "Current Balance", value: money(selectedPassbookAccount.closingBalance || 0) },
+      ],
+      action,
+    });
+  }
 
   function openCreate() {
     setEditing(null);
@@ -372,6 +455,39 @@ export default function BankAccountsPage() {
                       </td>
                       <td className="data-table__cell data-table__cell--right">
                         <div className="erp-table-actions" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            className="erp-btn erp-btn--secondary"
+                            style={{
+                              fontSize: "11.5px",
+                              padding: "4px 8px",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4px",
+                            }}
+                            onClick={() => {
+                              setSelectedPassbookAccount(a);
+                              setPassbookPage(1);
+                              setPassbookSearch("");
+                              setPassbookFilter("all");
+                            }}
+                            title="View full passbook & statement"
+                          >
+                            <span>Passbook</span>
+                            {a.recent && a.recent.length > 0 && (
+                              <span
+                                style={{
+                                  background: "#e2e8f0",
+                                  borderRadius: "10px",
+                                  padding: "1px 6px",
+                                  fontSize: "10.5px",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {a.recent.length}
+                              </span>
+                            )}
+                          </button>
                           {canUpdate && (
                             <IconActionButton action="edit" title="Edit account" onClick={() => openEdit(a)} />
                           )}
@@ -395,7 +511,7 @@ export default function BankAccountsPage() {
                                 display: "grid",
                                 gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
                                 gap: "14px",
-                                marginBottom: "16px",
+                                marginBottom: "14px",
                               }}
                             >
                               <MovementList title="Money in" tone="in" rows={a.inflows} />
@@ -403,44 +519,82 @@ export default function BankAccountsPage() {
                             </div>
 
                             <div
-                              style={{ fontSize: "11px", fontWeight: 700, color: "#475569", marginBottom: "6px" }}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                marginBottom: "6px",
+                              }}
                             >
-                              RECENT TRANSACTIONS
+                              <span style={{ fontSize: "11px", fontWeight: 700, color: "#475569" }}>
+                                RECENT TRANSACTIONS (PREVIEW)
+                              </span>
+                              <span style={{ fontSize: "12px", color: "#64748b" }}>
+                                Showing {Math.min(a.recent.length, 5)} of {a.recent.length}
+                              </span>
                             </div>
-                            <table className="data-table">
-                              <thead>
-                                <tr>
-                                  <th className="data-table__cell">DATE</th>
-                                  <th className="data-table__cell">DETAILS</th>
-                                  <th className="data-table__cell">CATEGORY</th>
-                                  <th className="data-table__cell data-table__cell--right">AMOUNT</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {a.recent.map((m, i) => (
-                                  <tr key={`${m.date}-${i}`}>
-                                    <td className="data-table__cell">
-                                      {m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-"}
-                                    </td>
-                                    <td className="data-table__cell">{m.description || "-"}</td>
-                                    <td className="data-table__cell" style={{ color: "#64748b" }}>
-                                      {m.source}
-                                    </td>
-                                    <td className="data-table__cell data-table__cell--right">
-                                      <span
-                                        className="erp-cell-number"
-                                        style={{
-                                          color: m.direction === "in" ? "#059669" : "#dc2626",
-                                          fontWeight: 600,
-                                        }}
-                                      >
-                                        {m.direction === "in" ? "+" : "−"} {money(m.amount)}
-                                      </span>
-                                    </td>
+
+                            <div style={{ maxHeight: "200px", overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: "6px" }}>
+                              <table className="data-table" style={{ margin: 0 }}>
+                                <thead>
+                                  <tr>
+                                    <th className="data-table__cell">DATE</th>
+                                    <th className="data-table__cell">DETAILS</th>
+                                    <th className="data-table__cell">CATEGORY</th>
+                                    <th className="data-table__cell data-table__cell--right">AMOUNT</th>
                                   </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                                </thead>
+                                <tbody>
+                                  {a.recent.length === 0 ? (
+                                    <tr>
+                                      <td colSpan={4} style={{ padding: "16px", textAlign: "center", color: "#64748b" }}>
+                                        No recent transactions.
+                                      </td>
+                                    </tr>
+                                  ) : (
+                                    a.recent.slice(0, 5).map((m, i) => (
+                                      <tr key={`${m.date}-${i}`}>
+                                        <td className="data-table__cell">
+                                          {m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-"}
+                                        </td>
+                                        <td className="data-table__cell">{m.description || "-"}</td>
+                                        <td className="data-table__cell" style={{ color: "#64748b" }}>
+                                          {m.source}
+                                        </td>
+                                        <td className="data-table__cell data-table__cell--right">
+                                          <span
+                                            className="erp-cell-number"
+                                            style={{
+                                              color: m.direction === "in" ? "#059669" : "#dc2626",
+                                              fontWeight: 600,
+                                            }}
+                                          >
+                                            {m.direction === "in" ? "+" : "−"} {money(m.amount)}
+                                          </span>
+                                        </td>
+                                      </tr>
+                                    ))
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+
+                            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "12px" }}>
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn--primary"
+                                style={{ fontSize: "12px", padding: "6px 14px" }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedPassbookAccount(a);
+                                  setPassbookPage(1);
+                                  setPassbookSearch("");
+                                  setPassbookFilter("all");
+                                }}
+                              >
+                                Open Full Passbook & Statement ({a.recent.length} Entries) →
+                              </button>
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -580,6 +734,223 @@ export default function BankAccountsPage() {
           </section>
         </div>
       )}
+
+      {/* Dedicated Bank Passbook / Statement Drawer */}
+      <ErpDrawer
+        isOpen={Boolean(selectedPassbookAccount)}
+        onClose={() => setSelectedPassbookAccount(null)}
+        title={`Passbook: ${selectedPassbookAccount?.bankName || ""}`}
+        subtitle={`Account: ${selectedPassbookAccount?.accountName || ""} ${
+          selectedPassbookAccount?.accountNumber ? `· A/C: ${selectedPassbookAccount.accountNumber}` : ""
+        }`}
+      >
+        {selectedPassbookAccount && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            {/* KPI Summary Cards */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "10px" }}>
+              <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "10px 12px" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#64748b" }}>OPENING</span>
+                <div style={{ fontSize: "14px", fontWeight: 700, color: "#0f172a", marginTop: "2px" }}>
+                  {money(selectedPassbookAccount.openingBalance || 0)}
+                </div>
+              </div>
+              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: "8px", padding: "10px 12px" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#15803d" }}>TOTAL IN</span>
+                <div style={{ fontSize: "14px", fontWeight: 700, color: "#15803d", marginTop: "2px" }}>
+                  + {money(selectedPassbookAccount.totalIn || 0)}
+                </div>
+              </div>
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "10px 12px" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#b91c1c" }}>TOTAL OUT</span>
+                <div style={{ fontSize: "14px", fontWeight: 700, color: "#b91c1c", marginTop: "2px" }}>
+                  − {money(selectedPassbookAccount.totalOut || 0)}
+                </div>
+              </div>
+              <div style={{ background: "#f0fdfa", border: "1px solid #99f6e4", borderRadius: "8px", padding: "10px 12px" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#0f766e" }}>CLOSING BALANCE</span>
+                <div style={{ fontSize: "15px", fontWeight: 800, color: "#0f766e", marginTop: "2px" }}>
+                  {money(selectedPassbookAccount.closingBalance || 0)}
+                </div>
+              </div>
+            </div>
+
+            {/* Passbook Controls: Search, Filter, Export */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  className="erp-input"
+                  style={{ flex: "1 1 200px", height: "36px", fontSize: "12.5px" }}
+                  placeholder="Search particulars, category, or amount..."
+                  value={passbookSearch}
+                  onChange={(e) => {
+                    setPassbookSearch(e.target.value);
+                    setPassbookPage(1);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  style={{ height: "36px", fontSize: "12px", padding: "0 10px" }}
+                  onClick={exportPassbookCsv}
+                  disabled={filteredPassbookTransactions.length === 0}
+                  title="Download CSV"
+                >
+                  <DownloadIcon size={14} /> CSV
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  style={{ height: "36px", fontSize: "12px", padding: "0 10px" }}
+                  onClick={() => exportPassbookPdf("pdf")}
+                  disabled={filteredPassbookTransactions.length === 0}
+                  title="Download PDF"
+                >
+                  <PdfIcon size={14} /> PDF
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  style={{ height: "36px", fontSize: "12px", padding: "0 10px" }}
+                  onClick={() => exportPassbookPdf("print")}
+                  disabled={filteredPassbookTransactions.length === 0}
+                  title="Print Passbook"
+                >
+                  <PrintIcon size={14} /> Print
+                </button>
+              </div>
+
+              {/* Filter Pills */}
+              <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
+                {(["all", "in", "out"] as const).map((filterType) => {
+                  const label =
+                    filterType === "all"
+                      ? `All (${selectedPassbookAccount.recent.length})`
+                      : filterType === "in"
+                      ? `Money In (+)`
+                      : `Money Out (−)`;
+                  return (
+                    <button
+                      key={filterType}
+                      type="button"
+                      onClick={() => {
+                        setPassbookFilter(filterType);
+                        setPassbookPage(1);
+                      }}
+                      style={{
+                        padding: "3px 10px",
+                        borderRadius: "6px",
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        border: "1px solid",
+                        backgroundColor: passbookFilter === filterType ? "#0f766e" : "#ffffff",
+                        borderColor: passbookFilter === filterType ? "#0f766e" : "#cbd5e1",
+                        color: passbookFilter === filterType ? "#ffffff" : "#475569",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Transactions Table */}
+            <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", overflow: "hidden" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12.5px" }}>
+                <thead>
+                  <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #cbd5e1", color: "#475569" }}>
+                    <th style={{ padding: "10px 12px", textAlign: "left" }}>DATE</th>
+                    <th style={{ padding: "10px 12px", textAlign: "left" }}>PARTICULARS</th>
+                    <th style={{ padding: "10px 12px", textAlign: "left" }}>CATEGORY</th>
+                    <th style={{ padding: "10px 12px", textAlign: "right" }}>AMOUNT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedPassbookTransactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>
+                        No transactions found matching your criteria.
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedPassbookTransactions.map((m, i) => (
+                      <tr key={`${m.date}-${i}`} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                        <td style={{ padding: "9px 12px", whiteSpace: "nowrap" }}>
+                          {m.date ? new Date(m.date).toLocaleDateString("en-IN") : "-"}
+                        </td>
+                        <td style={{ padding: "9px 12px", fontWeight: 500, color: "#0f172a" }}>
+                          {m.description || "-"}
+                        </td>
+                        <td style={{ padding: "9px 12px", color: "#64748b" }}>
+                          <span className="erp-pill erp-pill--company" style={{ fontSize: "10.5px" }}>
+                            {m.source}
+                          </span>
+                        </td>
+                        <td style={{ padding: "9px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
+                          <span
+                            className="erp-cell-number"
+                            style={{
+                              color: m.direction === "in" ? "#059669" : "#dc2626",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {m.direction === "in" ? "+" : "−"} {money(m.amount)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Controls */}
+            {totalPassbookPages > 1 && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "8px 0",
+                  fontSize: "12.5px",
+                  color: "#64748b",
+                }}
+              >
+                <span>
+                  Showing {(passbookPage - 1) * PASSBOOK_PAGE_SIZE + 1} to{" "}
+                  {Math.min(passbookPage * PASSBOOK_PAGE_SIZE, filteredPassbookTransactions.length)} of{" "}
+                  {filteredPassbookTransactions.length} entries
+                </span>
+                <div style={{ display: "flex", gap: "6px" }}>
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn--secondary"
+                    style={{ padding: "4px 10px", fontSize: "12px" }}
+                    onClick={() => setPassbookPage((p) => Math.max(1, p - 1))}
+                    disabled={passbookPage === 1}
+                  >
+                    Previous
+                  </button>
+                  <span style={{ padding: "4px 8px", fontWeight: 700, color: "#0f172a" }}>
+                    {passbookPage} / {totalPassbookPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn--secondary"
+                    style={{ padding: "4px 10px", fontSize: "12px" }}
+                    onClick={() => setPassbookPage((p) => Math.min(totalPassbookPages, p + 1))}
+                    disabled={passbookPage === totalPassbookPages}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </ErpDrawer>
     </div>
   );
 }
