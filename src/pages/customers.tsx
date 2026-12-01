@@ -71,13 +71,6 @@ export default function CustomersPage() {
           placeholder: "0 means no limit is enforced",
         },
         {
-          name: "creditPeriod",
-          label: "Credit Period (days)",
-          type: "number",
-          min: 0,
-          placeholder: "Days allowed before a wash becomes overdue",
-        },
-        {
           name: "paymentTerms",
           label: "Payment Terms",
           required: true,
@@ -87,6 +80,22 @@ export default function CustomersPage() {
             { value: "30_days", label: "30 Days" },
             { value: "other", label: "Other" },
           ],
+          updateValues: (value): Record<string, string | number> =>
+            value === "other" ? {} : { creditPeriod: 0 },
+        },
+        {
+          name: "creditPeriod",
+          label: "Credit Period (days)",
+          type: "number",
+          min: 1,
+          placeholder: "Enter the number of credit days",
+          helpText: "Set the custom number of days for Other payment terms.",
+          visibleWhen: (values) => values.paymentTerms === "other",
+          requiredWhen: (values) => values.paymentTerms === "other",
+          validate: (value, values) =>
+            values.paymentTerms === "other" && Number(value) < 1
+              ? "Enter at least 1 credit day for Other payment terms."
+              : undefined,
         },
         {
           name: "status",

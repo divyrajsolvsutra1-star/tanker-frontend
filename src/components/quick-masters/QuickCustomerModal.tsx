@@ -100,6 +100,10 @@ export default function QuickCustomerModal({
       errs.gstNumber = "Enter a valid 15-character GSTIN format.";
     }
 
+    if (formData.paymentTerms === "other" && Number(formData.creditPeriod) < 1) {
+      errs.creditPeriod = "Enter at least 1 credit day for Other Terms.";
+    }
+
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       return;
@@ -288,10 +292,40 @@ export default function QuickCustomerModal({
                         <ErpSelect
                           value={formData.paymentTerms}
                           options={paymentTermsOptions}
-                          onChange={(val) => setFormData((p) => ({ ...p, paymentTerms: val }))}
+                          onChange={(val) => {
+                            setFormData((p) => ({
+                              ...p,
+                              paymentTerms: val,
+                              ...(val === "other" ? {} : { creditPeriod: 0 }),
+                            }));
+                            clearFieldError("creditPeriod");
+                          }}
                           showQuickAddButton={false}
                         />
                       </div>
+
+                      {formData.paymentTerms === "other" && (
+                        <div className={`erp-field-group ${fieldErrors.creditPeriod ? "erp-field-group--error" : ""}`}>
+                          <label htmlFor="quick-customer-credit-period">Credit Period (days) <span className="erp-required-star">*</span></label>
+                          <input
+                            id="quick-customer-credit-period"
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            className={`erp-input ${fieldErrors.creditPeriod ? "erp-input--error" : ""}`}
+                            placeholder="Enter number of credit days"
+                            value={formData.creditPeriod || ""}
+                            onChange={(e) => {
+                              setFormData((p) => ({ ...p, creditPeriod: Number(e.target.value) }));
+                              clearFieldError("creditPeriod");
+                            }}
+                          />
+                          {fieldErrors.creditPeriod && (
+                            <span className="erp-field-error-msg">{fieldErrors.creditPeriod}</span>
+                          )}
+                        </div>
+                      )}
 
                       <div className="erp-field-group">
                         <label>Credit Limit (₹)</label>
@@ -302,18 +336,6 @@ export default function QuickCustomerModal({
                           placeholder="0"
                           value={formData.creditLimit || ""}
                           onChange={(e) => setFormData((p) => ({ ...p, creditLimit: Number(e.target.value) }))}
-                        />
-                      </div>
-
-                      <div className="erp-field-group">
-                        <label>Credit Period (days)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          className="erp-input"
-                          placeholder="Days allowed before overdue"
-                          value={formData.creditPeriod || ""}
-                          onChange={(e) => setFormData((p) => ({ ...p, creditPeriod: Number(e.target.value) }))}
                         />
                       </div>
 

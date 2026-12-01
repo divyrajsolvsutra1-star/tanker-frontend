@@ -224,9 +224,9 @@ export default function Dashboard() {
           color="#0d9488"
         />
         <KPICard
-          title={`Completed - ${periodLabel}`}
+          title={`Finished - ${periodLabel}`}
           value={(metrics.statuses?.completed || 0) + (metrics.statuses?.delivered || 0)}
-          subtitle="Washed & delivered in this period"
+          subtitle="Completed or delivered wash entries in this period"
           icon={<CheckCircleIcon size={22} color="#10b981" />}
           color="#10b981"
         />
@@ -277,7 +277,7 @@ export default function Dashboard() {
             </h3>
           </div>
           <p style={{ margin: "-4px 0 12px", fontSize: "12px", color: "#475569" }}>
-            Entries created in this period, grouped by their current status.
+            Entries created in this period, grouped by their latest status. Each wash is counted once; delivered washes are not also counted as completed or booked.
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             <StatusBar
@@ -339,6 +339,31 @@ export default function Dashboard() {
             Cash in hand = opening cash balance + recorded cash receipts + bank-to-cash transfers − cash outflows − cash-to-bank transfers.
             A negative value means recorded outflows are higher than the opening balance plus inflows.
           </p>
+          <div style={{ borderTop: "1px solid #e2e8f0", marginTop: "14px", paddingTop: "12px" }}>
+            <h4 style={{ margin: "0 0 4px", fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+              Collections by Payment Method
+            </h4>
+            <p style={{ margin: "0 0 10px", fontSize: "11.5px", color: "#475569" }}>
+              Received during {periodLabel}; separate from the current balances above.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "8px" }}>
+              <BalanceItem
+                label="Cash Received"
+                amount={metrics.collectionByMethod?.cash || 0}
+                icon={<LedgerIcon size={18} color="#0f766e" />}
+              />
+              <BalanceItem
+                label="UPI Received"
+                amount={metrics.collectionByMethod?.upi || 0}
+                icon={<AccountingIcon size={18} color="#7c3aed" />}
+              />
+              <BalanceItem
+                label="Bank Received"
+                amount={metrics.collectionByMethod?.bank || 0}
+                icon={<BankAccountsIcon size={18} color="#2563eb" />}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -348,7 +373,7 @@ export default function Dashboard() {
         periodLabel={periodLabel}
       />
 
-      {/* Credit-limit and overdue alerts, one row per affected customer */}
+      {/* Credit-limit and overdue alerts, one row per affected customer
       <div className="erp-card" style={{ padding: "16px", marginBottom: 0 }}>
           <div style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: "10px", marginBottom: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -398,7 +423,7 @@ export default function Dashboard() {
               </p>
             )}
           </div>
-        </div>
+        </div> */}
     </div>
   );
 }
@@ -412,8 +437,10 @@ function TrendChart({
   period: DashboardPeriod;
   periodLabel: string;
 }) {
-  const chartHeight = 112;
+  const chartHeight = 160;
   const maximum = Math.max(1, ...trend.flatMap((point) => [point.collections, point.expenses]));
+  const totalCollections = trend.reduce((sum, point) => sum + point.collections, 0);
+  const totalExpenses = trend.reduce((sum, point) => sum + point.expenses, 0);
   const labelStep = Math.max(1, Math.ceil(trend.length / 8));
   const axisLabels = [maximum, maximum / 2, 0].map((amount) =>
     `₹${new Intl.NumberFormat("en-IN", {
@@ -432,16 +459,17 @@ function TrendChart({
           {period === "all"
             ? "Monthly totals for the last 12 months; the KPI totals above include all records."
             : `${periodLabel} totals grouped by ${period === "today" ? "hour" : period === "year" ? "month" : "day"}.`}
+          {" "}Collections include ledger receipts and immediate wash payments; expenses include active expense records.
         </p>
       </div>
       <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", marginBottom: "4px", fontSize: "11px", color: "#475569" }}>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
           <span aria-hidden="true" style={{ width: "10px", height: "10px", borderRadius: "2px", background: "#0f766e" }} />
-          Collections
+          Collections · ₹{totalCollections.toLocaleString("en-IN")}
         </span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
           <span aria-hidden="true" style={{ width: "10px", height: "10px", borderRadius: "2px", background: "#f59e0b" }} />
-          Expenses
+          Expenses · ₹{totalExpenses.toLocaleString("en-IN")}
         </span>
       </div>
       <div

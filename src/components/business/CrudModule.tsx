@@ -50,6 +50,12 @@ export type CrudField = {
   generateValue?: (sourceValue: string) => string;
   getInitialValue?: (record: Record<string, unknown>) => string | number | undefined;
   validationMessage?: string;
+  visibleWhen?: (formValues: Record<string, string | number>) => boolean;
+  requiredWhen?: (formValues: Record<string, string | number>) => boolean;
+  updateValues?: (
+    value: string | number,
+    formValues: Record<string, string | number>,
+  ) => Record<string, string | number>;
   validate?: (
     value: string | number | undefined,
     formValues: Record<string, string | number>,
@@ -271,6 +277,11 @@ export default function CrudModule({
 
   function updateFormField(fieldName: string, value: string | number) {
     const field = fields.find((item) => item.name === fieldName);
+    const updatedForm = {
+      ...form,
+      ...(field?.updateValues?.(value, form) ?? {}),
+      [fieldName]: value,
+    };
     if (field?.autoGenerateFrom) {
       setManuallyEditedFields((current) => ({
         ...current,
@@ -278,7 +289,11 @@ export default function CrudModule({
       }));
     }
     setForm((current) => {
-      const next = { ...current, [fieldName]: value };
+      const next = {
+        ...current,
+        ...(field?.updateValues?.(value, current) ?? {}),
+        [fieldName]: value,
+      };
       fields.forEach((dependentField) => {
         if (
           dependentField.autoGenerateFrom === fieldName &&
@@ -291,9 +306,13 @@ export default function CrudModule({
       return next;
     });
     setFieldErrors((current) => {
-      if (!current[fieldName]) return current;
       const next = { ...current };
       delete next[fieldName];
+      fields.forEach((dependentField) => {
+        if (dependentField.visibleWhen && !dependentField.visibleWhen(updatedForm)) {
+          delete next[dependentField.name];
+        }
+      });
       return next;
     });
   }
@@ -313,9 +332,10 @@ export default function CrudModule({
     // Required + format validation (client-side)
     const errors: Record<string, string> = {};
     fields.forEach((f) => {
+      if (f.visibleWhen && !f.visibleWhen(form)) return;
       const val = form[f.name];
       const isEmpty = val === undefined || val === null || String(val).trim() === "";
-      if (f.required && isEmpty) {
+      if ((f.required || f.requiredWhen?.(form)) && isEmpty) {
         errors[f.name] = `${f.label} is required. Please fill this field.`;
         return;
       }
@@ -656,7 +676,9 @@ export default function CrudModule({
           <form className="erp-drawer-form" onSubmit={submit} noValidate>
             <div className="erp-form-grid">
               {fields.map((field) => {
+                if (field.visibleWhen && !field.visibleWhen(form)) return null;
                 const hasErr = Boolean(fieldErrors[field.name]);
+                const isRequired = field.required || field.requiredWhen?.(form) || false;
                 return (
                   <div
                     key={field.name}
@@ -665,14 +687,14 @@ export default function CrudModule({
                   >
                     <label htmlFor={`erp-input-${field.name}`}>
                       {field.label}
-                      {field.required && <span className="erp-required-star">*</span>}
+                      {isRequired && <span className="erp-required-star">*</span>}
                     </label>
 
                     {/* Custom ErpSelect Component */}
                     {field.options ? (
                       <ErpSelect
                         id={`erp-input-${field.name}`}
-                        required={field.required}
+                        required={isRequired}
                         hasError={hasErr}
                         value={String(form[field.name] ?? "")}
                         options={field.options}
@@ -685,7 +707,7 @@ export default function CrudModule({
                       /* Custom ErpDatePicker Component */
                       <ErpDatePicker
                         id={`erp-input-${field.name}`}
-                        required={field.required}
+                        required={isRequired}
                         hasError={hasErr}
                         type={field.type}
                         value={String(form[field.name] ?? "")}
@@ -695,7 +717,7 @@ export default function CrudModule({
                       <div style={field.type === "password" ? { position: "relative" } : undefined}>
                         <input
                           id={`erp-input-${field.name}`}
-                          required={field.required}
+                          required={isRequired}
                           min={field.min}
                           minLength={field.minLength}
                           maxLength={field.maxLength}
