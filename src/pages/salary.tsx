@@ -121,7 +121,7 @@ export default function SalaryPage() {
     } finally {
       setLoading(false);
     }
-  }, [month, user?.employeeId]);
+  }, [month, user]);
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -194,7 +194,7 @@ export default function SalaryPage() {
         return employee?._id === user.employeeId;
       });
     },
-    [register, user?.employeeId],
+    [register, user],
   );
 
   const filteredRows = useMemo(() => {
