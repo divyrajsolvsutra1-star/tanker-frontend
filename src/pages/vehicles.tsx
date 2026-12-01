@@ -93,6 +93,11 @@ export default function VehiclesPage() {
             },
             addNewLabel: "Add New Customer",
           },
+          {
+            name: "make",
+            label: "Truck Make / Brand",
+            placeholder: "e.g. Tata, Ashok Leyland, Eicher",
+          },
           { name: "driverName", label: "Driver Name" },
           {
             name: "driverMobileNumber",

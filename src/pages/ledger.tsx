@@ -33,6 +33,7 @@ export default function LedgerPage() {
     amount: "",
     bankAccountId: "",
   });
+  const [paymentErrors, setPaymentErrors] = useState<Record<string, string>>({});
   const [allocationsMap, setAllocationsMap] = useState<Record<string, number>>({});
 
 
@@ -90,6 +91,20 @@ export default function LedgerPage() {
 
   async function receive(e: FormEvent) {
     e.preventDefault();
+    const errors: Record<string, string> = {};
+    const amount = Number(payment.amount);
+    if (!payment.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
+      errors.amount = "Enter an amount greater than zero.";
+    }
+    if (!payment.paymentMethod) {
+      errors.paymentMethod = "Payment mode is required.";
+    }
+    if (payment.paymentMethod !== "cash" && !payment.bankAccountId) {
+      errors.bankAccountId = "Select the receiving bank account.";
+    }
+    setPaymentErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
     try {
       const allocations = Object.entries(allocationsMap)
         .filter(([, amt]) => amt > 0)
@@ -109,6 +124,7 @@ export default function LedgerPage() {
       });
       toast.success("Payment recorded and ledger updated successfully.");
       setPayment({ paymentMethod: "cash", amount: "", bankAccountId: "" });
+      setPaymentErrors({});
       setAllocationsMap({});
       await load();
     } catch (e) {
@@ -409,45 +425,57 @@ export default function LedgerPage() {
                     </button>
                   )}
                 </div>
-                <form onSubmit={receive} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                  <div className="erp-field-group">
+                <form onSubmit={receive} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  <div className={`erp-field-group ${paymentErrors.amount ? "erp-field-group--error" : ""}`}>
                     <label>Received Amount (₹)*</label>
                     <input
                       type="number"
                       min="1"
                       required
-                      className="erp-input"
+                      className={`erp-input ${paymentErrors.amount ? "erp-input--error" : ""}`}
                       placeholder="Enter payment amount"
                       value={payment.amount}
-                      onChange={(e) => setPayment({ ...payment, amount: e.target.value })}
+                      onChange={(e) => {
+                        setPayment({ ...payment, amount: e.target.value });
+                        setPaymentErrors((current) => ({ ...current, amount: "" }));
+                      }}
                     />
+                    {paymentErrors.amount && <span className="erp-field-error-msg">{paymentErrors.amount}</span>}
                   </div>
 
-                  <div className="erp-field-group">
+                  <div className={`erp-field-group ${paymentErrors.paymentMethod ? "erp-field-group--error" : ""}`}>
                     <label>Payment Mode*</label>
                     <ErpSelect
                       value={payment.paymentMethod}
+                      hasError={Boolean(paymentErrors.paymentMethod)}
                       options={paymentMethodOptions}
-                      onChange={(val) =>
+                      onChange={(val) => {
                         setPayment({
                           ...payment,
                           paymentMethod: val,
                           // Cash never lands in a bank account, so drop any
                           // account picked before switching.
                           bankAccountId: val === "cash" ? "" : payment.bankAccountId,
-                        })
-                      }
+                        });
+                        setPaymentErrors((current) => ({
+                          ...current,
+                          paymentMethod: "",
+                          ...(val === "cash" ? { bankAccountId: "" } : {}),
+                        }));
+                      }}
                     />
+                    {paymentErrors.paymentMethod && <span className="erp-field-error-msg">{paymentErrors.paymentMethod}</span>}
                   </div>
 
                   {/* UPI settles into a bank account too, so both need one. */}
                   {payment.paymentMethod !== "cash" && (
-                    <div className="erp-field-group">
+                    <div className={`erp-field-group ${paymentErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
                       <label>
                         {payment.paymentMethod === "upi" ? "UPI Settles Into*" : "Receiving Bank Account*"}
                       </label>
                       <ErpSelect
                         required
+                        hasError={Boolean(paymentErrors.bankAccountId)}
                         value={payment.bankAccountId}
                         options={bankOptions}
                         placeholder="Select Bank Account..."
@@ -456,8 +484,12 @@ export default function LedgerPage() {
                           setShowBankModal(true);
                         }}
                         addNewLabel="Add Bank Account"
-                        onChange={(val) => setPayment({ ...payment, bankAccountId: val })}
+                        onChange={(val) => {
+                          setPayment({ ...payment, bankAccountId: val });
+                          setPaymentErrors((current) => ({ ...current, bankAccountId: "" }));
+                        }}
                       />
+                      {paymentErrors.bankAccountId && <span className="erp-field-error-msg">{paymentErrors.bankAccountId}</span>}
                     </div>
                   )}
 

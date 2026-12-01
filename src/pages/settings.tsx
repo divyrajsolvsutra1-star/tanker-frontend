@@ -10,6 +10,7 @@ export default function SettingsPage() {
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     apiRequest<{ items: Record<string, unknown>[] }>("settings")
@@ -31,6 +32,12 @@ export default function SettingsPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const errors: Record<string, string> = {};
+    if (!businessName.trim()) errors.businessName = "Business / Company Name is required.";
+    if (!address.trim()) errors.address = "Terminal & Wash Hub Address is required.";
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
     setLoading(true);
     try {
       await apiRequest("settings", {
@@ -57,31 +64,39 @@ export default function SettingsPage() {
       />
 
       <div className="erp-card" style={{ maxWidth: "680px", padding: "28px" }}>
-        <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
-          <div className="erp-field-group">
+        <form onSubmit={submit} noValidate style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+          <div className={`erp-field-group ${fieldErrors.businessName ? "erp-field-group--error" : ""}`}>
             <label htmlFor="setting-bname">Business / Company Name*</label>
             <input
               id="setting-bname"
               required
-              className="erp-input"
+              className={`erp-input ${fieldErrors.businessName ? "erp-input--error" : ""}`}
               value={businessName}
               placeholder="e.g. Tanker Wash Management Pvt Ltd"
-              onChange={(e) => setBusinessName(e.target.value)}
+              onChange={(e) => {
+                setBusinessName(e.target.value);
+                setFieldErrors((current) => ({ ...current, businessName: "" }));
+              }}
             />
+            {fieldErrors.businessName && <span className="erp-field-error-msg">{fieldErrors.businessName}</span>}
           </div>
 
-          <div className="erp-field-group">
+          <div className={`erp-field-group ${fieldErrors.address ? "erp-field-group--error" : ""}`}>
             <label htmlFor="setting-addr">Terminal & Wash Hub Address*</label>
             <textarea
               id="setting-addr"
               rows={3}
               required
-              className="erp-input"
+              className={`erp-input ${fieldErrors.address ? "erp-input--error" : ""}`}
               value={address}
               placeholder="Enter complete facility address..."
-              onChange={(e) => setAddress(e.target.value)}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setFieldErrors((current) => ({ ...current, address: "" }));
+              }}
               style={{ resize: "vertical" }}
             />
+            {fieldErrors.address && <span className="erp-field-error-msg">{fieldErrors.address}</span>}
           </div>
 
           <div className="erp-field-group">

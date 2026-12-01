@@ -21,7 +21,9 @@ import {
 import {
   activateUserAccount,
   ApiError,
+  createEmployeeAccount,
   deleteUserAccount,
+  getBusinessResource,
   getRolePermissions,
   getUsers,
   inviteUser,
@@ -34,9 +36,21 @@ import { useAuth } from "@/lib/auth-context";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
+type EmployeeAccountOption = {
+  _id: string;
+  name: string;
+  mobileNumber?: string;
+  status?: string;
+};
+
+function isWorkerRole(roleId: string): boolean {
+  return roleId === "washer" || roleId === "washer_employee";
+}
+
 export default function UsersPage() {
   const { user } = useAuth();
   const [users, setUsers] = useState<UserRecord[]>([]);
+  const [employees, setEmployees] = useState<EmployeeAccountOption[]>([]);
   const [roles, setRoles] = useState<RolePermissionSet[]>([]);
   // The built-in Owner / Admin role, reported by the API rather than hard-coded.
   const [ownerRole, setOwnerRole] = useState<{ role: UserRole; name: string } | null>(null);
@@ -70,23 +84,36 @@ export default function UsersPage() {
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [activationUser, setActivationUser] = useState<UserRecord | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [activationPasswordError, setActivationPasswordError] = useState("");
   const [activationError, setActivationError] = useState("");
   const [isActivating, setIsActivating] = useState(false);
+  const [isWorkerLoginDrawerOpen, setIsWorkerLoginDrawerOpen] = useState(false);
+  const [workerEmployeeId, setWorkerEmployeeId] = useState("");
+  const [workerEmail, setWorkerEmail] = useState("");
+  const [workerTemporaryPassword, setWorkerTemporaryPassword] = useState("");
+  const [workerPasswordVisible, setWorkerPasswordVisible] = useState(false);
+  const [workerLoginError, setWorkerLoginError] = useState("");
+  const [workerLoginFieldErrors, setWorkerLoginFieldErrors] = useState<Record<string, string>>({});
+  const [isCreatingWorkerLogin, setIsCreatingWorkerLogin] = useState(false);
+  const [createdWorkerAccount, setCreatedWorkerAccount] = useState<UserRecord | null>(null);
 
   const loadUsers = useCallback(async () => {
     try {
       setIsLoading(true);
-      const [result, roleResult] = await Promise.all([
+      const [result, roleResult, employeeResult] = await Promise.all([
         getUsers(),
         getRolePermissions(),
+        getBusinessResource<EmployeeAccountOption>("employees", { limit: 100 }),
       ]);
       setUsers(result.users);
       setRoles(roleResult.roles);
       setOwnerRole(roleResult.ownerRole ?? null);
+      setEmployees(employeeResult.items);
+      const assignableRoles = roleResult.roles.filter((item) => !isWorkerRole(item.role));
       setRole((current) =>
-        current && roleResult.roles.some((item) => item.role === current)
+        current && assignableRoles.some((item) => item.role === current)
           ? current
-          : roleResult.roles[0]?.role ?? "",
+          : assignableRoles[0]?.role ?? "",
       );
       setErrorMessage("");
     } catch (error) {
@@ -102,6 +129,68 @@ export default function UsersPage() {
     void Promise.resolve().then(loadUsers);
   }, [loadUsers]);
 
+  async function handleCreateEmployeeLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWorkerLoginError("");
+    const errors: Record<string, string> = {};
+    if (!workerEmployeeId) {
+      errors.employeeId = "Select an active employee before creating a login.";
+    }
+    if (!workerEmail.trim()) {
+      errors.email = "Login email is required.";
+    } else if (!/\S+@\S+\.\S+/.test(workerEmail.trim())) {
+      errors.email = "Enter a valid employee email address.";
+    }
+    if (workerTemporaryPassword.length < 6 || workerTemporaryPassword.length > 128) {
+      errors.password = "Employee password must be between 6 and 128 characters.";
+    }
+    setWorkerLoginFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      return;
+    }
+
+    setIsCreatingWorkerLogin(true);
+    try {
+      const result = await createEmployeeAccount({
+        employeeId: workerEmployeeId,
+        email: workerEmail.trim(),
+        temporaryPassword: workerTemporaryPassword,
+      });
+      setUsers((current) => [result.user, ...current.filter((item) => item.id !== result.user.id)]);
+      setCreatedWorkerAccount(result.user);
+      toast.success(`${result.user.displayName} can now sign in with their own account.`);
+    } catch (error) {
+      setWorkerLoginError(
+        error instanceof ApiError ? error.message : "Could not create employee login.",
+      );
+    } finally {
+      setIsCreatingWorkerLogin(false);
+    }
+  }
+
+  function closeWorkerLoginDrawer() {
+    setIsWorkerLoginDrawerOpen(false);
+    setWorkerEmployeeId("");
+    setWorkerEmail("");
+    setWorkerTemporaryPassword("");
+    setWorkerPasswordVisible(false);
+    setWorkerLoginError("");
+    setWorkerLoginFieldErrors({});
+    setCreatedWorkerAccount(null);
+  }
+
+  async function copyWorkerCredentials() {
+    if (!createdWorkerAccount) return;
+    try {
+      await navigator.clipboard.writeText(
+        `Login ID: ${createdWorkerAccount.email}\nPassword: ${workerTemporaryPassword}`,
+      );
+      toast.success("Temporary login details copied. Share them securely.");
+    } catch {
+      toast.error("Clipboard access failed. Please copy the login details manually.");
+    }
+  }
+
   async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
@@ -116,7 +205,7 @@ export default function UsersPage() {
     } else if (!/\S+@\S+\.\S+/.test(email)) {
       errors.email = "Please enter a valid work email address.";
     }
-    if (!role) {
+    if (!role || isWorkerRole(role)) {
       errors.role = "Role is required. Please select an authorization role.";
     }
 
@@ -133,7 +222,9 @@ export default function UsersPage() {
       setActivationUrl(result.activationUrl);
       setDisplayName("");
       setEmail("");
-      setRole(roles[0]?.role ?? "");
+      setRole(
+        roles.filter((item) => !isWorkerRole(item.role))[0]?.role ?? "",
+      );
       await loadUsers();
     } catch (error) {
       setErrorMessage(
@@ -189,8 +280,9 @@ export default function UsersPage() {
       setEditError("Full name is required.");
       return;
     }
-    if (editPassword && editPassword.trim().length < 6) {
-      setEditError("New password must be at least 6 characters.");
+    const minEditPasswordLength = 6;
+    if (editPassword && editPassword.trim().length < minEditPasswordLength) {
+      setEditError(`New password must be at least ${minEditPasswordLength} characters.`);
       return;
     }
 
@@ -221,8 +313,9 @@ export default function UsersPage() {
 
   async function handleDirectResetPassword() {
     if (!passwordUser) return;
-    if (!resetPasswordVal || resetPasswordVal.trim().length < 6) {
-      setResetPasswordError("Password must be at least 6 characters.");
+    const minResetPasswordLength = 6;
+    if (!resetPasswordVal || resetPasswordVal.trim().length < minResetPasswordLength) {
+      setResetPasswordError(`Password must be at least ${minResetPasswordLength} characters.`);
       return;
     }
 
@@ -248,6 +341,12 @@ export default function UsersPage() {
 
   async function handleActivateUser() {
     if (!activationUser) return;
+    const minimumLength = activationUser.employeeId ? 6 : 12;
+    if (temporaryPassword.length < minimumLength || temporaryPassword.length > 128) {
+      setActivationPasswordError(`Password must be between ${minimumLength} and 128 characters.`);
+      return;
+    }
+    setActivationPasswordError("");
     setIsActivating(true);
     setActivationError("");
     setErrorMessage("");
@@ -260,10 +359,13 @@ export default function UsersPage() {
         current.map((item) => item.id === activationUser.id ? result.user : item),
       );
       toast.success(
-        `${activationUser.displayName} is active. They must change the temporary password at sign-in.`,
+        activationUser.employeeId
+          ? `${activationUser.displayName} is active and can sign in with the password you set.`
+          : `${activationUser.displayName} is active. They must change the temporary password at sign-in.`,
       );
       setActivationUser(null);
       setTemporaryPassword("");
+      setActivationPasswordError("");
     } catch (error) {
       setActivationError(
         error instanceof ApiError ? error.message : "Could not activate user.",
@@ -275,8 +377,24 @@ export default function UsersPage() {
 
   const roleOptions: SelectOption[] = [
     ...(ownerRole ? [{ value: ownerRole.role, label: ownerRole.name }] : []),
-    ...roles.map((item) => ({ value: item.role, label: item.name })),
+    ...roles
+      .filter((item) => !isWorkerRole(item.role))
+      .map((item) => ({ value: item.role, label: item.name })),
   ];
+
+  const employeeOptions = useMemo(() => {
+    const linkedEmployeeIds = new Set(
+      users.flatMap((item) => item.employeeId ? [item.employeeId] : []),
+    );
+    return employees
+      .filter((employee) => employee.status === "active" && !linkedEmployeeIds.has(employee._id))
+      .map((employee) => ({
+        value: employee._id,
+        label: employee.mobileNumber
+          ? `${employee.name} · ${employee.mobileNumber}`
+          : employee.name,
+      }));
+  }, [employees, users]);
 
   const roleName = useCallback(
     (roleId: UserRole) => {
@@ -294,6 +412,7 @@ export default function UsersPage() {
       (u) =>
         u.displayName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
+          u.employeeName?.toLowerCase().includes(q) ||
         roleName(u.role).toLowerCase().includes(q),
     );
   }, [users, search, roleName]);
@@ -330,6 +449,13 @@ export default function UsersPage() {
       header: "Assigned Role",
       cell: (u: UserRecord) => (
         <span className="erp-type-badge">{roleName(u.role)}</span>
+      ),
+    },
+    {
+      id: "employee",
+      header: "Linked Employee",
+      cell: (u: UserRecord) => (
+        <span style={{ color: "#475569" }}>{u.employeeName || "—"}</span>
       ),
     },
     {
@@ -378,6 +504,7 @@ export default function UsersPage() {
                 onClick={() => {
                   setActivationError("");
                   setTemporaryPassword("");
+                  setActivationPasswordError("");
                   setActivationUser(u);
                 }}
                 title="Activate user account"
@@ -513,6 +640,24 @@ export default function UsersPage() {
             </button>
             <button
               type="button"
+              className="erp-btn erp-btn--secondary"
+              onClick={() => {
+                setWorkerLoginError("");
+                setWorkerEmployeeId("");
+                setWorkerEmail("");
+                setWorkerTemporaryPassword("");
+                setWorkerPasswordVisible(false);
+                setWorkerLoginFieldErrors({});
+                setWorkerLoginError("");
+                setCreatedWorkerAccount(null);
+                setIsWorkerLoginDrawerOpen(true);
+              }}
+            >
+              <PlusIcon size={16} />
+              <span>Create Employee Login</span>
+            </button>
+            <button
+              type="button"
               className="erp-btn erp-btn--primary"
               onClick={() => {
                 setActivationUrl("");
@@ -560,6 +705,182 @@ export default function UsersPage() {
 
       </div>
 
+      <ErpDrawer
+        isOpen={isWorkerLoginDrawerOpen}
+        onClose={closeWorkerLoginDrawer}
+        title={createdWorkerAccount ? "Employee Login Created" : "Create Employee Login"}
+        subtitle="Each employee gets a separate email login and can only open wash entries assigned to their employee record."
+      >
+        {createdWorkerAccount ? (
+          <div className="erp-drawer-form">
+            <div className="erp-form-grid">
+              <div className="erp-alert erp-alert--success erp-field-group--full" role="status">
+                Account created for <strong>{createdWorkerAccount.displayName}</strong>. They can sign in using these credentials.
+              </div>
+              <div className="erp-field-group erp-field-group--full">
+                <label htmlFor="created-worker-email">Login ID (email)</label>
+                <input
+                  id="created-worker-email"
+                  className="erp-input"
+                  readOnly
+                  value={createdWorkerAccount.email}
+                />
+              </div>
+              <div className="erp-field-group erp-field-group--full">
+                <label htmlFor="created-worker-password">Login password</label>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    id="created-worker-password"
+                    className="erp-input"
+                    readOnly
+                    type={workerPasswordVisible ? "text" : "password"}
+                    value={workerTemporaryPassword}
+                  />
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn--secondary"
+                    onClick={() => setWorkerPasswordVisible((visible) => !visible)}
+                    aria-label={workerPasswordVisible ? "Hide login password" : "Show login password"}
+                  >
+                    {workerPasswordVisible ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                  </button>
+                </div>
+                <span style={{ color: "#475569", fontSize: "11.5px" }}>
+                  Share the login ID and password securely. This password remains valid until it is changed.
+                </span>
+              </div>
+            </div>
+            <div className="erp-drawer-actions">
+              <button
+                type="button"
+                className="erp-btn erp-btn--secondary"
+                onClick={() => void copyWorkerCredentials()}
+              >
+                Copy Login Details
+              </button>
+              <button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={closeWorkerLoginDrawer}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="erp-drawer-form" onSubmit={handleCreateEmployeeLogin} noValidate>
+            <div className="erp-form-grid">
+              {employeeOptions.length > 0 ? (
+                <div className={`erp-field-group erp-field-group--full ${workerLoginFieldErrors.employeeId ? "erp-field-group--error" : ""}`}>
+                  <label htmlFor="worker-login-employee">
+                    Employee / Washer <span className="erp-required-star">*</span>
+                  </label>
+                  <ErpSelect
+                    id="worker-login-employee"
+                    value={workerEmployeeId}
+                    options={employeeOptions}
+                    placeholder="Select an active employee..."
+                    required
+                    hasError={Boolean(workerLoginFieldErrors.employeeId)}
+                    onChange={(value) => {
+                      setWorkerEmployeeId(value);
+                      setWorkerLoginFieldErrors((current) => ({ ...current, employeeId: "" }));
+                    }}
+                  />
+                  {workerLoginFieldErrors.employeeId && (
+                    <span className="erp-field-error-msg">{workerLoginFieldErrors.employeeId}</span>
+                  )}
+                </div>
+              ) : (
+                <div className="erp-alert erp-alert--warning erp-field-group--full" role="status">
+                  No unlinked active employees are available. Add or activate an employee record first.
+                </div>
+              )}
+              <div className={`erp-field-group erp-field-group--full ${workerLoginFieldErrors.email ? "erp-field-group--error" : ""}`}>
+                <label htmlFor="worker-login-email">
+                  Login ID (email) <span className="erp-required-star">*</span>
+                </label>
+                <input
+                  id="worker-login-email"
+                  className={`erp-input ${workerLoginFieldErrors.email ? "erp-input--error" : ""}`}
+                  type="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  placeholder="employee@company.com"
+                  required
+                  value={workerEmail}
+                  onChange={(event) => {
+                    setWorkerEmail(event.target.value);
+                    setWorkerLoginFieldErrors((current) => ({ ...current, email: "" }));
+                  }}
+                />
+                {workerLoginFieldErrors.email && (
+                  <span className="erp-field-error-msg">{workerLoginFieldErrors.email}</span>
+                )}
+              </div>
+              <div className={`erp-field-group erp-field-group--full ${workerLoginFieldErrors.password ? "erp-field-group--error" : ""}`}>
+                <label htmlFor="worker-login-password">
+                  Login password <span className="erp-required-star">*</span>
+                </label>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <input
+                    id="worker-login-password"
+                    className={`erp-input ${workerLoginFieldErrors.password ? "erp-input--error" : ""}`}
+                    type={workerPasswordVisible ? "text" : "password"}
+                    autoComplete="new-password"
+                    minLength={6}
+                    maxLength={128}
+                    required
+                    placeholder="At least 6 characters"
+                    value={workerTemporaryPassword}
+                    onChange={(event) => {
+                      setWorkerTemporaryPassword(event.target.value);
+                      setWorkerLoginFieldErrors((current) => ({ ...current, password: "" }));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn--secondary"
+                    onClick={() => setWorkerPasswordVisible((visible) => !visible)}
+                    aria-label={workerPasswordVisible ? "Hide login password" : "Show login password"}
+                  >
+                    {workerPasswordVisible ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                  </button>
+                </div>
+                {workerLoginFieldErrors.password && (
+                  <span className="erp-field-error-msg">{workerLoginFieldErrors.password}</span>
+                )}
+                <span style={{ color: "#475569", fontSize: "11.5px" }}>
+                  At least 6 characters. This will remain the employee&apos;s sign-in password.
+                </span>
+              </div>
+              {workerLoginError && (
+                <div className="erp-alert erp-alert--danger erp-field-group--full" role="alert">
+                  {workerLoginError}
+                </div>
+              )}
+            </div>
+            <div className="erp-drawer-actions">
+              <button
+                type="button"
+                className="erp-btn erp-btn--secondary"
+                disabled={isCreatingWorkerLogin}
+                onClick={closeWorkerLoginDrawer}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="erp-btn erp-btn--primary"
+                disabled={isCreatingWorkerLogin || employeeOptions.length === 0}
+              >
+                {isCreatingWorkerLogin ? "Creating Login..." : "Create Employee Login"}
+              </button>
+            </div>
+          </form>
+        )}
+      </ErpDrawer>
+
       {/* Invite User Slide-over Drawer */}
       <ErpDrawer
         isOpen={isDrawerOpen}
@@ -567,7 +888,7 @@ export default function UsersPage() {
         title="Invite New Staff Member"
         subtitle="Invited staff will receive a one-time activation link to set their password."
       >
-        <form className="erp-drawer-form" onSubmit={handleInvite}>
+        <form className="erp-drawer-form" onSubmit={handleInvite} noValidate>
           <div className="erp-form-grid">
             <div className={`erp-field-group erp-field-group--full ${fieldErrors.displayName ? "erp-field-group--error" : ""}`}>
               <label htmlFor="invite-name">
@@ -778,12 +1099,16 @@ export default function UsersPage() {
                 <label>
                   Assigned Authorization Role <span className="erp-required-star">*</span>
                 </label>
-                <ErpSelect
-                  value={editRole}
-                  options={roleOptions}
-                  onChange={setEditRole}
-                  placeholder="Select role..."
-                />
+                {editUser.employeeId ? (
+                  <div className="erp-type-badge">Washer / Employee · Linked access</div>
+                ) : (
+                  <ErpSelect
+                    value={editRole}
+                    options={roleOptions}
+                    onChange={setEditRole}
+                    placeholder="Select role..."
+                  />
+                )}
               </div>
 
               <div className="erp-field-group">
@@ -895,6 +1220,8 @@ export default function UsersPage() {
                             type={resetShowPassword ? "text" : "password"}
                             className={`erp-input ${resetPasswordError ? "erp-input--error" : ""}`}
                             value={resetPasswordVal}
+                            minLength={6}
+                            maxLength={128}
                             onChange={(e) => {
                               setResetPasswordVal(e.target.value);
                               if (resetPasswordError) setResetPasswordError("");
@@ -926,7 +1253,9 @@ export default function UsersPage() {
                           <span className="erp-field-error-msg">{resetPasswordError}</span>
                         ) : (
                           <p style={{ margin: "4px 0 0", fontSize: "11.5px", color: "#64748b" }}>
-                            Must be at least 6 characters. The user can log in immediately with this password.
+                            {passwordUser.employeeId
+                              ? "The employee can sign in immediately with this password."
+                              : "The user can log in immediately with this password."}
                           </p>
                         )}
                       </div>
@@ -976,20 +1305,30 @@ export default function UsersPage() {
                     </div>
                     <div className="modal-body">
                       <label className="form-group">
-                        <span className="form-label">Temporary password</span>
+                        <span className="form-label">
+                          {activationUser.employeeId ? "Employee password" : "Temporary password"}
+                        </span>
                         <input
                           autoComplete="new-password"
                           className="form-input"
                           maxLength={128}
-                          minLength={12}
-                          onChange={(event) => setTemporaryPassword(event.target.value)}
+                          minLength={activationUser.employeeId ? 6 : 12}
+                          onChange={(event) => {
+                            setTemporaryPassword(event.target.value);
+                            setActivationPasswordError("");
+                          }}
                           required
                           type="password"
                           value={temporaryPassword}
                         />
+                        {activationPasswordError && (
+                          <span className="erp-field-error-msg">{activationPasswordError}</span>
+                        )}
                       </label>
                       <p style={{ margin: "8px 0 0", color: "#64748b", fontSize: "12px" }}>
-                        Share it securely. The user must change it at first sign-in.
+                        {activationUser.employeeId
+                          ? "This will be the employee's sign-in password. Share it securely."
+                          : "Share it securely. The user must change it at first sign-in."}
                       </p>
                       {activationError && (
                         <div className="erp-alert erp-alert--danger" role="alert" style={{ marginTop: "12px" }}>
@@ -1008,7 +1347,7 @@ export default function UsersPage() {
                       </button>
                       <button
                         className="erp-btn erp-btn--primary"
-                        disabled={isActivating || temporaryPassword.length < 12}
+                        disabled={isActivating}
                         onClick={() => void handleActivateUser()}
                         type="button"
                       >

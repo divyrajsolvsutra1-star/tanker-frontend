@@ -5,7 +5,6 @@ export interface SelectOption {
   value: string;
   label: string;
 }
-
 interface ErpSelectProps {
   id?: string;
   value: string;
@@ -15,12 +14,12 @@ interface ErpSelectProps {
   disabled?: boolean;
   required?: boolean;
   className?: string;
+  searchable?: boolean;
   hasError?: boolean;
   onAddNew?: (searchQuery?: string) => void;
   addNewLabel?: string;
   showQuickAddButton?: boolean;
 }
-
 export default function ErpSelect({
   id,
   value,
@@ -30,6 +29,7 @@ export default function ErpSelect({
   disabled = false,
   required = false,
   className = "",
+  searchable,
   hasError = false,
   onAddNew,
   addNewLabel,
@@ -39,16 +39,12 @@ export default function ErpSelect({
   const [filterQuery, setFilterQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  // Find currently selected option
+  const showSearch = searchable ?? (options.length > 3 || Boolean(onAddNew));
   const selectedOption = options.find((opt) => opt.value === value);
-
-  // Clean label without double '+'
   const cleanLabel = useMemo(() => {
     return (addNewLabel || "Add New").replace(/^[+\s]+/, "").trim();
   }, [addNewLabel]);
 
-  // Close on outside click
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -62,8 +58,6 @@ export default function ErpSelect({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [isOpen]);
-
-  // Handle escape key
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -78,24 +72,18 @@ export default function ErpSelect({
     };
   }, [isOpen]);
 
-  // Focus search input when opened
   useEffect(() => {
-    if (isOpen) {
-      setFilterQuery("");
-      if (options.length > 3 || onAddNew) {
-        setTimeout(() => {
-          searchInputRef.current?.focus();
-        }, 50);
-      }
-}
-  }, [isOpen, options.length, onAddNew]);
+    if (!isOpen || !showSearch) return;
+    const timer = window.setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, showSearch]);
 
 function handleSelect(optValue: string) {
   onChange(optValue);
   setIsOpen(false);
 }
-
-// Filtered options based on search query
 const filteredOptions = useMemo(() => {
   if (!filterQuery.trim()) return options;
   const q = filterQuery.toLowerCase().trim();
@@ -107,13 +95,11 @@ const filteredOptions = useMemo(() => {
 }, [options, filterQuery]);
 
 const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
-
     return (
     <div
       ref={containerRef}
       className={`erp-select-container ${hasQuickButton ? "erp-select-container--with-quick-add" : ""} ${disabled ? "erp-select-disabled" : ""} ${hasError ? "erp-select-container--error" : ""} ${className}`}
     >
-      {/* Hidden input for form validation if required */}
       {required && (
         <input
           tabIndex={-1}
@@ -125,16 +111,19 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
         />
       )}
 
-          {/* Select Control Row (Trigger + Optional Quick Add Button) */ }
           < div className="erp-select-control-row">
         <button
           id={id}
           type="button"
           disabled={disabled}
           className={`erp-select-trigger ${isOpen ? "erp-select-trigger--open" : ""} ${hasError ? "erp-select-trigger--error" : ""}`}
-          onClick={() => setIsOpen((prev) => !prev)}
+          onClick={() => {
+            if (!isOpen) setFilterQuery("");
+            setIsOpen((prev) => !prev);
+          }}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
+          title={selectedOption?.label}
         >
           <span className={`erp-select-value ${!selectedOption ? "erp-select-placeholder" : ""}`}>
             {selectedOption ? selectedOption.label : placeholder}
@@ -161,12 +150,9 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
           </button>
         )}
       </div>
-
-      {/* Dropdown Popover */}
       {isOpen && (
         <div className="erp-select-dropdown" role="listbox">
-          {/* Search bar inside dropdown when options > 3 or onAddNew */}
-          {(options.length > 3 || onAddNew) && (
+          {showSearch && (
             <div className="erp-select-search-box">
               <SearchIcon size={14} className="erp-select-search-icon" />
               <input
@@ -227,15 +213,13 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
                     role="option"
                     aria-selected={isSelected}
                   >
-                    <span>{opt.label}</span>
+                    <span title={opt.label}>{opt.label}</span>
                     {isSelected && <CheckIcon size={14} className="erp-select-check" />}
                   </div>
                 );
               })
             )}
           </div>
-
-          {/* Quick Add Footer when options exist */}
           {onAddNew && filteredOptions.length > 0 && (
             <div className="erp-select-add-footer">
               <button

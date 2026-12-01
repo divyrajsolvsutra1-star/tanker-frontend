@@ -22,11 +22,21 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
+    const errors: Record<string, string> = {};
+    if (!email.trim()) errors.email = "Email address is required.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = "Enter a valid email address.";
+    }
+    if (!password) errors.password = "Password is required.";
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
     setIsSubmitting(true);
     try {
       await signIn(email, password);
@@ -123,7 +133,7 @@ export default function LoginPage() {
             </p>
           </div>
 
-          <form className="login-form" onSubmit={handleSubmit}>
+          <form className="login-form" onSubmit={handleSubmit} noValidate>
             <div className="login-form-group">
               <label htmlFor="login-email">Email Address</label>
               <div className="login-input-wrap">
@@ -133,13 +143,18 @@ export default function LoginPage() {
                 <input
                   autoComplete="username"
                   id="login-email"
-                  onChange={(event) => setEmail(event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setFieldErrors((current) => ({ ...current, email: "" }));
+                  }}
                   placeholder="name@tanker.local"
                   required
                   type="email"
                   value={email}
                 />
               </div>
+              {fieldErrors.email && <span className="erp-field-error-msg">{fieldErrors.email}</span>}
             </div>
 
             <div className="login-form-group">
@@ -153,7 +168,11 @@ export default function LoginPage() {
                 <input
                   autoComplete="current-password"
                   id="login-password"
-                  onChange={(event) => setPassword(event.target.value)}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setFieldErrors((current) => ({ ...current, password: "" }));
+                  }}
                   placeholder="Enter your password"
                   required
                   type={showPassword ? "text" : "password"}
@@ -168,6 +187,7 @@ export default function LoginPage() {
                   {showPassword ? "Hide" : "Show"}
                 </button>
               </div>
+              {fieldErrors.password && <span className="erp-field-error-msg">{fieldErrors.password}</span>}
             </div>
 
             {errorMessage ? (

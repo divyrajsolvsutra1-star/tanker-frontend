@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import type { AppProps } from "next/app";
 import { Montserrat } from "next/font/google";
 import { useRouter } from "next/router";
+import Link from "next/link";
 import { ToastContainer } from "react-toastify";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import Layout from "@/components/Layout";
@@ -18,6 +19,27 @@ const montserrat = Montserrat({
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-montserrat",
 });
+
+const routeModules: Record<string, string> = {
+  "/daily-sales": "washEntries",
+  "/returns": "washStatuses",
+  "/customers": "customers",
+  "/vehicles": "vehicles",
+  "/wash-entries": "washEntries",
+  "/wash-types": "washTypesRates",
+  "/ledger": "customerLedger",
+  "/bank-accounts": "cashBank",
+  "/expenses": "expenses",
+  "/expense-categories": "expenses",
+  "/employees": "employees",
+  "/salary": "salary",
+  "/accounting": "accounting",
+  "/reports": "reports",
+  "/users": "userManagement",
+  "/roles": "userManagement",
+  "/audit": "auditLogs",
+  "/settings": "auditLogs",
+};
 
 export default function App({ Component, pageProps }: AppProps) {
   return (
@@ -48,7 +70,7 @@ function AuthenticatedApp({
   pageProps,
 }: Pick<AppProps, "Component" | "pageProps">) {
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, can } = useAuth();
   const isPublicRoute =
     router.pathname === "/login" ||
     router.pathname === "/activate";
@@ -63,8 +85,38 @@ function AuthenticatedApp({
     return <AppInitialLoader />;
   }
 
-  if (user?.mustChangePassword) {
+  if (user?.mustChangePassword && !user.employeeId) {
     return <ForcePasswordChange />;
+  }
+
+  const requiredModule = routeModules[router.pathname];
+  const dashboardDenied = router.pathname === "/" && Boolean(user?.employeeId);
+  const permissionDenied =
+    Boolean(user) &&
+    !isPublicRoute &&
+    (dashboardDenied ||
+      (requiredModule !== undefined && !can(requiredModule, "view")));
+
+  if (permissionDenied) {
+    return (
+      <Layout>
+        <div className="erp-card" role="alert" style={{ maxWidth: "640px", margin: "48px auto", padding: "28px", textAlign: "center" }}>
+          <h2 style={{ color: "#0f172a", fontSize: "18px", fontWeight: 700 }}>
+            Access restricted
+          </h2>
+          <p style={{ color: "#475569", margin: "10px 0 18px" }}>
+            {dashboardDenied
+              ? "Dashboard access is not available for linked employee accounts."
+              : "Your role does not have view permission for this module. Ask an Owner/Admin to update your role permissions."}
+          </p>
+          {user?.employeeId && can("washEntries", "view") && (
+            <Link className="erp-btn erp-btn--primary" href="/wash-entries">
+              Open assigned wash entries
+            </Link>
+          )}
+        </div>
+      </Layout>
+    );
   }
 
   return (

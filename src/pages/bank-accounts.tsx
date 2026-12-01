@@ -100,7 +100,7 @@ export default function BankAccountsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
   }, [load]);
 
   const accounts = useMemo(() => summary?.items ?? [], [summary]);
@@ -430,7 +430,7 @@ export default function BankAccountsPage() {
                             + {money(a.totalIn)}
                           </span>
                         ) : (
-                          <span style={{ color: "#cbd5e1" }}>—</span>
+                          <span style={{ color: "#64748b" }}>—</span>
                         )}
                       </td>
                       <td className="data-table__cell data-table__cell--right">
@@ -439,7 +439,7 @@ export default function BankAccountsPage() {
                             − {money(a.totalOut)}
                           </span>
                         ) : (
-                          <span style={{ color: "#cbd5e1" }}>—</span>
+                          <span style={{ color: "#64748b" }}>—</span>
                         )}
                       </td>
                       <td className="data-table__cell data-table__cell--right">
@@ -1192,7 +1192,7 @@ function MovementList({ title, tone, rows }: { title: string; tone: "in" | "out"
         <span style={{ fontSize: "12.5px", fontWeight: 700, color }}>{money(total)}</span>
       </div>
       {rows.length === 0 ? (
-        <div style={{ fontSize: "12px", color: "#94a3b8" }}>Nothing recorded.</div>
+        <div style={{ fontSize: "13px", color: "#475569" }}>Nothing recorded.</div>
       ) : (
         rows.map((row) => (
           <div

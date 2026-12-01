@@ -12,6 +12,8 @@ import ErpSelect from "@/components/common/ErpSelect";
 import ErpDatePicker from "@/components/common/ErpDatePicker";
 import {
   AlertTriangleIcon,
+  EyeIcon,
+  EyeOffIcon,
   RefreshIcon,
   PlusIcon,
 } from "@/components/common/Icons";
@@ -25,6 +27,7 @@ import {
   updateBusinessResource,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { formatDate } from "@/lib/format";
 import { toast } from "react-toastify";
 
 export type CrudField = {
@@ -34,11 +37,18 @@ export type CrudField = {
   options?: { value: string; label: string }[];
   required?: boolean;
   min?: number;
+  minLength?: number;
   maxLength?: number;
   pattern?: string;
   inputMode?: "text" | "numeric" | "tel" | "email";
   /** Overrides the generated "Enter <label>..." hint. */
   placeholder?: string;
+  helpText?: string;
+  /** Render in the form only; do not send to the record API or show in exports. */
+  formOnly?: boolean;
+  autoGenerateFrom?: string;
+  generateValue?: (sourceValue: string) => string;
+  getInitialValue?: (record: Record<string, unknown>) => string | number | undefined;
   validationMessage?: string;
   validate?: (
     value: string | number | undefined,
@@ -60,6 +70,10 @@ type Props = {
   registerSetValue?: (setter: (fieldName: string, value: string | number) => void) => void;
   registerOpenCreate?: (opener: () => void) => void;
   externalValues?: Record<string, string | number>;
+  onSaved?: (
+    record: Record<string, unknown>,
+    formValues: Record<string, string | number>,
+  ) => Promise<string | void>;
 };
 
 export default function CrudModule({
@@ -71,13 +85,14 @@ export default function CrudModule({
   registerSetValue,
   registerOpenCreate,
   externalValues,
+  onSaved,
 }: Props) {
-  const module = propModule || (path === "expense-categories" ? "expenses" : path);
+  const permissionModule = propModule || (path === "expense-categories" ? "expenses" : path);
   const { can, viewScope } = useAuth();
-  const canCreate = can(module, "create");
-  const canUpdate = can(module, "update");
-  const canDelete = can(module, "delete");
-  const scope = viewScope(module);
+  const canCreate = can(permissionModule, "create");
+  const canUpdate = can(permissionModule, "update");
+  const canDelete = can(permissionModule, "delete");
+  const scope = viewScope(permissionModule);
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [form, setForm] = useState<Record<string, string | number>>({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -88,6 +103,8 @@ export default function CrudModule({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [manuallyEditedFields, setManuallyEditedFields] = useState<Record<string, boolean>>({});
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
 
   const setFieldValue = useCallback((fieldName: string, value: string | number) => {
     setForm((prev) => ({ ...prev, [fieldName]: value }));
@@ -155,7 +172,7 @@ export default function CrudModule({
 
   // Calculate sum of financial field if any
   const totalValue = useMemo(() => {
-    const valField = fields.find((f) =>
+    const valField = fields.find((f) => !f.formOnly &&
       ["creditLimit", "openingBalance", "amount", "balance", "rate", "monthlySalary"].includes(f.name)
     );
     if (!valField) return null;
@@ -189,6 +206,8 @@ export default function CrudModule({
     setEditing(null);
     setForm({});
     setFieldErrors({});
+    setManuallyEditedFields({});
+    setVisiblePasswords({});
     setIsDrawerOpen(true);
   }, []);
 
@@ -224,22 +243,68 @@ export default function CrudModule({
   const handleOpenEdit = useCallback((id: string, row: Record<string, unknown>) => {
     setEditing(id);
     const next: Record<string, string | number> = {};
+    const manuallyEdited: Record<string, boolean> = {};
     fields.forEach((f) => {
+      const initialValue = f.getInitialValue?.(row);
+      if (initialValue !== undefined) {
+        next[f.name] = initialValue;
+        manuallyEdited[f.name] = true;
+        return;
+      }
       const v = row[f.name];
       if (typeof v === "string" || typeof v === "number") {
         next[f.name] = v;
       }
     });
+    fields.forEach((f) => {
+      if (f.autoGenerateFrom && f.generateValue && next[f.name] === undefined) {
+        const source = next[f.autoGenerateFrom];
+        if (source !== undefined) next[f.name] = f.generateValue(String(source));
+      }
+    });
     setForm(next);
     setFieldErrors({});
+    setManuallyEditedFields(manuallyEdited);
+    setVisiblePasswords({});
     setIsDrawerOpen(true);
   }, [fields]);
+
+  function updateFormField(fieldName: string, value: string | number) {
+    const field = fields.find((item) => item.name === fieldName);
+    if (field?.autoGenerateFrom) {
+      setManuallyEditedFields((current) => ({
+        ...current,
+        [fieldName]: String(value).trim() !== "",
+      }));
+    }
+    setForm((current) => {
+      const next = { ...current, [fieldName]: value };
+      fields.forEach((dependentField) => {
+        if (
+          dependentField.autoGenerateFrom === fieldName &&
+          dependentField.generateValue &&
+          !manuallyEditedFields[dependentField.name]
+        ) {
+          next[dependentField.name] = dependentField.generateValue(String(value));
+        }
+      });
+      return next;
+    });
+    setFieldErrors((current) => {
+      if (!current[fieldName]) return current;
+      const next = { ...current };
+      delete next[fieldName];
+      return next;
+    });
+  }
 
   function handleCloseDrawer() {
     setIsDrawerOpen(false);
     setEditing(null);
     setForm({});
     setFieldErrors({});
+    setManuallyEditedFields({});
+    setVisiblePasswords({});
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -274,15 +339,30 @@ export default function CrudModule({
 
     setFieldErrors({});
     setIsSubmitting(true);
+    let recordSaved = false;
     try {
-      const body = { ...form };
+      const body = Object.fromEntries(
+        Object.entries(form).filter(
+          ([fieldName]) => !fields.some((field) => field.formOnly && field.name === fieldName),
+        ),
+      );
+      let savedRecord: Record<string, unknown>;
       if (editing) {
-        await updateBusinessResource(path, editing, body);
-        toast.success("Record updated successfully.");
+        const result = await updateBusinessResource<Record<string, unknown>>(path, editing, body);
+        savedRecord = result.item;
+        recordSaved = true;
       } else {
-        await createBusinessResource(path, body);
-        toast.success("Record created successfully.");
+        const result = await createBusinessResource<Record<string, unknown>>(path, body);
+        savedRecord = result.item;
+        recordSaved = true;
+        if (onSaved && savedRecord?._id) {
+          setEditing(String(savedRecord._id));
+        }
       }
+      const successMessage = onSaved ? await onSaved(savedRecord, form) : undefined;
+      toast.success(
+        successMessage ?? (editing ? "Record updated successfully." : "Record created successfully."),
+      );
       handleCloseDrawer();
       await load();
     } catch (err) {
@@ -292,9 +372,17 @@ export default function CrudModule({
         } else if (err.message.toLowerCase().includes("plate") || err.message.toLowerCase().includes("vehicle")) {
           setFieldErrors((prev) => ({ ...prev, vehicleNumber: err.message }));
         }
-        toast.error(err.message);
+        toast.error(
+          recordSaved
+            ? `Record saved, but linked account setup failed: ${err.message}`
+            : err.message,
+        );
       } else {
-        toast.error("Could not save record.");
+        toast.error(
+          recordSaved
+            ? `Record saved, but linked account setup failed: ${err instanceof Error ? err.message : "Could not create the account."}`
+            : "Could not save record.",
+        );
       }
     } finally {
       setIsSubmitting(false);
@@ -316,6 +404,7 @@ export default function CrudModule({
     // A dedicated STATUS column is appended below, so a "status"/"active"
     // field must not also become a column of its own.
     const visibleFields = fields
+      .filter((field) => !field.formOnly)
       .filter((field) => field.name !== "status" && field.name !== "active")
       .slice(0, 6);
     return [
@@ -324,6 +413,10 @@ export default function CrudModule({
         header: field.label,
         cell: (row: Record<string, unknown>) => {
           const value = row[field.name];
+
+          if (field.type === "date") {
+            return formatDate(value);
+          }
 
           if (typeof value === "boolean") {
             return <ErpStatusBadge status={value} />;
@@ -396,7 +489,7 @@ export default function CrudModule({
 
   const exportData = useMemo(() => {
     const exportCols: PrintColumn[] = [
-      ...fields.map((f) => ({
+      ...fields.filter((field) => !field.formOnly).map((f) => ({
         id: f.name,
         header: f.label,
         align: f.type === "number" ? ("right" as const) : ("left" as const),
@@ -405,9 +498,10 @@ export default function CrudModule({
     ];
 
     const exportRows = filteredItems.map((item) => {
-      const rowValues = fields.map((f) => {
+      const rowValues = fields.filter((field) => !field.formOnly).map((f) => {
         const val = item[f.name];
         if (val === null || val === undefined) return "-";
+        if (f.type === "date") return formatDate(val);
         if (f.options && typeof val === "string") {
           const match = f.options.find((o) => o.value === val);
           return match ? match.label : val;
@@ -585,16 +679,7 @@ export default function CrudModule({
                         placeholder={field.placeholder ?? `Select ${field.label}...`}
                         onAddNew={field.onAddNew}
                         addNewLabel={field.addNewLabel}
-                        onChange={(val) => {
-                          setForm((prev) => ({ ...prev, [field.name]: val }));
-                          if (fieldErrors[field.name]) {
-                            setFieldErrors((prev) => {
-                              const next = { ...prev };
-                              delete next[field.name];
-                              return next;
-                            });
-                          }
-                        }}
+                        onChange={(val) => updateFormField(field.name, val)}
                       />
                     ) : field.type === "date" || field.type === "month" ? (
                       /* Custom ErpDatePicker Component */
@@ -604,50 +689,78 @@ export default function CrudModule({
                         hasError={hasErr}
                         type={field.type}
                         value={String(form[field.name] ?? "")}
-                        onChange={(val) => {
-                          setForm((prev) => ({ ...prev, [field.name]: val }));
-                          if (fieldErrors[field.name]) {
-                            setFieldErrors((prev) => {
-                              const next = { ...prev };
-                              delete next[field.name];
-                              return next;
-                            });
-                          }
-                        }}
+                        onChange={(val) => updateFormField(field.name, val)}
                       />
                     ) : (
-                      <input
-                        id={`erp-input-${field.name}`}
-                        required={field.required}
-                        min={field.min}
-                        maxLength={field.maxLength}
-                        pattern={field.pattern}
-                        inputMode={field.inputMode}
-                        type={field.type || "text"}
-                        placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
-                        value={String(form[field.name] ?? "")}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          const next =
-                            field.inputMode === "numeric" ? raw.replace(/\D/g, "").slice(0, field.maxLength) : raw;
-                          setForm((prev) => ({
-                            ...prev,
-                            [field.name]: field.type === "number" ? Number(next) : next,
-                          }));
-                          if (fieldErrors[field.name]) {
-                            setFieldErrors((prev) => {
-                              const next = { ...prev };
-                              delete next[field.name];
-                              return next;
-                            });
+                      <div style={field.type === "password" ? { position: "relative" } : undefined}>
+                        <input
+                          id={`erp-input-${field.name}`}
+                          required={field.required}
+                          min={field.min}
+                          minLength={field.minLength}
+                          maxLength={field.maxLength}
+                          pattern={field.pattern}
+                          inputMode={field.inputMode}
+                          type={
+                            field.type === "password" && visiblePasswords[field.name]
+                              ? "text"
+                              : field.type || "text"
                           }
-                        }}
-                        className={`erp-input ${hasErr ? "erp-input--error" : ""}`}
-                      />
+                          placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
+                          value={String(form[field.name] ?? "")}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const next =
+                              field.inputMode === "numeric" ? raw.replace(/\D/g, "").slice(0, field.maxLength) : raw;
+                            updateFormField(
+                              field.name,
+                              field.type === "number" ? Number(next) : next,
+                            );
+                          }}
+                          className={`erp-input ${hasErr ? "erp-input--error" : ""}`}
+                          style={field.type === "password" ? { paddingRight: "42px" } : undefined}
+                        />
+                        {field.type === "password" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVisiblePasswords((current) => ({
+                                ...current,
+                                [field.name]: !current[field.name],
+                              }))
+                            }
+                            aria-label={
+                              visiblePasswords[field.name] ? "Hide password" : "Show password"
+                            }
+                            title={visiblePasswords[field.name] ? "Hide password" : "Show password"}
+                            style={{
+                              position: "absolute",
+                              top: "50%",
+                              right: "8px",
+                              transform: "translateY(-50%)",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              padding: "4px",
+                              border: "none",
+                              background: "transparent",
+                              color: "#475569",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {visiblePasswords[field.name] ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {hasErr && (
                       <span className="erp-field-error-msg">{fieldErrors[field.name]}</span>
+                    )}
+                    {field.helpText && (
+                      <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                        {field.helpText}
+                      </span>
                     )}
                   </div>
                 );

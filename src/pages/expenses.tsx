@@ -145,6 +145,11 @@ export default function ExpensesPage() {
             },
             addNewLabel: "Add Bank Account",
           },
+          {
+            name: "attachmentUrl",
+            label: "Bill / Receipt Link",
+            placeholder: "Paste a link to the bill image or PDF (optional)",
+          },
         ]}
       />
 

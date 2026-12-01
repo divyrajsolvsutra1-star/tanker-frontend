@@ -52,6 +52,9 @@ const actionLabels: Record<string, string> = {
   approve: "Approve",
   export: "Export",
 };
+const LEGACY_ACTIONS: Record<string, string> = {
+  read: "view_global",
+};
 
 export default function RolesPage() {
   const { user } = useAuth();
@@ -62,6 +65,7 @@ export default function RolesPage() {
   const [editingRole, setEditingRole] = useState<UserRole | null>(null);
   const [permissionsDraft, setPermissionsDraft] = useState<Record<string, string[]> | null>(null);
   const [roleNameDraft, setRoleNameDraft] = useState("");
+  const [roleNameError, setRoleNameError] = useState("");
   const [roleDialog, setRoleDialog] = useState<{ role: UserRole | null } | null>(null);
   const [savingRoleDefinition, setSavingRoleDefinition] = useState(false);
   const [roleToDelete, setRoleToDelete] = useState<RolePermissionSet | null>(null);
@@ -92,12 +96,17 @@ export default function RolesPage() {
 
   function openPermissions(role: RolePermissionSet) {
     setEditingRole(role.role);
+    const availableModules = new Set((settings?.modules ?? []).filter((moduleName) => moduleName !== "dashboard"));
+    const availableActions = new Set(settings?.actions ?? []);
     setPermissionsDraft(
       Object.fromEntries(
-        Object.entries(role.permissions).map(([moduleName, actions]) => [
-          moduleName,
-          [...actions],
-        ]),
+        Object.entries(role.permissions)
+          .filter(([moduleName]) => availableModules.has(moduleName))
+          .map(([moduleName, actions]) => [
+            moduleName,
+            [...new Set(actions.map((action) => LEGACY_ACTIONS[action] ?? action))]
+              .filter((action) => availableActions.has(action)),
+          ]),
       ),
     );
   }
@@ -108,7 +117,8 @@ export default function RolesPage() {
   }
 
   const CRUD_ACTIONS = [
-    { key: "read", label: "View" },
+    { key: "view_global", label: "View All" },
+    { key: "view_own", label: "View Own" },
     { key: "create", label: "Create" },
     { key: "update", label: "Edit" },
     { key: "delete", label: "Delete" },
@@ -126,15 +136,26 @@ export default function RolesPage() {
       const currentActions = current[moduleName] ?? [];
       let nextActions = [...currentActions];
 
-      if (enabled) {
+      if (action === "view_global" || action === "view_own") {
+        if (enabled) {
+          nextActions = nextActions.filter(
+            (item) => item !== "view_global" && item !== "view_own",
+          );
+          nextActions.push(action, "export");
+        } else {
+          nextActions = nextActions.filter((item) => item !== action);
+          if (!nextActions.some((item) => item === "view_global" || item === "view_own")) {
+            nextActions = [];
+          }
+        }
+      } else if (enabled) {
+        if (!nextActions.some((item) => item === "view_global" || item === "view_own")) {
+          nextActions.push("view_global", "export");
+        }
         nextActions.push(action);
-        if (action === "read") nextActions.push("export");
         if (action === "update") nextActions.push("deactivate", "approve");
       } else {
         nextActions = nextActions.filter((item) => item !== action);
-        if (action === "read") {
-          nextActions = [];
-        }
         if (action === "update") {
           nextActions = nextActions.filter((item) => item !== "deactivate" && item !== "approve");
         }
@@ -158,7 +179,7 @@ export default function RolesPage() {
       return {
         ...current,
         [moduleName]: enableAll
-          ? ["read", "create", "update", "delete", "deactivate", "approve", "export"]
+          ? ["view_global", "create", "update", "delete", "deactivate", "approve", "export"]
           : [],
       };
     });
@@ -169,7 +190,10 @@ export default function RolesPage() {
     setErrorMessage("");
 
     try {
-      const saved = await saveRolePermissions(role.role, role.permissions);
+      const saved = await saveRolePermissions(
+        role.role,
+        permissionsDraft ?? role.permissions,
+      );
       setSettings((current) =>
         current
           ? {
@@ -196,11 +220,21 @@ export default function RolesPage() {
   function openRoleDialog(role: RolePermissionSet | null) {
     setRoleDialog({ role: role?.role ?? null });
     setRoleNameDraft(role?.name ?? "");
+    setRoleNameError("");
     setErrorMessage("");
   }
 
   async function saveRoleDefinition() {
     if (!roleDialog) return;
+    if (!roleNameDraft.trim()) {
+      setRoleNameError("Role name is required.");
+      return;
+    }
+    if (roleNameDraft.trim().length < 2) {
+      setRoleNameError("Role name must contain at least 2 characters.");
+      return;
+    }
+    setRoleNameError("");
     setSavingRoleDefinition(true);
     setErrorMessage("");
 
@@ -434,74 +468,18 @@ export default function RolesPage() {
                 </div>
               )}
 
-              {/* 1. SEPARATE DASHBOARD CARD - Read-Only Access, NO CRUD Checkboxes */}
-              {settings.modules.includes("dashboard") && (
-                <div
-                  style={{
-                    background: "linear-gradient(135deg, #f0fdfa 0%, #e6fffa 100%)",
-                    border: "1.5px solid #99f6e4",
-                    borderRadius: "10px",
-                    padding: "16px 20px",
-                    marginBottom: "18px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "16px",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <strong style={{ fontSize: "14.5px", color: "#0f766e" }}>
-                        Dashboard & Business Analytics Overview
-                      </strong>
-                      <span className="erp-pill erp-pill--company" style={{ fontSize: "11px" }}>
-                        Live KPIs & Summary
-                      </span>
-                    </div>
-                    <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#475569" }}>
-                      Executive live stats, revenue summaries, vehicle queue counters, and liquidity. Dashboard has no create, edit or delete actions.
-                    </p>
-                  </div>
-
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      fontSize: "13px",
-                      fontWeight: 700,
-                      color: (permissionsDraft?.["dashboard"] ?? []).includes("read") || selectedRole.role === "owner_admin" ? "#0f766e" : "#64748b",
-                      background: "#ffffff",
-                      padding: "8px 16px",
-                      borderRadius: "8px",
-                      border: `1.5px solid ${(permissionsDraft?.["dashboard"] ?? []).includes("read") || selectedRole.role === "owner_admin" ? "#0f766e" : "#cbd5e1"}`,
-                      cursor: selectedRole.role === "owner_admin" ? "not-allowed" : "pointer",
-                      boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
-                      userSelect: "none",
-                      opacity: selectedRole.role === "owner_admin" ? 0.85 : 1,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={(permissionsDraft?.["dashboard"] ?? []).includes("read") || selectedRole.role === "owner_admin"}
-                      disabled={selectedRole.role === "owner_admin"}
-                      onChange={(event) =>
-                        togglePermission(
-                          selectedRole.role,
-                          "dashboard",
-                          "read",
-                          event.target.checked
-                        )
-                      }
-                      style={{ accentColor: "#0f766e", width: "16px", height: "16px" }}
-                    />
-                    <span>Allow Dashboard Access</span>
-                  </label>
+              {["washer", "washer_employee"].includes(selectedRole.role) && (
+                <div className="erp-alert erp-alert--info" role="status" style={{ marginBottom: "16px" }}>
+                  Configure linked employee access here. Changes take effect after employees refresh or sign in again; wash-entry access remains limited to their assigned jobs.
                 </div>
               )}
 
-              {/* 2. OPERATIONAL & MASTER MODULES (Strictly View, Create, Edit, Delete) */}
+              {/* Dashboard is intentionally not configurable as a CRUD module. */}
+              <div className="erp-alert erp-alert--info" role="status" style={{ marginBottom: "16px" }}>
+                Dashboard access is a read-only summary and is not managed by this permission matrix. Linked employee accounts do not have dashboard access.
+              </div>
+
+              {/* OPERATIONAL & MASTER MODULES */}
               <div style={{ marginBottom: "10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   Operational & Master Modules Authorization (CRUD)
@@ -523,7 +501,12 @@ export default function RolesPage() {
                   .map((moduleName) => {
                     const moduleActions = permissionsDraft?.[moduleName] ?? [];
                     const isOwnerAdmin = selectedRole.role === "owner_admin";
-                    const allCrudChecked = isOwnerAdmin || CRUD_ACTIONS.every((a) => moduleActions.includes(a.key));
+                    const hasViewAccess =
+                      moduleActions.includes("view_global") || moduleActions.includes("view_own");
+                    const allCrudChecked = isOwnerAdmin || (
+                      hasViewAccess &&
+                      ["create", "update", "delete"].every((action) => moduleActions.includes(action))
+                    );
 
                     return (
                       <fieldset
@@ -628,7 +611,10 @@ export default function RolesPage() {
               <button
                 type="button"
                 className="erp-btn erp-btn--primary"
-                disabled={selectedRole.role === "owner_admin" || savingRole !== null}
+                disabled={
+                  selectedRole.role === "owner_admin" ||
+                  savingRole !== null
+                }
                 onClick={() =>
                   void savePermissions({
                     role: selectedRole.role,
@@ -658,6 +644,7 @@ export default function RolesPage() {
             aria-modal="true"
             className="modal"
             onClick={(event) => event.stopPropagation()}
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               void saveRoleDefinition();
@@ -670,18 +657,22 @@ export default function RolesPage() {
               </h2>
             </div>
             <div className="modal-body">
-              <div className="form-group">
+              <div className={`form-group ${roleNameError ? "erp-field-group--error" : ""}`}>
                 <label className="form-label" htmlFor="role-name">Role name</label>
                 <input
                   autoFocus
-                  className="form-input"
+                  className={`form-input ${roleNameError ? "erp-input--error" : ""}`}
                   id="role-name"
                   maxLength={60}
                   minLength={2}
-                  onChange={(event) => setRoleNameDraft(event.target.value)}
+                  onChange={(event) => {
+                    setRoleNameDraft(event.target.value);
+                    setRoleNameError("");
+                  }}
                   required
                   value={roleNameDraft}
                 />
+                {roleNameError && <span className="erp-field-error-msg">{roleNameError}</span>}
               </div>
               {roleDialog.role && (
                 <p style={{ margin: "8px 0 0", color: "#64748b", fontSize: "12px" }}>

@@ -24,6 +24,7 @@ import {
   SettingsIcon,
   BellIcon,
   PlusIcon,
+  ArrowUpIcon,
 } from "@/components/common/Icons";
 import {
   QuickCustomerModal,
@@ -51,8 +52,7 @@ function formatRoleName(role?: string): string {
     .join(" ");
 }
 
-// `module: null` means the entry is not permission-gated - the dashboard is a
-// read-only summary that every signed-in user may open.
+// `module: null` means the entry is outside the permission matrix.
 const menuItems = [
   {
     section: "MAIN",
@@ -100,7 +100,7 @@ const menuItems = [
   },
 ];
 
-export default function Layout({ children, title, description }: LayoutProps) {
+export default function Layout({ children, title }: LayoutProps) {
   const router = useRouter();
   const { user, signOut, can } = useAuth();
 
@@ -112,14 +112,51 @@ export default function Layout({ children, title, description }: LayoutProps) {
   const [showBankModal, setShowBankModal] = useState(false);
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
+  // Sidebar starts collapsed (icons only) and remembers the user's choice.
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("tanker.sidebarOpen");
+      if (saved === "true") setSidebarOpen(true);
+    } catch {
+      /* storage unavailable - keep default collapsed */
+    }
+  }, []);
+  const toggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("tanker.sidebarOpen", String(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const updateScrollControl = () => setShowScrollTop(window.scrollY > 420);
+    const initialFrame = window.requestAnimationFrame(updateScrollControl);
+    window.addEventListener("scroll", updateScrollControl, { passive: true });
+
+    return () => {
+      window.cancelAnimationFrame(initialFrame);
+      window.removeEventListener("scroll", updateScrollControl);
+    };
+  }, []);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (user?.employeeId) return;
       // Ignore if user is inside input, textarea, or select
       const target = e.target as HTMLElement | null;
       const isInput =
         target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
+
+      if (isInput) return;
 
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const key = e.key.toLowerCase();
@@ -147,7 +184,7 @@ export default function Layout({ children, title, description }: LayoutProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [router]);
+  }, [router, user?.employeeId]);
 
   const isPublicRoute = router.pathname === "/login" || router.pathname === "/activate";
 
@@ -165,10 +202,14 @@ export default function Layout({ children, title, description }: LayoutProps) {
     return menuItems
       .map((section) => ({
         ...section,
-        items: section.items.filter((item) => item.module === null || can(item.module, "view")),
+        items: section.items.filter((item) =>
+          item.module === null
+            ? !user?.employeeId && item.href === "/"
+            : can(item.module, "view"),
+        ),
       }))
       .filter((section) => section.items.length > 0);
-  }, [user?.role, can]);
+  }, [user?.employeeId, user?.role, can]);
 
   if (isPublicRoute) {
     return <>{children}</>;
@@ -187,10 +228,17 @@ export default function Layout({ children, title, description }: LayoutProps) {
   const displaySection = currentItem?.section || "Operations";
 
   return (
-    <main className="app-layout">
-      {/* Sidebar matching Drixo ERP */}
-      <aside className="sidebar">
-        <div className="sidebar-logo">
+    <main className={`app-layout ${sidebarOpen ? "" : "app-layout--sidebar-collapsed"}`}>
+      {/* Collapsible sidebar: icons only when collapsed, full labels when open */}
+      <aside className={`sidebar ${sidebarOpen ? "" : "sidebar--collapsed"}`}>
+        <button
+          type="button"
+          className="sidebar-logo sidebar-toggle"
+          onClick={toggleSidebar}
+          title={sidebarOpen ? "Collapse menu" : "Expand menu"}
+          aria-label={sidebarOpen ? "Collapse menu" : "Expand menu"}
+          aria-expanded={sidebarOpen}
+        >
           <div className="sidebar-brand">
             <span className="sidebar-logo-icon" aria-hidden="true">
               <TruckIcon size={20} color="#ffffff" />
@@ -200,7 +248,7 @@ export default function Layout({ children, title, description }: LayoutProps) {
               <span className="sidebar-brand-sub">WASH MANAGEMENT</span>
             </div>
           </div>
-        </div>
+        </button>
 
         <nav className="sidebar-menu">
           {visibleMenu.map((section) => (
@@ -214,6 +262,7 @@ export default function Layout({ children, title, description }: LayoutProps) {
                       <Link
                         href={item.href}
                         prefetch
+                        title={sidebarOpen ? undefined : item.label}
                         onMouseEnter={() => {
                           void router.prefetch(item.href);
                         }}
@@ -245,16 +294,18 @@ export default function Layout({ children, title, description }: LayoutProps) {
 
           <div className="topbar-actions">
             {/* Quick Master & Action Button */}
-            <button
-              type="button"
-              className="topbar-quick-master-btn"
-              title="Quick Masters & Fast Actions (Alt + M)"
-              onClick={() => setShowPalette(true)}
-            >
-              <PlusIcon size={14} />
-              <span>Quick Master</span>
-              <kbd className="topbar-shortcut-badge">Alt+M</kbd>
-            </button>
+            {!user.employeeId && (
+              <button
+                type="button"
+                className="topbar-quick-master-btn"
+                title="Quick Masters & Fast Actions (Alt + M)"
+                onClick={() => setShowPalette(true)}
+              >
+                <PlusIcon size={14} />
+                <span>Quick Master</span>
+                <kbd className="topbar-shortcut-badge">Alt+M</kbd>
+              </button>
+            )}
 
             <button
               type="button"
@@ -277,9 +328,11 @@ export default function Layout({ children, title, description }: LayoutProps) {
               </div>
             </div>
 
-            <Link href="/settings" className="topbar-btn-pill">
-              Settings
-            </Link>
+            {can("auditLogs", "view") && (
+              <Link href="/settings" className="topbar-btn-pill">
+                Settings
+              </Link>
+            )}
 
             <button
               onClick={handleSignOut}
@@ -291,10 +344,23 @@ export default function Layout({ children, title, description }: LayoutProps) {
           </div>
         </header>
 
-        {/* Page Container with smooth route transition */}
-        <div key={router.asPath} className="page-container erp-page-enter">
+        <div className="page-container">
           {children}
         </div>
+        {showScrollTop && (
+          <button
+            type="button"
+            className="scroll-top-button"
+            aria-label="Scroll to top"
+            title="Back to top"
+            onClick={() => {
+              const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+            }}
+          >
+            <ArrowUpIcon size={18} />
+          </button>
+        )}
       </div>
 
       {/* Global Quick Action Palette Modal */}

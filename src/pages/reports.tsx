@@ -194,7 +194,7 @@ export default function ReportsPage() {
   }, [selectedReport, from, to]);
 
   useEffect(() => {
-    void loadReport();
+    void Promise.resolve().then(loadReport);
   }, [loadReport]);
 
   const currentDef = useMemo(() => {
@@ -586,7 +586,7 @@ export default function ReportsPage() {
           <ErpLoader message="Compiling and generating enterprise report statement..." />
         ) : !data ? (
           <div style={{ padding: "40px 20px", textAlign: "center", color: "#64748b" }}>
-            No records found for the selected period. Try selecting "All Time" to see all historical entries.
+            No records found for the selected period. Try selecting &quot;All Time&quot; to see all historical entries.
           </div>
         ) : (
           <div>
@@ -726,7 +726,7 @@ export default function ReportsPage() {
                                 ₹ {Number(l.debit).toLocaleString("en-IN")}
                               </span>
                             ) : (
-                              <span style={{ color: "#cbd5e1" }}>—</span>
+                              <span style={{ color: "#64748b" }}>—</span>
                             )}
                           </td>
                           <td className="data-table__cell data-table__cell--right">
@@ -735,7 +735,7 @@ export default function ReportsPage() {
                                 ₹ {Number(l.credit).toLocaleString("en-IN")}
                               </span>
                             ) : (
-                              <span style={{ color: "#cbd5e1" }}>—</span>
+                              <span style={{ color: "#64748b" }}>—</span>
                             )}
                           </td>
                         </tr>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { BuildingIcon, UserIcon, XIcon, CheckIcon } from "@/components/common/Icons";
@@ -32,33 +32,43 @@ export default function QuickCustomerModal({
     contactPerson: "",
     mobileNumber: "",
     gstNumber: "",
+    address: "",
     openingBalance: 0,
     creditLimit: 0,
+    creditPeriod: 0,
     paymentTerms: "immediate",
   });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) {
-      setFormData((prev) => ({
-        ...prev,
-        name: initialName || prev.name,
-      }));
-      setFieldErrors({});
-    }
-  }, [isOpen, initialName]);
+  const closeModal = useCallback(() => {
+    setFormData({
+      customerType: "company",
+      name: initialName,
+      ownerName: "",
+      contactPerson: "",
+      mobileNumber: "",
+      gstNumber: "",
+      address: "",
+      openingBalance: 0,
+      creditLimit: 0,
+      creditPeriod: 0,
+      paymentTerms: "immediate",
+    });
+    setFieldErrors({});
+    onClose();
+  }, [initialName, onClose]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (!isOpen) return;
       if (e.key === "Escape") {
-        onClose();
+        closeModal();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, closeModal]);
 
   if (!isOpen) return null;
 
@@ -106,8 +116,10 @@ export default function QuickCustomerModal({
         contactPerson: formData.contactPerson.trim() || undefined,
         mobileNumber: mob || undefined,
         gstNumber: gst || undefined,
+        address: formData.address.trim() || undefined,
         openingBalance: Number(formData.openingBalance || 0),
         creditLimit: Number(formData.creditLimit || 0),
+        creditPeriod: Number(formData.creditPeriod || 0),
         paymentTerms: formData.paymentTerms,
         status: "active",
       };
@@ -115,7 +127,7 @@ export default function QuickCustomerModal({
       const res = await createBusinessResource<Record<string, unknown>>("customers", payload);
       const createdRecord = (res as { item?: Record<string, unknown> })?.item || (res as Record<string, unknown>) || payload;
       onSuccess(createdRecord);
-      onClose();
+      closeModal();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to create customer.");
     } finally {
@@ -124,7 +136,7 @@ export default function QuickCustomerModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 9999 }}>
+    <div className="modal-overlay" onClick={closeModal} style={{ zIndex: 9999 }}>
       <div
         className="modal quick-master-modal"
         onClick={(e) => e.stopPropagation()}
@@ -135,7 +147,7 @@ export default function QuickCustomerModal({
           <button
             type="button"
             className="quick-master-close-btn"
-            onClick={onClose}
+            onClick={closeModal}
             aria-label="Close"
           >
             <XIcon size={18} />
@@ -196,19 +208,34 @@ export default function QuickCustomerModal({
                     {fieldErrors.name && <span className="erp-field-error-msg">{fieldErrors.name}</span>}
                   </div>
 
+                  {formData.customerType === "company" && (
+                    <div className="erp-field-group">
+                      <label>Business Owner Name</label>
+                      <input
+                        type="text"
+                        className="erp-input"
+                        placeholder="Name of the business owner"
+                        value={formData.ownerName}
+                        onChange={(e) => setFormData((p) => ({ ...p, ownerName: e.target.value }))}
+                      />
+                    </div>
+                  )}
+
                   <div className="erp-field-group">
-                    <label>Contact Person / Owner</label>
+                    <label>
+                      {formData.customerType === "company" ? "Contact Person Name" : "Owner / Driver Name"}
+                    </label>
                     <input
                       type="text"
                       className="erp-input"
-                      placeholder="e.g. Rajesh Kumar"
+                      placeholder={formData.customerType === "company" ? "Person we speak to at this company" : "Name of the vehicle owner or driver"}
                       value={formData.contactPerson}
                       onChange={(e) => setFormData((p) => ({ ...p, contactPerson: e.target.value }))}
                     />
                   </div>
 
                     <div className={`erp-field-group ${fieldErrors.mobileNumber ? "erp-field-group--error" : ""}`}>
-                      <label>Contact Person Mobile (10 Digits)</label>
+                      <label>{formData.customerType === "company" ? "Contact Person Mobile (10 Digits)" : "Mobile Number (10 Digits)"}</label>
                       <input
                         type="tel"
                         inputMode="numeric"
@@ -225,6 +252,18 @@ export default function QuickCustomerModal({
                       {fieldErrors.mobileNumber && (
                         <span className="erp-field-error-msg">{fieldErrors.mobileNumber}</span>
                       )}
+                    </div>
+
+                    <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                      <label>Address</label>
+                      <input
+                        type="text"
+                        className="erp-input"
+                        maxLength={500}
+                        placeholder="Billing / site address"
+                        value={formData.address}
+                        onChange={(e) => setFormData((p) => ({ ...p, address: e.target.value }))}
+                      />
                     </div>
 
                       <div className={`erp-field-group ${fieldErrors.gstNumber ? "erp-field-group--error" : ""}`}>
@@ -267,6 +306,18 @@ export default function QuickCustomerModal({
                       </div>
 
                       <div className="erp-field-group">
+                        <label>Credit Period (days)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          className="erp-input"
+                          placeholder="Days allowed before overdue"
+                          value={formData.creditPeriod || ""}
+                          onChange={(e) => setFormData((p) => ({ ...p, creditPeriod: Number(e.target.value) }))}
+                        />
+                      </div>
+
+                      <div className="erp-field-group">
                         <label>Opening Balance (₹)</label>
                         <input
                           type="number"
@@ -288,7 +339,7 @@ export default function QuickCustomerModal({
                       <button
                         type="button"
                         className="btn btn-secondary"
-                        onClick={onClose}
+                        onClick={closeModal}
                         disabled={submitting}
                       >
                         Cancel

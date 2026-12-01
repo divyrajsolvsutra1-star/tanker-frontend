@@ -22,6 +22,7 @@ type WashType = {
   description?: string;
   active: boolean;
   baseRate?: number;
+  durationMinutes?: number;
   rates?: { customerId: string | { _id: string; name: string }; amount: number }[];
 };
 
@@ -31,7 +32,7 @@ type Customer = {
   customerType: string;
 };
 
-const emptyWashTypeForm = { name: "", description: "", baseRate: "0", active: "active" };
+const emptyWashTypeForm = { name: "", description: "", baseRate: "0", durationMinutes: "30", active: "active" };
 
 export default function WashTypesPage() {
   const { can } = useAuth();
@@ -51,6 +52,7 @@ export default function WashTypesPage() {
   const [showServiceModal, setShowServiceModal] = useState(false);
   const [editingService, setEditingService] = useState<WashType | null>(null);
   const [serviceForm, setServiceForm] = useState({ ...emptyWashTypeForm });
+  const [serviceErrors, setServiceErrors] = useState<Record<string, string>>({});
   const [savingService, setSavingService] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<WashType | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -134,6 +136,7 @@ export default function WashTypesPage() {
   function openCreateService() {
     setEditingService(null);
     setServiceForm({ ...emptyWashTypeForm });
+    setServiceErrors({});
     setShowServiceModal(true);
   }
 
@@ -143,8 +146,10 @@ export default function WashTypesPage() {
       name: wt.name,
       description: wt.description || "",
       baseRate: String(wt.baseRate ?? 0),
+      durationMinutes: String(wt.durationMinutes ?? 30),
       active: wt.active ? "active" : "inactive",
     });
+    setServiceErrors({});
     setShowServiceModal(true);
   }
 
@@ -152,17 +157,26 @@ export default function WashTypesPage() {
     setShowServiceModal(false);
     setEditingService(null);
     setServiceForm({ ...emptyWashTypeForm });
+    setServiceErrors({});
   }
 
   async function saveService(e: FormEvent) {
     e.preventDefault();
+    const errors: Record<string, string> = {};
     if (!serviceForm.name.trim()) {
-      toast.error("Wash service name is required.");
-      return;
+      errors.name = "Wash service name is required.";
     }
     const baseRate = Number(serviceForm.baseRate);
     if (!Number.isFinite(baseRate) || baseRate < 0) {
-      toast.error("Base rate must be zero or a positive amount.");
+      errors.baseRate = "Base rate must be zero or a positive amount.";
+    }
+    const durationMinutes = Number(serviceForm.durationMinutes);
+    if (!Number.isFinite(durationMinutes) || durationMinutes < 1) {
+      errors.durationMinutes = "Wash duration must be at least 1 minute.";
+    }
+    setServiceErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      toast.error("Please correct the highlighted fields.");
       return;
     }
 
@@ -172,6 +186,7 @@ export default function WashTypesPage() {
         name: serviceForm.name.trim(),
         description: serviceForm.description.trim() || undefined,
         baseRate,
+        durationMinutes,
         active: serviceForm.active === "active",
       };
       if (editingService) {
@@ -669,26 +684,31 @@ export default function WashTypesPage() {
                 {editingService ? `Edit ${editingService.name}` : "Add Wash Service"}
               </h2>
             </div>
-            <form onSubmit={saveService}>
+            <form onSubmit={saveService} noValidate>
               <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                <div className="erp-field-group">
+                <div className={`erp-field-group ${serviceErrors.name ? "erp-field-group--error" : ""}`}>
                   <label htmlFor="ws-name">
                     Service Name <span className="erp-required-star">*</span>
                   </label>
                   <input
                     id="ws-name"
-                    className="erp-input"
+                    className={`erp-input ${serviceErrors.name ? "erp-input--error" : ""}`}
+                    required
                     placeholder="e.g. Normal Wash, Detergent Wash, Uria Wash"
                     value={serviceForm.name}
-                    onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
+                    onChange={(e) => {
+                      setServiceForm({ ...serviceForm, name: e.target.value });
+                      setServiceErrors((current) => ({ ...current, name: "" }));
+                    }}
                   />
+                  {serviceErrors.name && <span className="erp-field-error-msg">{serviceErrors.name}</span>}
                 </div>
 
-                <div className="erp-field-group">
+                <div className={`erp-field-group ${serviceErrors.baseRate ? "erp-field-group--error" : ""}`}>
                   <label htmlFor="ws-desc">Description</label>
                   <input
                     id="ws-desc"
-                    className="erp-input"
+                    className={`erp-input ${serviceErrors.baseRate ? "erp-input--error" : ""}`}
                     placeholder="What this service covers"
                     value={serviceForm.description}
                     onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
@@ -704,11 +724,37 @@ export default function WashTypesPage() {
                     className="erp-input"
                     placeholder="0"
                     value={serviceForm.baseRate}
-                    onChange={(e) => setServiceForm({ ...serviceForm, baseRate: e.target.value })}
+                    onChange={(e) => {
+                      setServiceForm({ ...serviceForm, baseRate: e.target.value });
+                      setServiceErrors((current) => ({ ...current, baseRate: "" }));
+                    }}
                   />
+                  {serviceErrors.baseRate && <span className="erp-field-error-msg">{serviceErrors.baseRate}</span>}
                   <span style={{ fontSize: "11.5px", color: "#64748b" }}>
                     Charged to any customer who has no company-specific rate. Leave at 0 only if
                     every customer will have their own rate.
+                  </span>
+                </div>
+
+                <div className={`erp-field-group ${serviceErrors.durationMinutes ? "erp-field-group--error" : ""}`}>
+                  <label htmlFor="ws-duration">Wash Duration (minutes)</label>
+                  <input
+                    id="ws-duration"
+                    type="number"
+                    min="1"
+                    className={`erp-input ${serviceErrors.durationMinutes ? "erp-input--error" : ""}`}
+                    required
+                    placeholder="30"
+                    value={serviceForm.durationMinutes}
+                    onChange={(e) => {
+                      setServiceForm({ ...serviceForm, durationMinutes: e.target.value });
+                      setServiceErrors((current) => ({ ...current, durationMinutes: "" }));
+                    }}
+                  />
+                  {serviceErrors.durationMinutes && <span className="erp-field-error-msg">{serviceErrors.durationMinutes}</span>}
+                  <span style={{ fontSize: "11.5px", color: "#64748b" }}>
+                    How long one such wash takes. Used to estimate when the next tanker in the queue
+                    will start.
                   </span>
                 </div>
 

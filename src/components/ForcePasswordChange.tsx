@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 
 export default function ForcePasswordChange() {
   const { changePassword, signOut } = useAuth();
+  const minimumPasswordLength = 6;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -25,8 +26,8 @@ export default function ForcePasswordChange() {
 
     if (!newPassword.trim()) {
       errs.newPassword = "New password is required.";
-    } else if (newPassword.length < 6) {
-      errs.newPassword = "Password must be at least 6 characters long.";
+    } else if (newPassword.length < minimumPasswordLength) {
+      errs.newPassword = `Password must be at least ${minimumPasswordLength} characters long.`;
     } else if (newPassword === currentPassword) {
       errs.newPassword = "New password must be different from temporary password.";
     }
@@ -171,8 +172,10 @@ export default function ForcePasswordChange() {
                 autoComplete="new-password"
                 className={`erp-input ${fieldErrors.newPassword ? "erp-input--error" : ""}`}
                 type={showNew ? "text" : "password"}
+                minLength={minimumPasswordLength}
+                maxLength={128}
                 value={newPassword}
-                placeholder="At least 6 characters..."
+                placeholder={`At least ${minimumPasswordLength} characters...`}
                 style={{ paddingRight: "40px" }}
                 onChange={(e) => handleFieldChange("newPassword", e.target.value, setNewPassword)}
               />
@@ -211,6 +214,8 @@ export default function ForcePasswordChange() {
                 autoComplete="new-password"
                 className={`erp-input ${fieldErrors.confirmPassword ? "erp-input--error" : ""}`}
                 type={showConfirm ? "text" : "password"}
+                minLength={minimumPasswordLength}
+                maxLength={128}
                 value={confirmPassword}
                 placeholder="Re-enter your new password..."
                 style={{ paddingRight: "40px" }}

@@ -114,7 +114,7 @@ export default function FormDialog({
           <h2 className="modal-title" id="form-dialog-title">{title}</h2>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="modal-body">
             {fields.map((field) => (
               <div key={field.key} className="form-group">

@@ -31,8 +31,14 @@ interface AuthContextValue {
   isLoading: boolean;
   /** True when the signed-in user may perform `action` on `moduleName`. */
   can: (moduleName: string, action: PermissionAction) => boolean;
-  /** "global" (all records), "own" (only their own) or null (no access). */
-  viewScope: (moduleName: string) => "global" | "own" | null;
+  /** "global", "own", "assigned" or null (no access). */
+  viewScope: (moduleName: string) => "global" | "own" | "assigned" | null;
+  /**
+   * Whether this user is allowed to see money (rates, charges, balances).
+   * Washers/field staff who only run washes are not - they see the job, not
+   * the price.
+   */
+  canSeePrices: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   activateAccount: (token: string, password: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -105,16 +111,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const viewScope = useCallback(
-    (moduleName: string): "global" | "own" | null => {
+    (moduleName: string): "global" | "own" | "assigned" | null => {
       if (user?.role === "owner_admin" || user?.role === "admin") {
         return "global";
       }
       const actions = permissions[moduleName] ?? [];
+      if (user?.employeeId && moduleName === "washEntries") {
+        return actions.includes("view_global") ||
+          actions.includes("view_own") ||
+          actions.includes("read")
+          ? "assigned"
+          : null;
+      }
       if (actions.includes("view_global") || actions.includes("read")) return "global";
       if (actions.includes("view_own")) return "own";
       return null;
     },
-    [user?.role, permissions],
+    [user?.employeeId, user?.role, permissions],
   );
 
   const can = useCallback(
@@ -137,9 +150,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user?.role, permissions],
   );
 
+  // Money is visible only when the role has read access to a money-related area.
+  const canSeePrices = useMemo(() => {
+    if (user?.role === "owner_admin" || user?.role === "admin") return true;
+    const moneyModules = ["customerLedger", "cashBank", "accounting", "reports", "receipts", "expenses", "salary"];
+    return moneyModules.some((moduleName) => {
+      const actions = permissions[moduleName] ?? [];
+      return (
+        actions.includes("view_global") ||
+        actions.includes("view_own") ||
+        actions.includes("view") ||
+        actions.includes("read")
+      );
+    });
+  }, [user?.role, permissions]);
+
   const value = useMemo(
-    () => ({ user, permissions, isLoading, can, viewScope, signIn, activateAccount, changePassword, signOut }),
-    [user, permissions, isLoading, can, viewScope, signIn, activateAccount, changePassword, signOut],
+    () => ({ user, permissions, isLoading, can, viewScope, canSeePrices, signIn, activateAccount, changePassword, signOut }),
+    [user, permissions, isLoading, can, viewScope, canSeePrices, signIn, activateAccount, changePassword, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

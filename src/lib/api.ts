@@ -19,11 +19,13 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   mustChangePassword: boolean;
+  employeeId?: string | null;
 }
 
 export interface UserRecord extends AuthUser {
   status: "invited" | "active" | "disabled";
   createdAt: string;
+  employeeName?: string;
 }
 
 /** module name -> granted actions, e.g. { customers: ["view_global", "create"] } */
@@ -126,6 +128,18 @@ export function getUsers() {
   return apiRequest<{ users: UserRecord[] }>("users");
 }
 
+export function createEmployeeAccount(input: {
+  employeeId: string;
+  email: string;
+  temporaryPassword: string;
+}) {
+  return apiRequest<{ user: UserRecord }>("users/employee-accounts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
 export function inviteUser(input: {
   displayName: string;
   email: string;
@@ -158,7 +172,7 @@ export function updateUserRole(id: string, role: UserRole) {
 
 export function updateUser(
   id: string,
-  input: { displayName?: string; role?: UserRole; password?: string },
+  input: { displayName?: string; email?: string; role?: UserRole; password?: string },
 ) {
   return apiRequest<{ user: UserRecord; message?: string }>(`users/${encodeURIComponent(id)}`, {
     method: "PUT",
@@ -259,7 +273,10 @@ export interface DashboardAlert {
   message: string;
 }
 
+export type DashboardPeriod = "today" | "last30" | "month" | "year" | "all" | "custom";
+
 export interface DashboardSummary {
+  period: DashboardPeriod;
   todayWashEntries:number;
   todayVehicles:number;
   washTypeSummary:Record<string,number>;
@@ -270,9 +287,31 @@ export interface DashboardSummary {
   cashBalance:number;
   bankBalances:{id:string;name:string;bankName:string;balance:number}[];
   monthlyExpenses:number;
+  monthlyCollections:number;
+  periodExpenses:number;
+  trend:{label:string; collections:number; expenses:number}[];
   alerts?:DashboardAlert[];
 }
 
-export function getDashboardSummary() {
-  return apiRequest<DashboardSummary>("dashboard");
+export function getDashboardSummary(
+  period: DashboardPeriod = "today",
+  range?: { from: string; to: string },
+) {
+  const query =
+    period === "custom" && range
+      ? `dashboard?period=custom&from=${range.from}&to=${range.to}`
+      : `dashboard?period=${period}`;
+  return apiRequest<DashboardSummary>(query, { cache: "no-store" }).then((summary) => {
+    if (
+      summary.period !== period ||
+      !Number.isFinite(summary.periodExpenses) ||
+      !Array.isArray(summary.trend)
+    ) {
+      throw new Error(
+        "Dashboard API is outdated. Restart or redeploy the backend to enable period filters.",
+      );
+    }
+
+    return summary;
+  });
 }

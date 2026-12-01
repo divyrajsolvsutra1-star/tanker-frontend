@@ -3,11 +3,6 @@ import React from "react";
 interface ErpLoaderProps {
   size?: "sm" | "md" | "lg";
   message?: string;
-  /**
-   * "block" (default) and "table" render on a transparent background so the
-   * spinner sits directly on whatever surface is behind it, never inside a
-   * second card. "card" is kept as an alias of "block" for older call sites.
-   */
   variant?: "inline" | "block" | "card" | "fullscreen" | "table";
   className?: string;
 }
@@ -89,8 +84,6 @@ export default function ErpLoader({
       </div>
     );
   }
-
-  // Transparent background, rounded spinner only - never a nested card.
   return (
     <div
       className={`erp-loader ${className}`}
@@ -111,7 +104,7 @@ export default function ErpLoader({
     >
       {spinner}
       {message && (
-        <span style={{ fontSize: "12.5px", color: "#94a3b8", fontWeight: 500 }}>
+        <span style={{ fontSize: "13px", color: "#475569", fontWeight: 500 }}>
           {message}
         </span>
       )}

@@ -31,7 +31,7 @@ import { toast } from "react-toastify";
 type Item = Record<string, unknown>;
 
 export default function WashEntriesPage() {
-  const { can } = useAuth();
+  const { can, canSeePrices, user } = useAuth();
   const canCreateEntry = can("washEntries", "create");
   const canEditEntry = can("washEntries", "update");
   const canDeleteEntry = can("washEntries", "delete");
@@ -78,11 +78,46 @@ export default function WashEntriesPage() {
   const [loading, setLoading] = useState(true);
   // Business profile printed on receipts, configured under Settings.
   const [business, setBusiness] = useState<{ businessName?: string; address?: string; phone?: string }>({});
+  // Live credit position for the customer chosen in the form.
+  const [creditStatus, setCreditStatus] = useState<{
+    customerId: string;
+    creditLimit: number;
+    outstanding: number;
+    remaining: number | null;
+  } | null>(null);
+  const [creditStatusError, setCreditStatusError] = useState<{
+    customerId: string;
+    message: string;
+  } | null>(null);
+  const [creditStatusRefreshKey, setCreditStatusRefreshKey] = useState(0);
+
+  useEffect(() => {
+    const id = form.customerId ? String(form.customerId) : "";
+    if (!id) return;
+    let active = true;
+    apiRequest<{ creditLimit: number; outstanding: number; remaining: number | null }>(
+      `customers/${id}/credit-status`,
+    )
+      .then((d) => {
+        if (active) setCreditStatus({ ...d, customerId: id });
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setCreditStatusError({
+            customerId: id,
+            message: error instanceof ApiError ? error.message : "Could not load customer credit position.",
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [form.customerId, creditStatusRefreshKey]);
 
   // Keyboard shortcut listener for Wash Entries page
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.altKey && (e.key === "n" || e.key === "N")) {
+      if (canCreateEntry && e.altKey && (e.key === "n" || e.key === "N")) {
         e.preventDefault();
         openCreateDrawer();
       }
@@ -94,13 +129,13 @@ export default function WashEntriesPage() {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isDrawerOpen]);
+  }, [isDrawerOpen, canCreateEntry]);
 
   useEffect(() => {
-    if (router.query.action === "new") {
+    if (router.query.action === "new" && canCreateEntry) {
       openCreateDrawer();
     }
-  }, [router.query.action]);
+  }, [router.query.action, canCreateEntry]);
 
   async function load() {
     setLoading(true);
@@ -172,6 +207,13 @@ export default function WashEntriesPage() {
     return Math.abs(Number(form.savedRate || 0) - configured) > 0.001;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.customerId, form.washTypeId, form.savedRate, washTypes]);
+  const selectedCreditCustomerId = String(form.customerId || "");
+  const selectedCreditStatus =
+    creditStatus?.customerId === selectedCreditCustomerId ? creditStatus : null;
+  const selectedCreditStatusError =
+    creditStatusError?.customerId === selectedCreditCustomerId ? creditStatusError.message : null;
+  const isCreditStatusLoading =
+    Boolean(selectedCreditCustomerId) && !selectedCreditStatus && !selectedCreditStatusError;
 
   function handleCustomerCreated(newCust: Item) {
     const cid = String(newCust._id || newCust.id || "");
@@ -422,6 +464,10 @@ export default function WashEntriesPage() {
       typeof r.vehicleId === "object" && r.vehicleId
         ? (r.vehicleId as { vehicleNumber: string }).vehicleNumber
         : String(r.vehicleId || "-");
+    const vehicleMake =
+      typeof r.vehicleId === "object" && r.vehicleId
+        ? String((r.vehicleId as { make?: string }).make || "")
+        : "";
     const washType =
       typeof r.washTypeId === "object" && r.washTypeId
         ? (r.washTypeId as { name: string }).name
@@ -434,6 +480,18 @@ export default function WashEntriesPage() {
     const bizName = business.businessName || "";
     const bizAddress = business.address || "";
     const bizPhone = business.phone || "";
+
+    // Credit limit / remaining, from the snapshot taken when the entry was made.
+    const snap = r.creditSnapshot as { limit?: number; remainingAfter?: number | null } | undefined;
+    const showCredit = String(r.paymentType) === "credit" && snap && Number(snap.limit) > 0;
+    const creditThermal = showCredit
+      ? `<div class="row"><span>Credit Limit:</span><span>₹ ${Number(snap!.limit).toLocaleString("en-IN")}</span></div>` +
+        `<div class="row"><span>Credit Remaining:</span><strong>₹ ${Number(snap!.remainingAfter ?? 0).toLocaleString("en-IN")}</strong></div>`
+      : "";
+    const creditA4 = showCredit
+      ? `<div class="row" style="display:flex;justify-content:space-between;margin-top:6px;"><span>Credit Limit:</span><span>₹ ${Number(snap!.limit).toLocaleString("en-IN")}</span></div>` +
+        `<div class="row" style="display:flex;justify-content:space-between;"><span>Credit Remaining After This Wash:</span><strong>₹ ${Number(snap!.remainingAfter ?? 0).toLocaleString("en-IN")}</strong></div>`
+      : "";
 
     const thermalCss = `
       body { font-family: 'Montserrat', sans-serif; width: 72mm; margin: 0 auto; padding: 12px; font-size: 12px; line-height: 1.3; color: #000; }
@@ -478,12 +536,14 @@ export default function WashEntriesPage() {
         <div class="divider"></div>
         <div class="row"><span>Customer:</span><strong>${customer}</strong></div>
         <div class="row"><span>Vehicle No:</span><strong>${vehicle}</strong></div>
+        ${vehicleMake ? `<div class="row"><span>Truck Make:</span><span>${vehicleMake}</span></div>` : ""}
         <div class="row"><span>Driver:</span><span>${String(r.driverName || "-")} (${String(r.driverMobileNumber || "-")})</span></div>
         <div class="row"><span>Service:</span><span>${washType}</span></div>
         ${employeesList !== "-" ? `<div class="row"><span>Washers:</span><span>${employeesList}</span></div>` : ""}
         <div class="divider"></div>
         <div class="row total-row"><span>Wash Charge:</span><span>₹ ${amount}</span></div>
         <div class="row"><span>Payment:</span><span>${String(r.paymentType).toUpperCase()} ${r.paymentMethod ? `(${String(r.paymentMethod).toUpperCase()})` : ""}</span></div>
+        ${creditThermal}
         <div class="row"><span>Status:</span><span>${String(r.status).toUpperCase()}</span></div>
         <div class="notice">
           *** Normal Service / Wash Slip ***<br/>
@@ -515,7 +575,7 @@ export default function WashEntriesPage() {
           </div>
           <div class="box">
             <strong>Tanker & Driver Details</strong>
-            <div style="font-size: 15px; font-weight: bold; color: #0f172a;">Vehicle: ${vehicle}</div>
+            <div style="font-size: 15px; font-weight: bold; color: #0f172a;">Vehicle: ${vehicle}${vehicleMake ? ` (${vehicleMake})` : ""}</div>
             <div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Driver: ${String(r.driverName || "-")} | Mob: ${String(r.driverMobileNumber || "-")}</div>
           </div>
         </div>
@@ -544,6 +604,7 @@ export default function WashEntriesPage() {
             <span>Total Payable:</span>
             <span>₹ ${amount}</span>
           </div>
+          ${creditA4}
           <div style="font-size: 12px; color: #64748b; margin-top: 6px; text-align: right;">
             Wash Status: <strong style="color: #0f172a; text-transform: uppercase;">${String(r.status)}</strong>
           </div>
@@ -661,15 +722,71 @@ export default function WashEntriesPage() {
     [items]
   );
 
+  /**
+   * Single-bay queue estimate: waiting and in-progress washes are processed
+   * one after another (oldest first), each taking its wash type's duration.
+   * Gives each pending entry an estimated start and ready time.
+   */
+  const queueEta = useMemo(() => {
+    if (user?.employeeId) {
+      const map: Record<string, { start: number; ready: number }> = {};
+      let bayFreeAt = Date.now();
+      for (const entry of items) {
+        const status = String(entry.status || "");
+        const eta = entry.queueEta as { start?: number; ready?: number } | null;
+        if (
+          (status === "booked" || status === "washing") &&
+          eta &&
+          typeof eta.start === "number" &&
+          typeof eta.ready === "number" &&
+          Number.isFinite(eta.start) &&
+          Number.isFinite(eta.ready)
+        ) {
+          map[String(entry._id)] = { start: Number(eta.start), ready: Number(eta.ready) };
+          bayFreeAt = Math.max(bayFreeAt, Number(eta.ready));
+        }
+      }
+      return { map, bayFreeAt, pendingCount: Object.keys(map).length };
+    }
+
+    const pending = items
+      .filter((i) => i.status === "booked" || i.status === "washing")
+      .sort((a, b) => new Date(String(a.entryDate)).getTime() - new Date(String(b.entryDate)).getTime());
+    const map: Record<string, { start: number; ready: number }> = {};
+    let clock = Date.now();
+    for (const e of pending) {
+      const wt = e.washTypeId;
+      const dur = wt && typeof wt === "object" && (wt as { durationMinutes?: number }).durationMinutes
+        ? Number((wt as { durationMinutes?: number }).durationMinutes)
+        : 30;
+      const start = clock;
+      const ready = clock + dur * 60000;
+      map[String(e._id)] = { start, ready };
+      clock = ready;
+    }
+    return { map, bayFreeAt: clock, pendingCount: pending.length };
+  }, [items, user?.employeeId]);
+
+  const hhmm = (ms: number) =>
+    new Date(ms).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+
   const stats = [
-    { label: "TOTAL ENTRIES", value: items.length },
+    { label: user?.employeeId ? "MY ASSIGNED JOBS" : "TOTAL ENTRIES", value: items.length },
     { label: "CURRENTLY WASHING", value: activeWashCount, color: "teal" as const },
     { label: "COMPLETED TODAY", value: completedCount, color: "active" as const },
     {
-      label: "TOTAL BILLED AMOUNT",
-      value: `₹ ${totalRevenue.toLocaleString("en-IN")}`,
-      color: "active" as const,
+      label: user?.employeeId ? "MY LAST JOB READY" : "BAY FREE AT",
+      value: queueEta.pendingCount > 0 ? hhmm(queueEta.bayFreeAt) : "Now",
+      color: "teal" as const,
     },
+    // The billed-amount tile is money, so it is hidden from no-price roles.
+    ...(canSeePrices
+      ? [{
+          label: "TOTAL BILLED AMOUNT",
+          value: `₹ ${totalRevenue.toLocaleString("en-IN")}`,
+          color: "active" as const,
+        }]
+      : []),
   ];
 
   const cols = [
@@ -738,6 +855,7 @@ export default function WashEntriesPage() {
         );
       },
     },
+    ...(canSeePrices ? [
     {
       id: "charge",
       header: "CHARGE",
@@ -783,6 +901,30 @@ export default function WashEntriesPage() {
         );
       },
     },
+    ] : []),
+    {
+      id: "eta",
+      header: "QUEUE ETA",
+      cell: (r: Item) => {
+        const eta = queueEta.map[String(r._id)];
+        const st = String(r.status || "");
+        if (!eta || (st !== "booked" && st !== "washing")) {
+          return <span style={{ color: "#cbd5e1" }}>—</span>;
+        }
+        return (
+          <div
+            className={`wash-queue-eta wash-queue-eta--${st}`}
+            title={`${st === "washing" ? "Washing now" : `Estimated start ${hhmm(eta.start)}`}; ready around ${hhmm(eta.ready)}`}
+          >
+            <span className="wash-queue-eta__label">
+              {st === "washing" ? "IN WASH BAY" : "ESTIMATED START"}
+            </span>
+            <strong>{st === "washing" ? "Washing now" : hhmm(eta.start)}</strong>
+            <span className="wash-queue-eta__ready">Ready {hhmm(eta.ready)}</span>
+          </div>
+        );
+      },
+    },
     {
       id: "status",
       header: "WASH STATUS",
@@ -821,7 +963,7 @@ export default function WashEntriesPage() {
                 Mark Completed
               </button>
             )}
-            {canUpdateStatus && st === "completed" && (
+            {canUpdateStatus && !user?.employeeId && st === "completed" && (
               <button
                 type="button"
                 className="erp-btn erp-btn--primary"
@@ -863,7 +1005,7 @@ export default function WashEntriesPage() {
                 onClick={() => openEditDrawer(r)}
               />
             )}
-            {canUpdateStatus && st !== "cancelled" && st !== "delivered" && (
+            {canUpdateStatus && !user?.employeeId && st !== "cancelled" && st !== "delivered" && (
               <button
                 type="button"
                 className="erp-action-btn"
@@ -897,9 +1039,7 @@ export default function WashEntriesPage() {
       "Customer",
       "Vehicle No",
       "Wash Service",
-      "Rate (₹)",
-      "Payment Type",
-      "Payment Method",
+      ...(canSeePrices ? ["Rate (₹)", "Payment Type", "Payment Method"] : []),
       "Status",
       "Date",
     ];
@@ -912,9 +1052,13 @@ export default function WashEntriesPage() {
         c?.name || String(r.customerId || "-"),
         v?.vehicleNumber || String(r.vehicleId || "-"),
         w?.name || String(r.washTypeId || "-"),
-        Number(r.savedRate || 0),
-        String(r.paymentType || "").toUpperCase(),
-        String(r.paymentMethod || "-"),
+        ...(canSeePrices
+          ? [
+              Number(r.savedRate || 0),
+              String(r.paymentType || "").toUpperCase(),
+              String(r.paymentMethod || "-"),
+            ]
+          : []),
         String(r.status || "").toUpperCase(),
         r.entryDate ? new Date(String(r.entryDate)).toLocaleDateString("en-IN") : "-",
       ];
@@ -929,8 +1073,12 @@ export default function WashEntriesPage() {
       { id: "customer", header: "Customer", align: "left" },
       { id: "vehicle", header: "Vehicle No", align: "left" },
       { id: "service", header: "Wash Service", align: "left" },
-      { id: "payment", header: "Payment", align: "left" },
-      { id: "charge", header: "Amount (₹)", align: "right" },
+      ...(canSeePrices
+        ? [
+            { id: "payment", header: "Payment", align: "left" as const },
+            { id: "charge", header: "Amount (₹)", align: "right" as const },
+          ]
+        : []),
       { id: "status", header: "Status", align: "center" },
     ];
     const printRows = filteredItems.map((r) => {
@@ -942,8 +1090,12 @@ export default function WashEntriesPage() {
         c?.name || String(r.customerId || "-"),
         v?.vehicleNumber || String(r.vehicleId || "-"),
         w?.name || "-",
-        String(r.paymentType || "").toUpperCase(),
-        `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+        ...(canSeePrices
+          ? [
+              String(r.paymentType || "").toUpperCase(),
+              `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+            ]
+          : []),
         String(r.status || "").toUpperCase(),
       ];
     });
@@ -960,7 +1112,9 @@ export default function WashEntriesPage() {
       rows: printRows,
       summaryRows: [
         { label: "Total Washes", value: filteredItems.length },
-        { label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` },
+        ...(canSeePrices
+          ? [{ label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` }]
+          : []),
       ],
       action: "pdf",
     });
@@ -973,8 +1127,12 @@ export default function WashEntriesPage() {
       { id: "customer", header: "Customer", align: "left" },
       { id: "vehicle", header: "Vehicle No", align: "left" },
       { id: "service", header: "Wash Service", align: "left" },
-      { id: "payment", header: "Payment", align: "left" },
-      { id: "charge", header: "Amount (₹)", align: "right" },
+      ...(canSeePrices
+        ? [
+            { id: "payment", header: "Payment", align: "left" as const },
+            { id: "charge", header: "Amount (₹)", align: "right" as const },
+          ]
+        : []),
       { id: "status", header: "Status", align: "center" },
     ];
     const printRows = filteredItems.map((r) => {
@@ -986,8 +1144,12 @@ export default function WashEntriesPage() {
         c?.name || String(r.customerId || "-"),
         v?.vehicleNumber || String(r.vehicleId || "-"),
         w?.name || "-",
-        String(r.paymentType || "").toUpperCase(),
-        `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+        ...(canSeePrices
+          ? [
+              String(r.paymentType || "").toUpperCase(),
+              `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+            ]
+          : []),
         String(r.status || "").toUpperCase(),
       ];
     });
@@ -1004,7 +1166,9 @@ export default function WashEntriesPage() {
       rows: printRows,
       summaryRows: [
         { label: "Total Washes", value: filteredItems.length },
-        { label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` },
+        ...(canSeePrices
+          ? [{ label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` }]
+          : []),
       ],
       action: "print",
     });
@@ -1067,7 +1231,8 @@ export default function WashEntriesPage() {
         <div className="erp-table-container">
           <DataTable
             caption="Wash Entries"
-            columns={cols}
+            /* Washers and other no-price roles do not see the charge column. */
+            columns={canSeePrices ? cols : cols.filter((c) => c.id !== "charge")}
             emptyMessage={loading ? "Loading wash entries..." : "No wash entries in this status."}
             getRowKey={(r) => String(r._id || Math.random())}
             rows={filteredItems}
@@ -1184,7 +1349,7 @@ export default function WashEntriesPage() {
             : "Record entry details, select vehicle, choose wash service and payment method."
         }
       >
-        <form className="erp-drawer-form" onSubmit={submit}>
+        <form className="erp-drawer-form" onSubmit={submit} noValidate>
           {editingEntry && (
             <div className="erp-alert erp-alert--info" role="status" style={{ marginBottom: "14px" }}>
               Charge, payment method and customer cannot change after posting, because the accounting
@@ -1475,6 +1640,85 @@ export default function WashEntriesPage() {
                   />
                   <span>Authorize Credit Outstanding</span>
                 </label>
+              </div>
+            )}
+
+            {form.paymentType === "credit" && form.customerId && (
+              <div
+                className="wash-credit-status erp-field-group--full"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="wash-credit-status__heading">Customer credit position</div>
+                {isCreditStatusLoading ? (
+                  <p className="wash-credit-status__message">Loading current credit balance…</p>
+                ) : selectedCreditStatusError ? (
+                  <div className="wash-credit-status__error">
+                    <span>{selectedCreditStatusError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreditStatusError(null);
+                        setCreditStatusRefreshKey((key) => key + 1);
+                      }}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : selectedCreditStatus ? (
+                  <>
+                    <div className="wash-credit-status__grid">
+                      <div className="wash-credit-status__metric">
+                        <span>Credit limit</span>
+                        <strong>
+                          {selectedCreditStatus.creditLimit > 0
+                            ? `₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")}`
+                            : "Not set"}
+                        </strong>
+                      </div>
+                      <div className="wash-credit-status__metric">
+                        <span>Outstanding</span>
+                        <strong>₹{selectedCreditStatus.outstanding.toLocaleString("en-IN")}</strong>
+                      </div>
+                      <div
+                        className={`wash-credit-status__metric ${
+                          selectedCreditStatus.remaining !== null && selectedCreditStatus.remaining < 0
+                            ? "wash-credit-status__metric--over"
+                            : "wash-credit-status__metric--available"
+                        }`}
+                      >
+                        <span>Credit remaining</span>
+                        <strong>
+                          {selectedCreditStatus.remaining === null
+                            ? "Not configured"
+                            : `₹${selectedCreditStatus.remaining.toLocaleString("en-IN")}`}
+                        </strong>
+                      </div>
+                    </div>
+                    {selectedCreditStatus.remaining === null ? (
+                      <p className="wash-credit-status__message">
+                        No credit limit is configured for this customer.
+                      </p>
+                    ) : !editingEntry && Number(form.savedRate) > 0 ? (
+                      <p
+                        className={`wash-credit-status__after ${
+                          selectedCreditStatus.remaining - Number(form.savedRate) < 0
+                            ? "wash-credit-status__after--over"
+                            : ""
+                        }`}
+                      >
+                        After this wash: ₹
+                        {(selectedCreditStatus.remaining - Number(form.savedRate)).toLocaleString("en-IN")} remaining
+                        {selectedCreditStatus.remaining - Number(form.savedRate) < 0 &&
+                          " — credit limit exceeded; manager authorization required."}
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="wash-credit-status__message">
+                    Select a customer to see their available credit.
+                  </p>
+                )}
               </div>
             )}
 

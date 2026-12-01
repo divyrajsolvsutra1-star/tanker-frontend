@@ -8,6 +8,7 @@ import ErpLoader from "@/components/common/ErpLoader";
 import DataTable from "@/components/common/DataTable";
 import Button from "@/components/common/Button";
 import ErpSelect from "@/components/common/ErpSelect";
+import ErpDateRange from "@/components/common/ErpDateRange";
 import IconActionButton from "@/components/common/IconActionButton";
 import { PlusIcon, RefreshIcon } from "@/components/common/Icons";
 import { ApiError, apiRequest } from "@/lib/api";
@@ -72,6 +73,8 @@ export default function AccountingPage() {
   const [accountsTypeFilter, setAccountsTypeFilter] = useState("all");
   const [journalsSearch, setJournalsSearch] = useState("");
   const [journalsTypeFilter, setJournalsTypeFilter] = useState("all");
+  const [journalsFrom, setJournalsFrom] = useState("");
+  const [journalsTo, setJournalsTo] = useState("");
 
   // Modal States
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -81,12 +84,18 @@ export default function AccountingPage() {
     type: "asset" as "asset" | "liability" | "equity" | "income" | "expense",
     openingBalance: "0",
   });
+  const [accountErrors, setAccountErrors] = useState<Record<string, string>>({});
   const [savingAccount, setSavingAccount] = useState(false);
 
   const [showVoucherModal, setShowVoucherModal] = useState(false);
   const [voucherType, setVoucherType] = useState("journal");
   const [voucherNarration, setVoucherNarration] = useState("");
   const [voucherDate, setVoucherDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [voucherDateError, setVoucherDateError] = useState("");
+  const [voucherLineErrors, setVoucherLineErrors] = useState<
+    Record<number, { accountId?: string; amount?: string }>
+  >({});
+  const [voucherBalanceError, setVoucherBalanceError] = useState("");
   const [savingVoucher, setSavingVoucher] = useState(false);
 
   // A voucher is a list of lines, each carrying either a debit or a credit.
@@ -98,6 +107,16 @@ export default function AccountingPage() {
 
   function updateVoucherLine(index: number, patch: Partial<{ accountId: string; debit: string; credit: string }>) {
     setVoucherLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+    setVoucherLineErrors((current) => {
+      const next = { ...current };
+      const lineErrors = { ...next[index] };
+      if (patch.accountId !== undefined) delete lineErrors.accountId;
+      if (patch.debit !== undefined || patch.credit !== undefined) delete lineErrors.amount;
+      if (Object.keys(lineErrors).length > 0) next[index] = lineErrors;
+      else delete next[index];
+      return next;
+    });
+    setVoucherBalanceError("");
   }
 
   function addVoucherLine() {
@@ -106,11 +125,24 @@ export default function AccountingPage() {
 
   function removeVoucherLine(index: number) {
     setVoucherLines((prev) => (prev.length <= 2 ? prev : prev.filter((_, i) => i !== index)));
+    setVoucherLineErrors((current) =>
+      Object.fromEntries(
+        Object.entries(current).flatMap(([lineIndex, errors]) => {
+          const parsedIndex = Number(lineIndex);
+          if (parsedIndex === index) return [];
+          return [[parsedIndex > index ? parsedIndex - 1 : parsedIndex, errors]];
+        }),
+      ),
+    );
   }
 
   function resetVoucherForm() {
     setVoucherNarration("");
     setVoucherLines([{ ...emptyVoucherLine }, { ...emptyVoucherLine }]);
+    setVoucherDate(new Date().toISOString().slice(0, 10));
+    setVoucherDateError("");
+    setVoucherLineErrors({});
+    setVoucherBalanceError("");
   }
 
   const voucherTotals = useMemo(() => {
@@ -139,7 +171,7 @@ export default function AccountingPage() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    void Promise.resolve().then(loadData);
   }, [loadData]);
 
   // Derived Account Lists & Statistics
@@ -239,9 +271,18 @@ export default function AccountingPage() {
 
   // Filtered Journals
   const filteredJournals = useMemo(() => {
+    // Date filter boundaries (inclusive) from the date-to-date range.
+    const fromTs = journalsFrom ? new Date(`${journalsFrom}T00:00:00`).getTime() : null;
+    const toTs = journalsTo ? new Date(`${journalsTo}T23:59:59.999`).getTime() : null;
     return journals.filter((j) => {
       const matchesType = journalsTypeFilter === "all" || j.voucherType === journalsTypeFilter;
       if (!matchesType) return false;
+      if (fromTs !== null || toTs !== null) {
+        const ts = j.date ? new Date(j.date).getTime() : NaN;
+        if (Number.isNaN(ts)) return false;
+        if (fromTs !== null && ts < fromTs) return false;
+        if (toTs !== null && ts > toTs) return false;
+      }
       if (!journalsSearch.trim()) return true;
       const q = journalsSearch.toLowerCase().trim();
       return (
@@ -251,12 +292,16 @@ export default function AccountingPage() {
         (j.date && j.date.includes(q))
       );
     });
-  }, [journals, journalsTypeFilter, journalsSearch]);
+  }, [journals, journalsTypeFilter, journalsSearch, journalsFrom, journalsTo]);
 
   // Account creation handler
   async function handleCreateAccount(e: FormEvent) {
     e.preventDefault();
-    if (!newAccount.code.trim() || !newAccount.name.trim()) return;
+    const errors: Record<string, string> = {};
+    if (!newAccount.code.trim()) errors.code = "Account code is required.";
+    if (!newAccount.name.trim()) errors.name = "Account name is required.";
+    setAccountErrors(errors);
+    if (Object.keys(errors).length > 0) return;
     setSavingAccount(true);
     try {
       await apiRequest("accounting/accounts", {
@@ -272,6 +317,7 @@ export default function AccountingPage() {
       toast.success(`Account "${newAccount.name}" created successfully.`);
       setShowAccountModal(false);
       setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+      setAccountErrors({});
       await loadData();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Failed to create account.");
@@ -288,12 +334,18 @@ export default function AccountingPage() {
       type: account.type,
       openingBalance: String(account.openingBalance ?? 0),
     });
+    setAccountErrors({});
     setShowAccountModal(true);
   }
 
   async function handleUpdateAccount(e: FormEvent) {
     e.preventDefault();
     if (!editingAccount) return;
+    if (!newAccount.name.trim()) {
+      setAccountErrors({ name: "Account name is required." });
+      return;
+    }
+    setAccountErrors({});
     setSavingAccount(true);
     try {
       await apiRequest(`accounting/accounts/${editingAccount._id}`, {
@@ -333,6 +385,7 @@ export default function AccountingPage() {
     setShowAccountModal(false);
     setEditingAccount(null);
     setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+    setAccountErrors({});
   }
 
   /** Posted vouchers are never edited or deleted - they are reversed. */
@@ -359,29 +412,65 @@ export default function AccountingPage() {
   // Double-entry voucher creation handler
   async function handleCreateVoucher(e: FormEvent) {
     e.preventDefault();
+    const lineErrors: Record<number, { accountId?: string; amount?: string }> = {};
+    if (!voucherDate) setVoucherDateError("Voucher date is required.");
+    else setVoucherDateError("");
 
-    const lines = voucherLines
+    const enteredLines = voucherLines
       .map((line) => ({
         accountId: line.accountId,
         debit: Number(line.debit) || 0,
         credit: Number(line.credit) || 0,
       }))
-      .filter((line) => line.accountId && (line.debit > 0 || line.credit > 0));
+      .filter((line) => line.accountId || line.debit > 0 || line.credit > 0);
 
-    if (lines.length < 2) {
-      toast.error("A voucher needs at least two lines with an account and an amount.");
+    const completeLineIndexes: number[] = [];
+    voucherLines.forEach((line, index) => {
+      const debit = Number(line.debit) || 0;
+      const credit = Number(line.credit) || 0;
+      const isBlank =
+        !line.accountId && !line.debit.trim() && !line.credit.trim();
+      if (isBlank) return;
+      const errors: { accountId?: string; amount?: string } = {};
+      if (!line.accountId) errors.accountId = "Select an account.";
+      if (debit <= 0 && credit <= 0) errors.amount = "Enter a debit or credit amount.";
+      if (debit > 0 && credit > 0) errors.amount = "Enter either debit or credit, not both.";
+      if (Object.keys(errors).length > 0) lineErrors[index] = errors;
+      else completeLineIndexes.push(index);
+    });
+    if (completeLineIndexes.length < 2) {
+      for (let index = 0; index < voucherLines.length && completeLineIndexes.length < 2; index += 1) {
+        const line = voucherLines[index];
+        const isBlank =
+          !line.accountId && !line.debit.trim() && !line.credit.trim();
+        if (!isBlank) continue;
+        lineErrors[index] = {
+          accountId: "Select an account.",
+          amount: "Enter a debit or credit amount.",
+        };
+        completeLineIndexes.push(index);
+      }
+    }
+    setVoucherLineErrors(lineErrors);
+    if (!voucherDate || Object.keys(lineErrors).length > 0 || completeLineIndexes.length < 2) {
+      if (Object.keys(lineErrors).length > 0) {
+        toast.error("Complete at least two voucher lines before saving.");
+      }
       return;
     }
+    const lines = enteredLines;
     if (lines.some((line) => line.debit > 0 && line.credit > 0)) {
       toast.error("A single line cannot carry both a debit and a credit.");
       return;
     }
     if (!isVoucherBalanced) {
+      setVoucherBalanceError("Total debit and credit amounts must balance before saving.");
       toast.error(
         `Voucher does not balance: debit ₹${voucherTotals.debit.toLocaleString("en-IN")} vs credit ₹${voucherTotals.credit.toLocaleString("en-IN")}.`,
       );
       return;
     }
+    setVoucherBalanceError("");
 
     setSavingVoucher(true);
     try {
@@ -576,7 +665,7 @@ export default function AccountingPage() {
       cell: (r: AccountItem) => {
         const m = balanceByAccount.get(r._id);
         if (!m || (m.debit === 0 && m.credit === 0)) {
-          return <span style={{ color: "#94a3b8" }}>—</span>;
+          return <span style={{ color: "#64748b" }}>—</span>;
         }
         return (
           <span className="erp-cell-number" style={{ fontSize: "12px" }}>
@@ -711,7 +800,7 @@ export default function AccountingPage() {
           align: "right" as const,
           cell: (r: JournalItem) =>
             r.status === "cancelled" ? (
-              <span style={{ fontSize: "11px", color: "#94a3b8" }}>Reversed</span>
+              <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
             ) : (
               <button
                 type="button"
@@ -918,6 +1007,29 @@ export default function AccountingPage() {
                 </button>
               ))}
             </div>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+              <ErpDateRange
+                from={journalsFrom}
+                to={journalsTo}
+                onChange={({ from, to }) => {
+                  setJournalsFrom(from);
+                  setJournalsTo(to);
+                }}
+              />
+              {(journalsFrom || journalsTo) && (
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  style={{ height: "38px" }}
+                  onClick={() => {
+                    setJournalsFrom("");
+                    setJournalsTo("");
+                  }}
+                >
+                  Clear dates
+                </button>
+              )}
+            </div>
           </div>
 
           <ErpToolbar
@@ -968,31 +1080,39 @@ export default function AccountingPage() {
                 ×
               </button>
             </div>
-            <form onSubmit={editingAccount ? handleUpdateAccount : handleCreateAccount} className="modal-body">
+            <form onSubmit={editingAccount ? handleUpdateAccount : handleCreateAccount} className="modal-body" noValidate>
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                <div className="erp-field-group">
+              <div className={`erp-field-group ${accountErrors.code ? "erp-field-group--error" : ""}`}>
                   <label>Account Code*</label>
                   <input
                     type="text"
                     required
-                    className="erp-input"
+                  className={`erp-input ${accountErrors.code ? "erp-input--error" : ""}`}
                     placeholder="e.g. 1010, 2020, 5010"
                     value={newAccount.code}
                     disabled={Boolean(editingAccount)}
                     title={editingAccount ? "An account code cannot change once the account exists." : undefined}
-                    onChange={(e) => setNewAccount({ ...newAccount, code: e.target.value })}
+                    onChange={(e) => {
+                      setNewAccount({ ...newAccount, code: e.target.value });
+                      setAccountErrors((current) => ({ ...current, code: "" }));
+                    }}
                   />
+                  {accountErrors.code && <span className="erp-field-error-msg">{accountErrors.code}</span>}
                 </div>
-                <div className="erp-field-group">
+                <div className={`erp-field-group ${accountErrors.name ? "erp-field-group--error" : ""}`}>
                   <label>Account Name*</label>
                   <input
                     type="text"
                     required
-                    className="erp-input"
+                    className={`erp-input ${accountErrors.name ? "erp-input--error" : ""}`}
                     placeholder="e.g. Chemical Cleaning Supplies"
                     value={newAccount.name}
-                    onChange={(e) => setNewAccount({ ...newAccount, name: e.target.value })}
+                    onChange={(e) => {
+                      setNewAccount({ ...newAccount, name: e.target.value });
+                      setAccountErrors((current) => ({ ...current, name: "" }));
+                    }}
                   />
+                  {accountErrors.name && <span className="erp-field-error-msg">{accountErrors.name}</span>}
                 </div>
                 <div className="erp-field-group">
                   <label>Account Classification Type*</label>
@@ -1068,7 +1188,7 @@ export default function AccountingPage() {
                 ×
               </button>
             </div>
-            <form onSubmit={handleCreateVoucher} className="modal-body">
+            <form onSubmit={handleCreateVoucher} className="modal-body" noValidate>
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                   <div className="erp-field-group">
@@ -1086,15 +1206,19 @@ export default function AccountingPage() {
                       onChange={setVoucherType}
                     />
                   </div>
-                  <div className="erp-field-group">
+                  <div className={`erp-field-group ${voucherDateError ? "erp-field-group--error" : ""}`}>
                     <label>Voucher Date*</label>
                     <input
                       type="date"
                       required
-                      className="erp-input"
+                      className={`erp-input ${voucherDateError ? "erp-input--error" : ""}`}
                       value={voucherDate}
-                      onChange={(e) => setVoucherDate(e.target.value)}
+                      onChange={(e) => {
+                        setVoucherDate(e.target.value);
+                        setVoucherDateError("");
+                      }}
                     />
+                    {voucherDateError && <span className="erp-field-error-msg">{voucherDateError}</span>}
                   </div>
                 </div>
 
@@ -1109,18 +1233,24 @@ export default function AccountingPage() {
                     {voucherLines.map((line, index) => (
                       <div
                         key={index}
-                        style={{ display: "grid", gridTemplateColumns: "1fr 110px 110px 32px", gap: "8px", alignItems: "start" }}
+                        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 110px 110px 32px", gap: "8px", alignItems: "start" }}
                       >
-                        <ErpSelect
-                          value={line.accountId}
-                          options={accountSelectOptions}
-                          placeholder="Select account..."
-                          onChange={(val) => updateVoucherLine(index, { accountId: val })}
-                        />
+                        <div className="erp-field-group">
+                          <ErpSelect
+                            value={line.accountId}
+                            hasError={Boolean(voucherLineErrors[index]?.accountId)}
+                            options={accountSelectOptions}
+                            placeholder="Select account..."
+                            onChange={(val) => updateVoucherLine(index, { accountId: val })}
+                          />
+                          {voucherLineErrors[index]?.accountId && (
+                            <span className="erp-field-error-msg">{voucherLineErrors[index].accountId}</span>
+                          )}
+                        </div>
                         <input
                           type="number"
                           min="0"
-                          className="erp-input"
+                          className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
                           placeholder="Debit"
                           value={line.debit}
                           onChange={(e) => updateVoucherLine(index, { debit: e.target.value, credit: "" })}
@@ -1128,7 +1258,7 @@ export default function AccountingPage() {
                         <input
                           type="number"
                           min="0"
-                          className="erp-input"
+                          className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
                           placeholder="Credit"
                           value={line.credit}
                           onChange={(e) => updateVoucherLine(index, { credit: e.target.value, debit: "" })}
@@ -1143,6 +1273,11 @@ export default function AccountingPage() {
                         >
                           ×
                         </button>
+                        {voucherLineErrors[index]?.amount && (
+                          <span className="erp-field-error-msg" style={{ gridColumn: "2 / 4" }}>
+                            {voucherLineErrors[index].amount}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1177,6 +1312,7 @@ export default function AccountingPage() {
                         : `Difference ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
                     </span>
                   </div>
+                  {voucherBalanceError && <span className="erp-field-error-msg">{voucherBalanceError}</span>}
                 </div>
 
                 <div className="erp-field-group">
@@ -1199,7 +1335,7 @@ export default function AccountingPage() {
                 >
                   Cancel
                 </button>
-                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher || !isVoucherBalanced}>
+                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher}>
                   {savingVoucher ? "Posting..." : "Post Balanced Voucher"}
                 </Button>
               </div>

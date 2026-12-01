@@ -10,7 +10,6 @@ interface ErpDrawerProps {
   footer?: ReactNode;
   children: ReactNode;
 }
-
 export default function ErpDrawer({
   isOpen,
   onClose,
@@ -22,11 +21,9 @@ export default function ErpDrawer({
   children,
 }: ErpDrawerProps) {
   if (!isOpen) return null;
-
   const panelStyle = maxWidth
     ? { maxWidth: typeof maxWidth === "number" ? `${maxWidth}px` : maxWidth }
     : undefined;
-
   return (
     <div className="erp-drawer-backdrop" onClick={onClose}>
       <div

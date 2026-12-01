@@ -6,6 +6,7 @@ import ErpDatePicker from "@/components/common/ErpDatePicker";
 import DataTable from "@/components/common/DataTable";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import { ApiError, apiRequest } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
@@ -24,6 +25,7 @@ const money = (value: number) => `₹ ${Number(value || 0).toLocaleString("en-IN
 const todayStr = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
 
 export default function DailySalesPage() {
+  const { canSeePrices } = useAuth();
   const [date, setDate] = useState(todayStr());
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,9 +89,14 @@ export default function DailySalesPage() {
 
   const stats = [
     { label: "WASHES TODAY", value: liveEntries.length },
-    { label: "SALES VALUE", value: money(totalSales), color: "teal" as const },
-    { label: "COLLECTED (CASH/UPI/BANK)", value: money(collectedToday), color: "active" as const },
-    { label: "ON CREDIT", value: money(creditToday), color: "inactive" as const },
+    // Money tiles are hidden from no-price roles (e.g. washers).
+    ...(canSeePrices
+      ? [
+          { label: "SALES VALUE", value: money(totalSales), color: "teal" as const },
+          { label: "COLLECTED (CASH/UPI/BANK)", value: money(collectedToday), color: "active" as const },
+          { label: "ON CREDIT", value: money(creditToday), color: "inactive" as const },
+        ]
+      : []),
   ];
 
   const columns = [
@@ -244,7 +251,7 @@ export default function DailySalesPage() {
         <div className="erp-table-container">
           <DataTable
             caption="Daily Sales Register"
-            columns={columns}
+            columns={canSeePrices ? columns : columns.filter((c) => c.id !== "amount" && c.id !== "payment")}
             loading={loading}
             emptyMessage={
               loading

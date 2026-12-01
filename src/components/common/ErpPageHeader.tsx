@@ -8,7 +8,6 @@ interface ErpPageHeaderProps {
   backLabel?: string;
   actions?: ReactNode;
 }
-
 export default function ErpPageHeader({
   title,
   description,

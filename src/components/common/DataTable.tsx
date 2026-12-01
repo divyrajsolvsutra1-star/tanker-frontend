@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Key, ReactNode } from "react";
 import ErpLoader from "@/components/common/ErpLoader";
+import ErpSelect from "@/components/common/ErpSelect";
 
 export interface DataTableColumn<Row> {
   id: string;
@@ -123,21 +124,18 @@ export default function DataTable<Row>({
       {paginated && !isLoading && rows.length > 0 && (
         <div className="data-table-pagination">
           <div className="data-table-pagination__size">
-            <label htmlFor={`page-size-${caption.replace(/\s+/g, "-")}`}>Rows</label>
-            <select
-              id={`page-size-${caption.replace(/\s+/g, "-")}`}
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-            >
-              {PAGE_SIZE_OPTIONS.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+            <label>Rows</label>
+            <div className="data-table-pagination__size-select">
+              <ErpSelect
+                value={String(pageSize)}
+                searchable={false}
+                options={PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: String(size) }))}
+                onChange={(value) => {
+                  setPageSize(Number(value));
+                  setPage(1);
+                }}
+              />
+            </div>
             <span className="data-table-pagination__range">
               {firstRowNumber}–{lastRowNumber} of {rows.length}
             </span>

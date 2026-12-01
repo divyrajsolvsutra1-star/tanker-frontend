@@ -234,6 +234,13 @@ export const ChevronRightIcon = (props: IconProps) => (
   </svg>
 );
 
+export const ArrowUpIcon = (props: IconProps) => (
+  <svg {...defaultProps(props)}>
+    <path d="M12 19V5" />
+    <path d="m5 12 7-7 7 7" />
+  </svg>
+);
+
 export const CalendarIcon = (props: IconProps) => (
   <svg {...defaultProps(props)}>
     <rect width="18" height="18" x="3" y="4" rx="2" />

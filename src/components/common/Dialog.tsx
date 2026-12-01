@@ -35,7 +35,6 @@ export default function Dialog({
       dialog.close();
     }
   }, [open]);
-
   return (
     <dialog
       aria-describedby={description ? descriptionId : undefined}

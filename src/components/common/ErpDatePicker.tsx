@@ -38,6 +38,8 @@ export default function ErpDatePicker({
 }: ErpDatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Masked text the user types for "date" mode, shown as dd/mm/yyyy.
+  const [text, setText] = useState("");
 
   // Parse initial year and month from value or current date
   const parsed = useMemo(() => {
@@ -64,6 +66,54 @@ export default function ErpDatePicker({
     setViewYear(parsed.year);
     setViewMonth(parsed.month);
   }, [parsed.year, parsed.month]);
+
+  // Keep the typed dd/mm/yyyy text in sync with the stored YYYY-MM-DD value.
+  useEffect(() => {
+    if (type !== "date") return;
+    if (!value) {
+      setText("");
+      return;
+    }
+    const [y, m, d] = value.split("-");
+    if (y && m && d) setText(`${d}/${m}/${y}`);
+  }, [value, type]);
+
+  /** Inserts slashes as the user types: 11 → 11/, 1101 → 11/01/, … */
+  function maskForward(digits: string): string {
+    const d = digits.replace(/\D/g, "").slice(0, 8);
+    let out = d.slice(0, 2);
+    if (d.length >= 2) out += "/";
+    out += d.slice(2, 4);
+    if (d.length >= 4) out += "/";
+    out += d.slice(4, 8);
+    return out;
+  }
+
+  function handleTextInput(nextRaw: string) {
+    const prevDigits = text.replace(/\D/g, "");
+    let digits = nextRaw.replace(/\D/g, "");
+    // Backspacing over an auto-inserted "/" should also drop the digit before it.
+    if (nextRaw.length < text.length && digits.length === prevDigits.length && digits.length > 0) {
+      digits = digits.slice(0, -1);
+    }
+    digits = digits.slice(0, 8);
+    setText(maskForward(digits));
+
+    if (digits.length === 8) {
+      const dd = Number(digits.slice(0, 2));
+      const mm = Number(digits.slice(2, 4));
+      const yyyy = Number(digits.slice(4, 8));
+      const iso = `${String(yyyy).padStart(4, "0")}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      const check = new Date(iso);
+      const valid =
+        mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && yyyy >= 1900 &&
+        !Number.isNaN(check.getTime()) &&
+        check.getUTCDate() === dd && check.getUTCMonth() + 1 === mm;
+      if (valid && iso !== value) onChange(iso);
+    } else if (digits.length === 0 && value) {
+      onChange("");
+    }
+  }
 
   // Close on click outside
   useEffect(() => {
@@ -175,23 +225,54 @@ export default function ErpDatePicker({
         />
       )}
 
-      {/* Trigger Button */}
-      <button
-        id={id}
-        type="button"
-        disabled={disabled}
-        className={`erp-datepicker-trigger ${isOpen ? "erp-datepicker-trigger--open" : ""} ${hasError ? "erp-datepicker-trigger--error" : ""}`}
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-      >
-        <span className="erp-datepicker-icon">
-          <CalendarIcon size={16} />
-        </span>
-        <span className={`erp-datepicker-value ${!value ? "erp-datepicker-placeholder" : ""}`}>
-          {formattedLabel}
-        </span>
-      </button>
+      {/* Trigger: a typeable dd/mm/yyyy field for dates, a button for months */}
+      {type === "date" ? (
+        <div
+          className={`erp-datepicker-trigger erp-datepicker-trigger--input ${isOpen ? "erp-datepicker-trigger--open" : ""} ${hasError ? "erp-datepicker-trigger--error" : ""}`}
+        >
+          <button
+            type="button"
+            className="erp-datepicker-icon-btn"
+            disabled={disabled}
+            onClick={() => setIsOpen((prev) => !prev)}
+            aria-haspopup="dialog"
+            aria-expanded={isOpen}
+            title="Open calendar"
+          >
+            <CalendarIcon size={16} />
+          </button>
+          <input
+            id={id}
+            type="text"
+            inputMode="numeric"
+            disabled={disabled}
+            className="erp-datepicker-text-input"
+            placeholder={placeholder || "dd/mm/yyyy"}
+            value={text}
+            maxLength={10}
+            onChange={(e) => handleTextInput(e.target.value)}
+            onFocus={() => setIsOpen(false)}
+            autoComplete="off"
+          />
+        </div>
+      ) : (
+        <button
+          id={id}
+          type="button"
+          disabled={disabled}
+          className={`erp-datepicker-trigger ${isOpen ? "erp-datepicker-trigger--open" : ""} ${hasError ? "erp-datepicker-trigger--error" : ""}`}
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+        >
+          <span className="erp-datepicker-icon">
+            <CalendarIcon size={16} />
+          </span>
+          <span className={`erp-datepicker-value ${!value ? "erp-datepicker-placeholder" : ""}`}>
+            {formattedLabel}
+          </span>
+        </button>
+      )}
 
       {/* Calendar Popover */}
       {isOpen && (
