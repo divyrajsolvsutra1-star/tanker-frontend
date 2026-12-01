@@ -63,6 +63,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Broadcast fired after any successful write, so open screens (dashboard,
+ * lists) can refresh themselves instead of showing stale figures.
+ */
+export const DATA_CHANGED_EVENT = "erp:data-changed";
+
+function announceDataChange(path: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail: { path } }));
+}
+
 export async function apiRequest<T>(
   path: string,
   init?: RequestInit,
@@ -82,6 +93,12 @@ export async function apiRequest<T>(
       response.status,
       body?.field,
     );
+  }
+
+  // Any non-GET that succeeded changed server state; tell the app.
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && !path.startsWith("auth/")) {
+    announceDataChange(path);
   }
 
   if (response.status === 204) return undefined as T;
@@ -285,10 +302,28 @@ export interface DashboardSummary {
   collectionByMethod:Record<string,number>;
   totalCustomerOutstanding:number;
   cashBalance:number;
+  cashBalanceBreakdown?: {
+    openingBalance: number;
+    receipts: number;
+    bankToCash: number;
+    cashOutflows: number;
+    cashToBank: number;
+  };
   bankBalances:{id:string;name:string;bankName:string;balance:number}[];
   monthlyExpenses:number;
   monthlyCollections:number;
   periodExpenses:number;
+  /** Washer leaderboard for the selected period, best first. */
+  topWashers?:{
+    employeeId:string;
+    name:string;
+    status:"active"|"inactive";
+    washes:number;
+    revenue:number;
+  }[];
+  /** Non-cancelled washes in the period with nobody assigned. */
+  unassignedWashes?:number;
+  expenseByCategory:{category:string;total:number}[];
   trend:{label:string; collections:number; expenses:number}[];
   alerts?:DashboardAlert[];
 }
@@ -314,4 +349,46 @@ export function getDashboardSummary(
 
     return summary;
   });
+}
+
+export interface MonthlyTargetMetric {
+  revenue: number;
+  washes: number;
+  collection: number;
+}
+
+export interface MonthlyTargetResponse {
+  month: string;
+  hasTarget: boolean;
+  targets: MonthlyTargetMetric;
+  note: string;
+  achieved: MonthlyTargetMetric;
+  /** null when no target is set for that metric, so "0%" is never implied. */
+  percent: { revenue: number | null; washes: number | null; collection: number | null };
+  expenses: number;
+  netProfit: number;
+}
+
+/** @param month "YYYY-MM"; omit for the current month. */
+export function getMonthlyTarget(month?: string) {
+  const query = month ? `targets/monthly?month=${month}` : "targets/monthly";
+  return apiRequest<MonthlyTargetResponse>(query, { cache: "no-store" });
+}
+
+export function saveMonthlyTarget(payload: {
+  month: string;
+  revenueTarget: number;
+  washesTarget: number;
+  collectionTarget: number;
+  note?: string;
+}) {
+  return apiRequest<{ item: Record<string, unknown> }>("targets/monthly", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteMonthlyTarget(month: string) {
+  return apiRequest<void>(`targets/monthly/${month}`, { method: "DELETE" });
 }

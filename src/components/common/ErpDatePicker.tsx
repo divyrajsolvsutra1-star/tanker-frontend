@@ -251,7 +251,18 @@ export default function ErpDatePicker({
             value={text}
             maxLength={10}
             onChange={(e) => handleTextInput(e.target.value)}
-            onFocus={() => setIsOpen(false)}
+            // Both ways in: clicking the field opens the calendar, and the
+            // field stays typeable while it is open.
+            onFocus={() => setIsOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                setIsOpen(false);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setIsOpen(true);
+              }
+            }}
             autoComplete="off"
           />
         </div>

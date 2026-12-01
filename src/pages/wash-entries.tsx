@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/router";
 import Button from "@/components/common/Button";
@@ -26,6 +26,7 @@ import {
 } from "@/components/quick-masters";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { useAuth } from "@/lib/auth-context";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { toast } from "react-toastify";
 
 type Item = Record<string, unknown>;
@@ -137,7 +138,7 @@ export default function WashEntriesPage() {
     }
   }, [router.query.action, canCreateEntry]);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const r = await apiRequest<{ items: Item[] }>("wash-entries?limit=100");
@@ -147,7 +148,10 @@ export default function WashEntriesPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  // The queue changes constantly, so keep this list in sync with the server.
+  useAutoRefresh(load, { intervalMs: 45_000 });
 
   useEffect(() => {
     void Promise.resolve().then(load);
@@ -1535,6 +1539,10 @@ export default function WashEntriesPage() {
                 addNewLabel="Add Washer / Employee"
                 onChange={(val) => setForm({ ...form, employeeId: val })}
               />
+              <span style={{ fontSize: "11px", color: "#64748b" }}>
+                Leave blank only if nobody is assigned yet. Unassigned washes do not appear in the
+                dashboard&apos;s Top Washers ranking.
+              </span>
             </div>
 
             <div className={`erp-field-group ${fieldErrors.paymentType ? "erp-field-group--error" : ""}`}>

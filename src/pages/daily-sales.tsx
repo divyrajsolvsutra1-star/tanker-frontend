@@ -7,6 +7,7 @@ import DataTable from "@/components/common/DataTable";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
@@ -51,6 +52,9 @@ export default function DailySalesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Keep the register in sync when washes are created or updated elsewhere.
+  useAutoRefresh(load);
 
   const filteredEntries = useMemo(() => {
     if (!search.trim()) return entries;

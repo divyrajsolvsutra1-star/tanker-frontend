@@ -16,6 +16,7 @@ import {
   updateBusinessResource,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
@@ -102,6 +103,9 @@ export default function BankAccountsPage() {
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
+
+  // Balances move whenever a payment, expense or transfer is recorded.
+  useAutoRefresh(load);
 
   const accounts = useMemo(() => summary?.items ?? [], [summary]);
 

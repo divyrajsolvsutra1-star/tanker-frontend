@@ -14,6 +14,7 @@ interface ErpSelectProps {
   disabled?: boolean;
   required?: boolean;
   className?: string;
+  dropUp?: boolean;
   searchable?: boolean;
   hasError?: boolean;
   onAddNew?: (searchQuery?: string) => void;
@@ -29,6 +30,7 @@ export default function ErpSelect({
   disabled = false,
   required = false,
   className = "",
+  dropUp = false,
   searchable,
   hasError = false,
   onAddNew,
@@ -98,7 +100,7 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
     return (
     <div
       ref={containerRef}
-      className={`erp-select-container ${hasQuickButton ? "erp-select-container--with-quick-add" : ""} ${disabled ? "erp-select-disabled" : ""} ${hasError ? "erp-select-container--error" : ""} ${className}`}
+      className={`erp-select-container ${hasQuickButton ? "erp-select-container--with-quick-add" : ""} ${disabled ? "erp-select-disabled" : ""} ${hasError ? "erp-select-container--error" : ""} ${dropUp ? "erp-select-container--drop-up" : ""} ${className}`}
     >
       {required && (
         <input

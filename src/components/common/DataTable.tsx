@@ -129,6 +129,7 @@ export default function DataTable<Row>({
               <ErpSelect
                 value={String(pageSize)}
                 searchable={false}
+                dropUp
                 options={PAGE_SIZE_OPTIONS.map((size) => ({ value: String(size), label: String(size) }))}
                 onChange={(value) => {
                   setPageSize(Number(value));

@@ -1,18 +1,21 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { getDashboardSummary, type DashboardSummary, type DashboardPeriod } from "@/lib/api";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
+import { useAuth } from "@/lib/auth-context";
 import ErpSelect, { type SelectOption } from "@/components/common/ErpSelect";
 import ErpDateRange from "@/components/common/ErpDateRange";
+import MonthlyTargets from "@/components/dashboard/MonthlyTargets";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   AccountingIcon,
   AlertTriangleIcon,
   BankAccountsIcon,
   CheckCircleIcon,
+  EmployeesIcon,
   ExpensesIcon,
   LedgerIcon,
   PlusIcon,
-  ReportsIcon,
   SpinnerIcon,
   WashEntriesIcon,
 } from "@/components/common/Icons";
@@ -30,7 +33,18 @@ function isPreset(value: string): value is Exclude<DashboardPeriod, "custom"> {
   return value === "today" || value === "last30" || value === "month" || value === "year" || value === "all";
 }
 
+type DashboardTab = "overview" | "targets";
+
+const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
+  { id: "overview", label: "Overview & Operations" },
+  { id: "targets", label: "Monthly Targets & Achievement" },
+];
+
 export default function Dashboard() {
+  const { can, canSeePrices } = useAuth();
+  // Targets expose revenue goals, so they follow the reports permission.
+  const canViewTargets = can("reports", "view");
+  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
   const [metrics, setMetrics] = useState<DashboardSummary | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
@@ -39,60 +53,122 @@ export default function Dashboard() {
   const [customTo, setCustomTo] = useState("");
   const [retryCount, setRetryCount] = useState(0);
 
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+
   // A unique key for the window currently requested; the dashboard is "loading"
   // until the response for this exact key arrives.
   const requestKey =
     period === "custom" ? `custom:${customFrom}:${customTo}` : period;
 
-  useEffect(() => {
-    // A custom range only fetches once both ends are picked.
+  /** Fetches the current window. Shared by the initial load and auto-refresh. */
+  const fetchSummary = useCallback(async () => {
     if (period === "custom" && (!customFrom || !customTo)) return;
+    try {
+      const data = await getDashboardSummary(
+        period,
+        period === "custom" ? { from: customFrom, to: customTo } : undefined,
+      );
+      setMetrics(data);
+      setErrorMessage("");
+      setLastSyncedAt(new Date());
+    } catch (error: unknown) {
+      setErrorMessage(error instanceof Error ? error.message : "Could not load dashboard data.");
+    } finally {
+      setLoadingKey(requestKey);
+    }
+  }, [period, customFrom, customTo, requestKey]);
 
-    let active = true;
+  useEffect(() => {
+    void fetchSummary();
+  }, [fetchSummary, retryCount]);
 
-    getDashboardSummary(period, period === "custom" ? { from: customFrom, to: customTo } : undefined)
-      .then((data) => {
-        if (!active) return;
-        setMetrics(data);
-        setErrorMessage("");
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setErrorMessage(
-          error instanceof Error ? error.message : "Could not load dashboard data.",
-        );
-      })
-      .finally(() => {
-        if (active) setLoadingKey(requestKey);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [period, customFrom, customTo, retryCount, requestKey]);
+  // Re-sync when any screen writes data, when the tab regains focus, and
+  // periodically while the tab is visible.
+  useAutoRefresh(fetchSummary, { intervalMs: 60_000 });
 
   const loading = loadingKey !== requestKey;
-  if (loading && !metrics) {
-    return (
-      <div className="erp-module dashboard-module">
-        <div style={{ padding: "48px 0", textAlign: "center", color: "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
-          <SpinnerIcon size={24} color="#0f766e" />
-          <span>Loading live terminal dashboard...</span>
+
+  /**
+   * Hero + tabs are always on screen, so the Targets tab stays reachable even
+   * when the operations summary itself fails to load.
+   */
+  const shell = (overview: ReactNode) => (
+    <div className="erp-module dashboard-module">
+      {/* The New Wash Entry action sits top-right where the eye lands first,
+          with the section tabs directly beneath it. */}
+      <div className="erp-card dashboard-hero">
+        <div className="dashboard-hero__top">
+          <div className="dashboard-hero__copy">
+            <strong>Tanker Wash Terminal</strong>
+            <span>Live operations, collections and monthly targets in one place.</span>
+          </div>
+          <Link
+            href="/wash-entries?action=new"
+            className="erp-btn erp-btn--primary dashboard-new-wash-action"
+          >
+            <PlusIcon size={18} />
+            <span>New Wash Entry</span>
+          </Link>
         </div>
+        {canViewTargets && (
+          <div className="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
+            {DASHBOARD_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`dashboard-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`dashboard-panel-${tab.id}`}
+                className={`dashboard-tab ${activeTab === tab.id ? "dashboard-tab--active" : ""}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
+      {canViewTargets && activeTab === "targets" ? (
+        <div
+          role="tabpanel"
+          id="dashboard-panel-targets"
+          aria-labelledby="dashboard-tab-targets"
+          className="dashboard-panel"
+        >
+          <MonthlyTargets />
+        </div>
+      ) : (
+        <div
+          role="tabpanel"
+          id="dashboard-panel-overview"
+          aria-labelledby="dashboard-tab-overview"
+          className="dashboard-panel"
+        >
+          {overview}
+        </div>
+      )}
+    </div>
+  );
+
+  if (loading && !metrics) {
+    return shell(
+      <div style={{ padding: "48px 0", textAlign: "center", color: "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
+        <SpinnerIcon size={24} color="#0f766e" />
+        <span>Loading live terminal dashboard...</span>
+      </div>,
     );
   }
 
   if (!metrics) {
-    return (
-      <div className="erp-module dashboard-module">
-        <div className="erp-alert erp-alert--danger" role="alert">
-          {errorMessage || "Failed to load dashboard data"}
-          <button type="button" className="erp-btn erp-btn--secondary" onClick={() => setRetryCount((count) => count + 1)} style={{ marginLeft: "12px" }}>
-            Retry
-          </button>
-        </div>
-      </div>
+    return shell(
+      <div className="erp-alert erp-alert--danger" role="alert">
+        {errorMessage || "Failed to load dashboard data"}
+        <button type="button" className="erp-btn erp-btn--secondary" onClick={() => setRetryCount((count) => count + 1)} style={{ marginLeft: "12px" }}>
+          Retry
+        </button>
+      </div>,
     );
   }
 
@@ -114,35 +190,8 @@ export default function Dashboard() {
       ? `${formatDate(customFrom)} - ${formatDate(customTo)}`
       : periodLabels[displayedPeriod];
 
-  return (
-    <div className="erp-module dashboard-module">
-      {/* Quick Operations — most-used actions, New Wash front and centre */}
-      <div className="erp-card" style={{ padding: "14px 16px", marginBottom: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-          <Link
-            href="/wash-entries?action=new"
-            className="erp-btn erp-btn--primary"
-            style={{ fontSize: "14px", padding: "11px 20px", boxShadow: "0 2px 8px rgba(15,118,110,0.25)" }}
-          >
-            <PlusIcon size={17} />
-            <span>New Wash Entry</span>
-          </Link>
-          <span style={{ width: "1px", height: "26px", background: "#e2e8f0" }} aria-hidden="true" />
-          <Link href="/customers" className="erp-btn erp-btn--secondary">
-            <PlusIcon size={14} /> <span>Add Customer</span>
-          </Link>
-          <Link href="/ledger" className="erp-btn erp-btn--secondary">
-            <LedgerIcon size={14} /> <span>Collect Payment</span>
-          </Link>
-          <Link href="/expenses" className="erp-btn erp-btn--secondary">
-            <ExpensesIcon size={14} /> <span>Record Expense</span>
-          </Link>
-          <Link href="/reports" className="erp-btn erp-btn--secondary">
-            <ReportsIcon size={14} /> <span>Reports</span>
-          </Link>
-        </div>
-      </div>
-
+  return shell(
+    <>
       {/* Period filter: presets plus a date-to-date range */}
       <div
         className="erp-card"
@@ -195,7 +244,21 @@ export default function Dashboard() {
               if (from && to) setPeriod("custom");
             }}
           />
-          {loading && <span style={{ fontSize: "12px", color: "#475569", paddingBottom: "8px" }}>Updating...</span>}
+          <button
+            type="button"
+            className="erp-btn erp-btn--secondary"
+            style={{ height: "38px" }}
+            onClick={() => setRetryCount((c) => c + 1)}
+            disabled={loading}
+            title="Refresh now"
+          >
+            {loading ? "Syncing..." : "Refresh"}
+          </button>
+          {!loading && lastSyncedAt && (
+            <span style={{ fontSize: "11.5px", color: "#94a3b8", paddingBottom: "11px" }}>
+              Synced {lastSyncedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+            </span>
+          )}
         </div>
       </div>
       {errorMessage && (
@@ -219,7 +282,7 @@ export default function Dashboard() {
         <KPICard
           title={`Wash Entries - ${periodLabel}`}
           value={metrics.todayWashEntries || 0}
-          subtitle="Wash entries recorded in this period"
+          subtitle="Entries created within the selected date range"
           icon={<WashEntriesIcon size={22} color="#0d9488" />}
           color="#0d9488"
         />
@@ -260,7 +323,7 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* Status Breakdown & Balances */}
+      {/* Washer performance and current balances */}
       <div
         style={{
           display: "grid",
@@ -269,49 +332,13 @@ export default function Dashboard() {
           marginBottom: 0,
         }}
       >
-        {/* Status Breakdown */}
-        <div className="erp-card" style={{ padding: "16px" }}>
-          <div style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: "10px", marginBottom: "12px" }}>
-            <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
-              Wash Status — {periodLabel}
-            </h3>
-          </div>
-          <p style={{ margin: "-4px 0 12px", fontSize: "12px", color: "#475569" }}>
-            Entries created in this period, grouped by their latest status. Each wash is counted once; delivered washes are not also counted as completed or booked.
-          </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            <StatusBar
-              label="Booked (Waiting)"
-              value={metrics.statuses?.booked || 0}
-              total={metrics.todayWashEntries || 0}
-              color="#3b82f6"
-            />
-            <StatusBar
-              label="Washing in Bay"
-              value={metrics.statuses?.washing || 0}
-              total={metrics.todayWashEntries || 0}
-              color="#f59e0b"
-            />
-            <StatusBar
-              label="Completed"
-              value={metrics.statuses?.completed || 0}
-              total={metrics.todayWashEntries || 0}
-              color="#10b981"
-            />
-            <StatusBar
-              label="Delivered & Invoiced"
-              value={metrics.statuses?.delivered || 0}
-              total={metrics.todayWashEntries || 0}
-              color="#8b5cf6"
-            />
-            <StatusBar
-              label="Cancelled"
-              value={metrics.statuses?.cancelled || 0}
-              total={metrics.todayWashEntries || 0}
-              color="#94a3b8"
-            />
-          </div>
-        </div>
+        <TopWashersCard
+          washers={metrics.topWashers}
+          unassignedWashes={metrics.unassignedWashes || 0}
+          periodWashes={metrics.todayWashEntries || 0}
+          periodLabel={periodLabel}
+          showRevenue={canSeePrices}
+        />
 
         {/* Account Balances */}
         <div className="erp-card" style={{ padding: "16px" }}>
@@ -335,9 +362,8 @@ export default function Dashboard() {
               icon={<BankAccountsIcon size={20} color="#2563eb" />}
             />
           </div>
-          <p style={{ margin: "10px 0 0", fontSize: "11.5px", lineHeight: 1.45, color: "#475569" }}>
-            Cash in hand = opening cash balance + recorded cash receipts + bank-to-cash transfers − cash outflows − cash-to-bank transfers.
-            A negative value means recorded outflows are higher than the opening balance plus inflows.
+          <p style={{ margin: "8px 0 0", fontSize: "11.5px", lineHeight: 1.45, color: "#475569" }}>
+            Cash in Hand is cumulative; Cash Received below is only for the selected period.
           </p>
           <div style={{ borderTop: "1px solid #e2e8f0", marginTop: "14px", paddingTop: "12px" }}>
             <h4 style={{ margin: "0 0 4px", fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
@@ -424,6 +450,147 @@ export default function Dashboard() {
             )}
           </div>
         </div> */}
+    </>,
+  );
+}
+
+/** Medal colours for the first three places; the rest use a neutral chip. */
+const RANK_STYLES = [
+  { background: "linear-gradient(135deg, #f59e0b, #fbbf24)", color: "#ffffff", bar: "#f59e0b" },
+  { background: "linear-gradient(135deg, #94a3b8, #cbd5e1)", color: "#ffffff", bar: "#94a3b8" },
+  { background: "linear-gradient(135deg, #b45309, #d97706)", color: "#ffffff", bar: "#b45309" },
+];
+const DEFAULT_RANK_STYLE = { background: "#f1f5f9", color: "#475569", bar: "#0d9488" };
+
+function initialsOf(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+function TopWashersCard({
+  washers,
+  unassignedWashes,
+  periodWashes,
+  periodLabel,
+  showRevenue,
+}: {
+  /** undefined when the backend predates this feature. */
+  washers: DashboardSummary["topWashers"];
+  unassignedWashes: number;
+  periodWashes: number;
+  periodLabel: string;
+  showRevenue: boolean;
+}) {
+  // A backend that never sent the field is a different problem from a period
+  // with no assigned washes, so say so instead of showing a misleading board.
+  const isUnsupported = washers === undefined;
+  const rows = washers ?? [];
+  // Bars are scaled against the leader, so the top washer always fills the row.
+  const leaderWashes = rows.reduce((max, w) => Math.max(max, w.washes), 0);
+  const totalWashes = rows.reduce((sum, w) => sum + w.washes, 0);
+
+  return (
+    <div className="erp-card top-washers" style={{ padding: "16px", marginBottom: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", borderBottom: "1px solid #f1f5f9", paddingBottom: "10px", marginBottom: "12px" }}>
+        <div>
+          <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+            Top Washers — {periodLabel}
+          </h3>
+          <p style={{ margin: "5px 0 0", fontSize: "12px", color: "#475569" }}>
+            Washes credited to each employee in this period. A team wash credits every member.
+          </p>
+        </div>
+        {rows.length > 0 && (
+          <div style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+            <strong style={{ display: "block", color: "#0f766e", fontSize: "17px", fontWeight: 800 }}>
+              {totalWashes}
+            </strong>
+            <span style={{ fontSize: "11px", color: "#64748b" }}>
+              credits · {rows.length} {rows.length === 1 ? "washer" : "washers"}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {rows.length > 0 ? (
+        <>
+          <ol className="top-washers__list">
+            {rows.map((washer, index) => {
+              const rank = RANK_STYLES[index] || DEFAULT_RANK_STYLE;
+              const share = totalWashes > 0 ? Math.round((washer.washes / totalWashes) * 100) : 0;
+              return (
+                <li key={washer.employeeId} className="top-washers__row">
+                  <span className="top-washers__rank" style={{ background: rank.background, color: rank.color }}>
+                    {index + 1}
+                  </span>
+                  <span className="top-washers__avatar" aria-hidden="true">
+                    {initialsOf(washer.name)}
+                  </span>
+                  <div className="top-washers__body">
+                    <div className="top-washers__line">
+                      <span className="top-washers__name" title={washer.name}>
+                        {washer.name}
+                        {washer.status === "inactive" && (
+                          <em className="top-washers__flag">inactive</em>
+                        )}
+                      </span>
+                      <strong className="top-washers__count">
+                        {washer.washes}
+                        <span> {washer.washes === 1 ? "wash" : "washes"}</span>
+                      </strong>
+                    </div>
+                    <div className="top-washers__track">
+                      <div
+                        className="top-washers__fill"
+                        style={{
+                          width: `${leaderWashes > 0 ? Math.max(6, (washer.washes / leaderWashes) * 100) : 0}%`,
+                          background: rank.bar,
+                        }}
+                      />
+                    </div>
+                    <div className="top-washers__meta">
+                      <span>{share}% of credited washes</span>
+                      {showRevenue && <span>{formatMoney(washer.revenue)} billed</span>}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {unassignedWashes > 0 && (
+            <p className="top-washers__note">
+              {unassignedWashes} {unassignedWashes === 1 ? "wash has" : "washes have"} no employee
+              assigned, so {unassignedWashes === 1 ? "it is" : "they are"} not counted above.
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="top-washers__empty">
+          {isUnsupported ? (
+            <>
+              <AlertTriangleIcon size={26} color="#d97706" />
+              <p>Leaderboard not available from the server.</p>
+              <span>
+                The backend is still running a build without the washer leaderboard. Restart or
+                redeploy it, then press Refresh.
+              </span>
+            </>
+          ) : (
+            <>
+              <EmployeesIcon size={26} color="#94a3b8" />
+              <p>No washes with an assigned employee for {periodLabel.toLowerCase()}.</p>
+              <span>
+                {unassignedWashes > 0
+                  ? `${unassignedWashes} ${unassignedWashes === 1 ? "wash in this period has" : "washes in this period have"} no washer selected. Open the wash entry, pick the employee who did it, and they will be ranked here.`
+                  : periodWashes > 0
+                    ? `The ${periodWashes === 1 ? "only wash" : `${periodWashes} washes`} in this period ${periodWashes === 1 ? "is" : "are"} cancelled, and cancelled washes are never credited.`
+                    : "No washes recorded in this period yet. Assign an employee while creating a wash entry to rank them here."}
+              </span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -546,7 +713,7 @@ function TrendChart({
                       title={`${point.label}: collections ₹${point.collections.toLocaleString("en-IN")}`}
                       style={{
                         width: "min(10px, 42%)",
-                        height: `${collectionHeight}%`,
+                        height: `${collectionHeight}px`,
                         minHeight: point.collections > 0 ? "2px" : 0,
                         background: "#0f766e",
                         borderRadius: "3px 3px 0 0",
@@ -556,7 +723,7 @@ function TrendChart({
                       title={`${point.label}: expenses ₹${point.expenses.toLocaleString("en-IN")}`}
                       style={{
                         width: "min(10px, 42%)",
-                        height: `${expenseHeight}%`,
+                        height: `${expenseHeight}px`,
                         minHeight: point.expenses > 0 ? "2px" : 0,
                         background: "#f59e0b",
                         borderRadius: "3px 3px 0 0",
@@ -654,57 +821,6 @@ function KPICard({
         >
           {icon}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function StatusBar({
-  label,
-  value,
-  total,
-  color,
-}: {
-  label: string;
-  value: number;
-  total: number;
-  color: string;
-}) {
-  const percentage = total > 0 ? (value / total) * 100 : 0;
-
-  return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          marginBottom: "4px",
-          fontSize: "12px",
-          color: "#334155",
-        }}
-      >
-        <span>{label}</span>
-        <span style={{ fontWeight: 600, color: "#0f172a" }}>
-          {value}{total > 0 && ` / ${total}`}
-        </span>
-      </div>
-      <div
-        style={{
-          height: "6px",
-          background: "#e2e8f0",
-          borderRadius: "4px",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            height: "100%",
-            background: color,
-            width: `${percentage}%`,
-            transition: "width 0.3s ease",
-            borderRadius: "4px",
-          }}
-        />
       </div>
     </div>
   );
