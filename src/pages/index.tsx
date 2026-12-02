@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { getDashboardSummary, type DashboardSummary, type DashboardPeriod } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { useAuth } from "@/lib/auth-context";
 import ErpSelect, { type SelectOption } from "@/components/common/ErpSelect";
 import ErpDateRange from "@/components/common/ErpDateRange";
 import MonthlyTargets from "@/components/dashboard/MonthlyTargets";
+import TankerWashHeroIllustration from "@/components/dashboard/TankerWashHeroIllustration";
 import ErpSkeleton, {
   ErpCardSkeleton,
   ErpChartSkeleton,
@@ -21,7 +21,6 @@ import {
   ExpensesIcon,
   LedgerIcon,
   PlusIcon,
-  ReturnsIcon,
   WashEntriesIcon,
 } from "@/components/common/Icons";
 
@@ -135,14 +134,7 @@ export default function Dashboard() {
       <div className="erp-card dashboard-hero">
         <div className="dashboard-hero__top">
           <div className="dashboard-hero__identity">
-            <Image
-              className="dashboard-hero__illustration"
-              src="/tanker-wash-hero.svg"
-              alt="Tanker truck being washed with water jets"
-              width={240}
-              height={98}
-              priority
-            />
+            <TankerWashHeroIllustration className="dashboard-hero__illustration" />
             <div className="dashboard-hero__copy">
               <strong>Tanker Wash Terminal</strong>
               <span>Live operations, collections and monthly targets in one place.</span>
@@ -316,15 +308,6 @@ export default function Dashboard() {
           color="#10b981"
           href="/wash-entries"
           linkHint="Open Wash Entries"
-        />
-        <KPICard
-          title={`Cancellations - ${periodLabel}`}
-          value={metrics.statuses?.cancelled || 0}
-          subtitle="Wash entries cancelled in this period"
-          icon={<ReturnsIcon size={22} color="#f97316" />}
-          color="#f97316"
-          href="/returns"
-          linkHint="Open Cancellations"
         />
         <KPICard
           title={`Collections - ${periodLabel}`}

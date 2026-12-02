@@ -1,7 +1,7 @@
 export interface StatItem {
   label: string;
   value: string | number;
-  color?: "active" | "inactive" | "teal" | "default";
+  color?: "active" | "inactive" | "teal" | "danger" | "default";
 }
 
 interface ErpStatsGridProps {
@@ -18,6 +18,7 @@ export default function ErpStatsGrid({ stats }: ErpStatsGridProps) {
         if (stat.color === "active") colorClass = "erp-stat-value--active";
         else if (stat.color === "inactive") colorClass = "erp-stat-value--inactive";
         else if (stat.color === "teal") colorClass = "erp-stat-value--teal";
+        else if (stat.color === "danger") colorClass = "erp-stat-value--danger";
 
         return (
           <div key={idx} className="erp-stat-card">

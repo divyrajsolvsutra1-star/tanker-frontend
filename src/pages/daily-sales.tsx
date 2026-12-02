@@ -145,6 +145,7 @@ export default function DailySalesPage() {
   );
 
   const creditAmount = totalSales - collectedAmount;
+  const cancelledCount = entries.filter((entry) => String(entry.status) === "cancelled").length;
   const periodLabel =
     !tableDateRange.from && !tableDateRange.to
       ? "ALL DATES"
@@ -154,6 +155,7 @@ export default function DailySalesPage() {
 
   const stats = [
     { label: `WASHES ${periodLabel}`, value: liveEntries.length },
+    { label: "CANCELLED", value: cancelledCount, color: "danger" as const },
     // Money tiles are hidden from no-price roles (e.g. washers).
     ...(canSeePrices
       ? [
