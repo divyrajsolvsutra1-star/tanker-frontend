@@ -216,23 +216,31 @@ main.app-layout {
 
 /* Pinned entry (Wash Entries): kept visible even against the active item. */
 .sidebar-link--highlight {
-  color: #ffffff;
+  color: #5eead4;
   font-weight: 700;
-  background: #0f766e;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.35);
+  background: transparent;
+  border: 1px solid rgba(45, 212, 191, 0.55);
 }
 
 .sidebar-link--highlight:hover {
-  background: rgba(13, 148, 136, 0.28);
+  background: #0f766e;
   color: #ffffff;
+  animation: pinned-wash-entry-glow 2.8s ease-in-out infinite;
 }
 
 .sidebar-link--highlight.active {
   background: linear-gradient(110deg, #0f766e, #0f9f91);
   border-color: #5eead4;
   color: #ffffff;
-  box-shadow: 0 0 0 1px rgba(94, 234, 212, 0.18), 0 4px 14px rgba(20, 184, 166, 0.28);
+}
+
+.sidebar-link--highlight.active:hover {
+  animation: pinned-wash-entry-glow 2.8s ease-in-out infinite;
+}
+
+.sidebar-link--highlight:focus-visible {
+  outline: 2px solid #99f6e4;
+  outline-offset: 3px;
 }
 
 .sidebar-link--highlight.active::before {
@@ -244,6 +252,22 @@ main.app-layout {
   border-radius: 999px;
   background: #a7f3d0;
   content: "";
+}
+
+@keyframes pinned-wash-entry-glow {
+  0%,
+  100% {
+    box-shadow: 0 2px 8px rgba(15, 118, 110, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.16), 0 4px 14px rgba(20, 184, 166, 0.38);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-link--highlight:hover {
+    animation: none;
+  }
 }
 
 .sidebar-icon {
