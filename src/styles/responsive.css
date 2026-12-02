@@ -371,6 +371,35 @@ body,
     text-align: left !important;
   }
 
+  /* Date-to-Date range inputs align side-by-side cleanly on one row */
+  .erp-date-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .erp-date-range--labelled {
+    align-items: end;
+  }
+
+  .erp-date-range__field {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .erp-date-range .erp-datepicker-trigger {
+    padding: 0 8px;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .erp-date-range .erp-datepicker-text-input {
+    font-size: 12px;
+    letter-spacing: 0.1px;
+  }
+
   .erp-alert {
     flex-wrap: wrap;
     font-size: 12px;
