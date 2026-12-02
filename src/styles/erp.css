@@ -4132,3 +4132,205 @@ textarea.erp-input,
   height: 34px;
   padding: 4px 10px;
 }
+
+/* =========================================================================
+   UI POLISH PASS
+   One palette, one set of radii, one focus ring. Everything below overrides
+   the older one-off values so screens stop drifting apart.
+   ========================================================================= */
+:root {
+  --brand: #0f766e;
+  --brand-dark: #115e59;
+  --brand-soft: #f0fdfa;
+  --brand-ring: rgba(15, 118, 110, 0.14);
+
+  --surface: #ffffff;
+  --surface-sunken: #f7f9fc;
+  --line: #e4e9f0;
+  --line-strong: #cfd8e3;
+
+  --ink: #0f172a;
+  --ink-soft: #475569;
+  --ink-muted: #7b8794;
+
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --control-h: 38px;
+}
+
+/* ---- Page rhythm ---- */
+.page-container {
+  padding: 22px 26px 56px;
+}
+
+.erp-module {
+  gap: 18px;
+}
+
+/* ---- Page header ---- */
+.erp-module__header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.erp-title {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.erp-subtitle {
+  color: var(--ink-soft);
+  font-size: 13px;
+  margin: 0;
+}
+
+/* ---- Cards ---- */
+.erp-card {
+  border-color: var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* ---- Stat tiles ---- */
+.erp-stats-grid {
+  gap: 12px;
+}
+
+.erp-stat-card {
+  position: relative;
+  gap: 6px;
+  padding: 14px 16px 15px;
+  border-color: var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+/* A hairline of brand colour so a row of tiles reads as one band. */
+.erp-stat-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--brand);
+  opacity: 0.85;
+}
+
+.erp-stat-label {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  margin-bottom: 0;
+}
+
+.erp-stat-value {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* ---- Controls: one height, one radius, one focus ring ---- */
+.erp-input,
+.erp-select-trigger,
+.erp-multiselect__trigger,
+.erp-datepicker-trigger,
+.erp-search-input,
+.erp-toolbar__btn {
+  border-radius: var(--radius-sm);
+  border-color: var(--line-strong);
+}
+
+.erp-input:focus,
+.erp-input:focus-visible,
+.erp-search-input:focus,
+.erp-select-trigger:focus,
+.erp-select-trigger--open,
+.erp-multiselect__trigger--open,
+.erp-datepicker-trigger:focus,
+.erp-datepicker-trigger--open,
+.erp-datepicker-trigger--input:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-ring);
+  outline: none;
+}
+
+.erp-btn {
+  border-radius: var(--radius-sm);
+}
+
+.erp-btn:focus-visible,
+.erp-toolbar__btn:focus-visible,
+.data-table-pagination__btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* ---- Section heading: icon chip + title + rule ---- */
+.erp-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 2px;
+}
+
+.erp-section-head__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid #ccece7;
+}
+
+.erp-section-head__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.erp-section-head__rule {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* ---- Dashboard ---- */
+.dashboard-filter-card {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+}
+
+.dashboard-panel__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* KPI tiles: the metric colour reads as a top edge rather than a side bar. */
+.erp-kpi-card {
+  border-radius: var(--radius);
+  border-color: var(--line);
+}
+
+.erp-kpi-card__hint {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #e2e8f0;
+}

@@ -224,16 +224,7 @@ export default function Dashboard() {
     <>
       {/* Period filter: presets plus a date-to-date range */}
       <div
-        className="erp-card"
-        style={{
-          padding: "12px 16px",
-          marginBottom: 0,
-          display: "flex",
-          alignItems: "flex-end",
-          justifyContent: "space-between",
-          gap: "12px",
-          flexWrap: "wrap",
-        }}
+        className="erp-card dashboard-filter-card"
       >
         <div>
           <span style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#0f172a", marginBottom: "4px" }}>
@@ -383,8 +374,8 @@ export default function Dashboard() {
 
         {/* Account Balances */}
         <div className="erp-card" style={{ padding: "16px" }}>
-          <div style={{ borderBottom: "1px solid #f1f5f9", paddingBottom: "10px", marginBottom: "12px" }}>
-            <h3 style={{ margin: 0, fontSize: "14px", fontWeight: 700, color: "#0f172a" }}>
+          <div className="dashboard-panel__title">
+            <h3 style={{ margin: 0 }}>
               Cash & Bank Liquidity
             </h3>
           </div>
