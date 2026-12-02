@@ -734,6 +734,21 @@ export default function WashEntriesPage() {
     [customers]
   );
 
+  const activeVehicleWashes = useMemo(() => {
+    const activeStatuses = new Set(["booked", "washing", "completed"]);
+    return new Map(
+      items
+        .filter((entry) => activeStatuses.has(String(entry.status || "").toLowerCase()))
+        .map((entry) => {
+          const vehicle = entry.vehicleId as { _id?: string } | string | undefined;
+          const vehicleId =
+            vehicle && typeof vehicle === "object" ? String(vehicle._id || "") : String(vehicle || "");
+          return [vehicleId, String(entry.status || "").toLowerCase()] as const;
+        })
+        .filter(([vehicleId]) => Boolean(vehicleId)),
+    );
+  }, [items]);
+
   const vehicleOptions = useMemo(() => {
     const list = form.customerId
       ? vehicles.filter((v) => {
@@ -751,9 +766,20 @@ export default function WashEntriesPage() {
       const parts = [String(v.vehicleNumber)];
       if (owner) parts.push(owner);
       if (v.driverName) parts.push(`Driver: ${String(v.driverName)}`);
-      return { value: String(v._id), label: parts.join(" · ") };
+      const activeStatus = activeVehicleWashes.get(String(v._id));
+      if (activeStatus) {
+        parts.push(
+          activeStatus === "completed" ? "Ready for delivery" : `${activeStatus} in wash`,
+        );
+      }
+      return {
+        value: String(v._id),
+        label: parts.join(" · "),
+        disabled: Boolean(activeStatus),
+        note: activeStatus ? "Unavailable until delivered or cancelled" : undefined,
+      };
     });
-  }, [vehicles, form.customerId]);
+  }, [vehicles, form.customerId, activeVehicleWashes]);
 
   const washTypeOptions = useMemo(
     () =>

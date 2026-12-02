@@ -5,6 +5,8 @@ import { CheckIcon, ChevronDownIcon, SearchIcon, PlusIcon } from "@/components/c
 export interface SelectOption {
   value: string;
   label: string;
+  disabled?: boolean;
+  note?: string;
 }
 interface ErpSelectProps {
   id?: string;
@@ -277,12 +279,17 @@ const filteredOptions = useMemo(() => {
                 return (
                   <div
                     key={opt.value}
-                    className={`erp-select-option ${isSelected ? "selected" : ""}`}
-                    onClick={() => handleSelect(opt.value)}
+                    className={`erp-select-option ${isSelected ? "selected" : ""} ${opt.disabled ? "erp-select-option--disabled" : ""}`}
+                    onClick={() => {
+                      if (!opt.disabled) handleSelect(opt.value);
+                    }}
                     role="option"
                     aria-selected={isSelected}
+                    aria-disabled={opt.disabled || undefined}
+                    title={opt.note || opt.label}
                   >
                     <span title={opt.label}>{opt.label}</span>
+                    {opt.note && <small className="erp-select-option__note">{opt.note}</small>}
                     {isSelected && <CheckIcon size={14} className="erp-select-check" />}
                   </div>
                 );
