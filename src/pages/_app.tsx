@@ -1,5 +1,6 @@
 import "@/styles/globals.css";
 import "@/styles/erp.css";
+import "@/styles/tanker-hero.css";
 import "react-toastify/dist/ReactToastify.css";
 import { useEffect } from "react";
 import type { AppProps } from "next/app";

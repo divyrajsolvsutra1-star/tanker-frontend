@@ -39,7 +39,7 @@ export default function QuickEmployeeModal({
   const [mobileNumber, setMobileNumber] = useState("");
   const [address, setAddress] = useState("");
   const [details, setDetails] = useState("");
-  const [monthlySalary, setMonthlySalary] = useState<number | string>(0);
+  const [monthlySalary, setMonthlySalary] = useState<number | string>("");
   const [status, setStatus] = useState("active");
   const [loginEmailOverride, setLoginEmailOverride] = useState<string | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
@@ -54,7 +54,7 @@ export default function QuickEmployeeModal({
     setMobileNumber("");
     setAddress("");
     setDetails("");
-    setMonthlySalary(0);
+    setMonthlySalary("");
     setStatus("active");
     setTemporaryPassword("");
     setShowPassword(false);
@@ -125,30 +125,39 @@ export default function QuickEmployeeModal({
     }
 
     const mob = mobileNumber.trim();
-    if (mob && !/^[6-9]\d{9}$/.test(mob)) {
+    if (!mob) {
+      errs.mobileNumber = "Mobile number is required.";
+    } else if (!/^[6-9]\d{9}$/.test(mob)) {
       errs.mobileNumber = "Enter a valid 10-digit mobile number (starting 6-9).";
     }
 
     const email = loginEmail.trim().toLowerCase();
     const password = temporaryPassword;
+    if (String(monthlySalary).trim() === "") {
+      errs.monthlySalary = "Monthly salary is required.";
+    } else if (!Number.isFinite(Number(monthlySalary)) || Number(monthlySalary) < 0) {
+      errs.monthlySalary = "Enter a valid monthly salary.";
+    }
+
+    if (!status) {
+      errs.status = "Status is required.";
+    }
 
     if (canCreateEmployeeLogin) {
-      if (email) {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          errs.loginEmail = "Enter a valid login email address.";
-        } else if (accounts.some((account) => account.email.toLowerCase() === email)) {
-          errs.loginEmail = "This email is already used by another account.";
-        }
-      } else if (password) {
-        errs.loginEmail = "Login email is required when setting a password.";
+      if (!email) {
+        errs.loginEmail = "Login ID is required.";
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errs.loginEmail = "Enter a valid login email address.";
+      } else if (accounts.some((account) => account.email.toLowerCase() === email)) {
+        errs.loginEmail = "This email is already used by another account.";
       }
 
-      if (password) {
-        if (password.length < 6 || password.length > 128) {
-          errs.temporaryPassword = "Login password must be between 6 and 128 characters.";
-        } else if (status === "inactive") {
-          errs.temporaryPassword = "An employee must be active before creating a login.";
-        }
+      if (!password) {
+        errs.temporaryPassword = "Login password is required.";
+      } else if (password.length < 6 || password.length > 128) {
+        errs.temporaryPassword = "Login password must be between 6 and 128 characters.";
+      } else if (status === "inactive") {
+        errs.temporaryPassword = "An employee must be active before creating a login.";
       }
     }
 
@@ -165,7 +174,7 @@ export default function QuickEmployeeModal({
         mobileNumber: mob || undefined,
         address: address.trim() || undefined,
         details: details.trim() || undefined,
-        monthlySalary: Number(monthlySalary || 0),
+        monthlySalary: Number(monthlySalary),
         status,
       };
 
@@ -257,11 +266,12 @@ export default function QuickEmployeeModal({
               </div>
 
               <div className={`erp-field-group ${fieldErrors.mobileNumber ? "erp-field-group--error" : ""}`}>
-                <label>Mobile Number (10 Digits)</label>
+                <label>Mobile Number (10 Digits) <span className="erp-required-star">*</span></label>
                 <input
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
+                  required
                   className={`erp-input ${fieldErrors.mobileNumber ? "erp-input--error" : ""}`}
                   placeholder="e.g. 9825123456"
                   value={mobileNumber}
@@ -277,15 +287,22 @@ export default function QuickEmployeeModal({
               </div>
 
               <div className="erp-field-group">
-                <label>Monthly Salary (₹)</label>
+                <label>Monthly Salary (₹) <span className="erp-required-star">*</span></label>
                 <input
                   type="number"
                   min="0"
-                  className="erp-input"
+                  required
+                  className={`erp-input ${fieldErrors.monthlySalary ? "erp-input--error" : ""}`}
                   placeholder="0"
                   value={monthlySalary}
-                  onChange={(e) => setMonthlySalary(e.target.value)}
+                  onChange={(e) => {
+                    setMonthlySalary(e.target.value);
+                    clearFieldError("monthlySalary");
+                  }}
                 />
+                {fieldErrors.monthlySalary && (
+                  <span className="erp-field-error-msg">{fieldErrors.monthlySalary}</span>
+                )}
               </div>
 
               <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
@@ -313,31 +330,37 @@ export default function QuickEmployeeModal({
               </div>
 
               <div className="erp-field-group">
-                <label>Status</label>
+                <label>Status <span className="erp-required-star">*</span></label>
                 <ErpSelect
                   value={status}
                   options={statusOptions}
                   onChange={(val) => {
                     setStatus(val);
                     clearFieldError("temporaryPassword");
+                    clearFieldError("status");
                   }}
+                  required
                   showQuickAddButton={false}
                 />
+                {fieldErrors.status && (
+                  <span className="erp-field-error-msg">{fieldErrors.status}</span>
+                )}
               </div>
 
               {canCreateEmployeeLogin && (
                 <>
                   <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
                     <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
-                      Leave the password blank to register the employee without an app login.
+                      A login ID and password are required to register this employee.
                     </span>
                   </div>
 
                   <div className={`erp-field-group ${fieldErrors.loginEmail ? "erp-field-group--error" : ""}`}>
-                    <label>Login Email</label>
+                    <label>Login ID (Email) <span className="erp-required-star">*</span></label>
                     <input
                       type="email"
                       maxLength={254}
+                      required
                       className={`erp-input ${fieldErrors.loginEmail ? "erp-input--error" : ""}`}
                       placeholder="e.g. suresh.kumar@tanker.local"
                       value={loginEmail}
@@ -353,12 +376,13 @@ export default function QuickEmployeeModal({
                   </div>
 
                   <div className={`erp-field-group ${fieldErrors.temporaryPassword ? "erp-field-group--error" : ""}`}>
-                    <label>Login Password</label>
+                    <label>Login Password <span className="erp-required-star">*</span></label>
                     <div style={{ position: "relative" }}>
                       <input
                         type={showPassword ? "text" : "password"}
                         minLength={6}
                         maxLength={128}
+                        required
                         className={`erp-input ${fieldErrors.temporaryPassword ? "erp-input--error" : ""}`}
                         placeholder="6-128 characters"
                         value={temporaryPassword}

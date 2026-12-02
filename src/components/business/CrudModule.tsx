@@ -56,7 +56,10 @@ export type CrudField = {
   getInitialValue?: (record: Record<string, unknown>) => string | number | undefined;
   validationMessage?: string;
   visibleWhen?: (formValues: Record<string, string | number>) => boolean;
-  requiredWhen?: (formValues: Record<string, string | number>) => boolean;
+  requiredWhen?: (
+    formValues: Record<string, string | number>,
+    editingId: string | null,
+  ) => boolean;
   updateValues?: (
     value: string | number,
     formValues: Record<string, string | number>,
@@ -346,7 +349,7 @@ export default function CrudModule({
       if (f.visibleWhen && !f.visibleWhen(form)) return;
       const val = form[f.name];
       const isEmpty = val === undefined || val === null || String(val).trim() === "";
-      if ((f.required || f.requiredWhen?.(form)) && isEmpty) {
+      if ((f.required || f.requiredWhen?.(form, editing)) && isEmpty) {
         errors[f.name] = `${f.label} is required. Please fill this field.`;
         return;
       }
@@ -693,7 +696,8 @@ export default function CrudModule({
               {fields.map((field) => {
                 if (field.visibleWhen && !field.visibleWhen(form)) return null;
                 const hasErr = Boolean(fieldErrors[field.name]);
-                const isRequired = field.required || field.requiredWhen?.(form) || false;
+                const isRequired =
+                  field.required || field.requiredWhen?.(form, editing) || false;
                 return (
                   <div
                     key={field.name}

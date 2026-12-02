@@ -43,18 +43,10 @@ const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
   { id: "targets", label: "Monthly Targets & Achievement" },
 ];
 
-/** The dashboard's shape while it loads: filters, KPI tiles, panels, chart. */
+/** The dashboard's shape while it loads: KPI tiles, panels, chart. */
 function DashboardLoadingSkeleton() {
   return (
     <div className="dashboard-skeleton" role="status" aria-label="Loading dashboard data">
-      <div className="erp-card dashboard-skeleton__filters">
-        <div style={{ display: "grid", gap: "8px" }}>
-          <ErpSkeleton height={16} width="42%" />
-          <ErpSkeleton height={12} width="76%" />
-        </div>
-        <ErpSkeleton height={38} radius={8} />
-      </div>
-
       <ErpCardSkeleton count={6} />
 
       <div className="dashboard-skeleton__panels">
@@ -88,8 +80,6 @@ export default function Dashboard() {
   const [customTo, setCustomTo] = useState("");
   const [retryCount, setRetryCount] = useState(0);
 
-  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
-
   // A unique key for the window currently requested; the dashboard is "loading"
   // until the response for this exact key arrives.
   const requestKey =
@@ -105,7 +95,6 @@ export default function Dashboard() {
       );
       setMetrics(data);
       setErrorMessage("");
-      setLastSyncedAt(new Date());
     } catch (error: unknown) {
       setErrorMessage(error instanceof Error ? error.message : "Could not load dashboard data.");
     } finally {
@@ -133,37 +122,88 @@ export default function Dashboard() {
           with the section tabs directly beneath it. */}
       <div className="erp-card dashboard-hero">
         <div className="dashboard-hero__top">
-          <div className="dashboard-hero__identity">
-            <TankerWashHeroIllustration className="dashboard-hero__illustration" />
+          <div className="dashboard-hero__header-row">
             <div className="dashboard-hero__copy">
               <strong>Tanker Wash Terminal</strong>
               <span>Live operations, collections and monthly targets in one place.</span>
             </div>
+            <Link
+              href="/wash-entries?action=new"
+              className="erp-btn erp-btn--primary dashboard-new-wash-action"
+            >
+              <PlusIcon size={18} />
+              <span>New Wash Entry</span>
+            </Link>
           </div>
-          <Link
-            href="/wash-entries?action=new"
-            className="erp-btn erp-btn--primary dashboard-new-wash-action"
-          >
-            <PlusIcon size={18} />
-            <span>New Wash Entry</span>
-          </Link>
+          <TankerWashHeroIllustration />
         </div>
-        {canViewTargets && (
-          <div className="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
-            {DASHBOARD_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                id={`dashboard-tab-${tab.id}`}
-                aria-selected={activeTab === tab.id}
-                aria-controls={`dashboard-panel-${tab.id}`}
-                className={`dashboard-tab ${activeTab === tab.id ? "dashboard-tab--active" : ""}`}
-                onClick={() => setActiveTab(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
+        {(canViewTargets || activeTab === "overview") && (
+          <div className="dashboard-hero__bar">
+            {canViewTargets && (
+              <div className="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
+                {DASHBOARD_TABS.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`dashboard-tab-${tab.id}`}
+                    aria-selected={activeTab === tab.id}
+                    aria-controls={`dashboard-panel-${tab.id}`}
+                    className={`dashboard-tab ${activeTab === tab.id ? "dashboard-tab--active" : ""}`}
+                    onClick={() => setActiveTab(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {(!canViewTargets || activeTab === "overview") && (
+              <div className="dashboard-hero__filters" aria-label="Dashboard date range filter">
+                <div className="dashboard-hero__preset">
+                  <ErpSelect
+                    id="dashboard-period"
+                    className="dashboard-period-select"
+                    value={period}
+                    options={DASHBOARD_PERIOD_OPTIONS}
+                    placeholder={period === "custom" ? "Custom Range" : "Select period"}
+                    searchable={false}
+                    onChange={(value) => {
+                      if (value === "custom") setPeriod("custom");
+                      else if (isPreset(value)) {
+                        setPeriod(value);
+                        setCustomFrom("");
+                        setCustomTo("");
+                      }
+                    }}
+                  />
+                </div>
+                <ErpDateRange
+                  showLabels={false}
+                  from={customFrom}
+                  to={customTo}
+                  onChange={({ from, to }) => {
+                    setCustomFrom(from);
+                    setCustomTo(to);
+                    if (from && to) setPeriod("custom");
+                  }}
+                />
+                    {(customFrom || customTo || period !== "today") && (
+                  <button
+                    type="button"
+                    className="erp-btn erp-btn--secondary dashboard-hero__clear"
+                    onClick={() => {
+                      setCustomFrom("");
+                      setCustomTo("");
+                      setPeriod("today");
+                    }}
+                    title="Clear selected dates and reset to Today"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -225,54 +265,6 @@ export default function Dashboard() {
 
   return shell(
     <>
-      <div
-        className="erp-card dashboard-filter-card"
-      >
-        <div>
-          <span style={{ display: "block", fontSize: "13px", fontWeight: 700, color: "#0f172a", marginBottom: "4px" }}>
-            Showing: {periodLabel}
-          </span>
-          <span style={{ fontSize: "12.5px", color: "#475569" }}>
-            Pick a preset, or choose a Custom Range with the From / To dates.
-          </span>
-        </div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: "10px", flexWrap: "wrap" }}>
-          <div style={{ minWidth: "160px" }}>
-            <label style={{ display: "block", fontSize: "11px", fontWeight: 600, color: "#64748b", marginBottom: "3px" }}>Preset</label>
-            <ErpSelect
-              id="dashboard-period"
-              className="dashboard-period-select"
-              value={period}
-              options={DASHBOARD_PERIOD_OPTIONS}
-              searchable={false}
-              onChange={(value) => {
-                if (value === "custom") setPeriod("custom");
-                else if (isPreset(value)) {
-                  setPeriod(value);
-                  setCustomFrom("");
-                  setCustomTo("");
-                }
-              }}
-            />
-          </div>
-          {/* Date-to-date sits right beside the preset dropdown; typing a range
-              switches the dashboard to that custom window automatically. */}
-          <ErpDateRange
-            from={customFrom}
-            to={customTo}
-            onChange={({ from, to }) => {
-              setCustomFrom(from);
-              setCustomTo(to);
-              if (from && to) setPeriod("custom");
-            }}
-          />
-          {!loading && lastSyncedAt && (
-            <span style={{ fontSize: "11.5px", color: "#94a3b8", paddingBottom: "11px" }}>
-              Synced {lastSyncedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
-            </span>
-          )}
-        </div>
-      </div>
       {errorMessage && (
         <div className="erp-alert erp-alert--danger" role="alert" style={{ marginBottom: "18px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
           <span>{errorMessage}</span>

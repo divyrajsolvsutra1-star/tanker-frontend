@@ -44,6 +44,7 @@ export default function EmployeesPage() {
       name: "mobileNumber",
       label: "Mobile",
       type: "tel",
+      required: true,
       inputMode: "numeric",
       maxLength: 10,
       pattern: "[6-9][0-9]{9}",
@@ -54,10 +55,14 @@ export default function EmployeesPage() {
       ? [
           {
             name: "loginEmail",
-            label: "Login Email",
+            label: "Login ID (Email)",
             type: "email",
             maxLength: 254,
             formOnly: true,
+            requiredWhen: (
+              _values: Record<string, string | number>,
+              editingId: string | null,
+            ) => !editingId,
             autoGenerateFrom: "name",
             generateValue: (name: string) => makeEmployeeEmail(name, accounts),
             getInitialValue: (record: Record<string, unknown>) => {
@@ -102,11 +107,15 @@ export default function EmployeesPage() {
           },
           {
             name: "temporaryPassword",
-            label: "Update Password",
+            label: "Login Password",
             type: "password",
             minLength: 6,
             maxLength: 128,
             formOnly: true,
+            requiredWhen: (
+              _values: Record<string, string | number>,
+              editingId: string | null,
+            ) => !editingId,
           
             validate: (
               value: string | number | undefined,
@@ -134,10 +143,17 @@ export default function EmployeesPage() {
         ]
       : []),
     { name: "details", label: "Employee Details" },
-    { name: "monthlySalary", label: "Monthly Salary", type: "number", min: 0 },
+    {
+      name: "monthlySalary",
+      label: "Monthly Salary",
+      type: "number",
+      min: 0,
+      required: true,
+    },
     {
       name: "status",
       label: "Status",
+      required: true,
       options: [
         { value: "active", label: "Active" },
         { value: "inactive", label: "Inactive" },
