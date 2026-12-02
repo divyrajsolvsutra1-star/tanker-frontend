@@ -10,13 +10,21 @@ export default function ErpStatusBadge({
   label,
 }: ErpStatusBadgeProps) {
   if (type === "status") {
+    const normalizedStatus = String(status).toLowerCase();
     const isAct =
       status === true ||
-      String(status).toLowerCase() === "active" ||
-      String(status).toLowerCase() === "completed";
+      normalizedStatus === "active" ||
+      normalizedStatus === "completed";
+    const statusClass = ["booked", "washing", "completed", "delivered", "cancelled"].includes(
+      normalizedStatus,
+    )
+      ? `erp-status--${normalizedStatus}`
+      : isAct
+        ? "erp-status--active"
+        : "erp-status--inactive";
 
     return (
-      <span className={`erp-status-pill ${isAct ? "erp-status--active" : "erp-status--inactive"}`}>
+      <span className={`erp-status-pill ${statusClass}`}>
         <span className="erp-status-dot" aria-hidden="true" />
         {label || (isAct ? "Active" : "Inactive")}
       </span>

@@ -15,7 +15,6 @@ import {
   KeyIcon,
   LockIcon,
   PlusIcon,
-  RefreshIcon,
   XIcon,
 } from "@/components/common/Icons";
 import {
@@ -33,8 +32,9 @@ import {
 } from "@/lib/api";
 import type { RolePermissionSet, UserRecord, UserRole } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 
 type EmployeeAccountOption = {
   _id: string;
@@ -59,6 +59,10 @@ export default function UsersPage() {
   const [role, setRole] = useState<UserRole>("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [roleFilterDraft, setRoleFilterDraft] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilterDraft, setStatusFilterDraft] = useState("all");
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activationUrl, setActivationUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -77,6 +81,7 @@ export default function UsersPage() {
   const [editShowPassword, setEditShowPassword] = useState(false);
   const [editError, setEditError] = useState("");
   const [isSavingUser, setIsSavingUser] = useState(false);
+  const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
   const [passwordUser, setPasswordUser] = useState<UserRecord | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState("");
   const [resetShowPassword, setResetShowPassword] = useState(false);
@@ -128,6 +133,10 @@ export default function UsersPage() {
   useEffect(() => {
     void Promise.resolve().then(loadUsers);
   }, [loadUsers]);
+
+  // No manual Refresh button: this screen re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(loadUsers, { intervalMs: 0 });
 
   async function handleCreateEmployeeLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -406,16 +415,29 @@ export default function UsersPage() {
 
   // Filtered users
   const filteredUsers = useMemo(() => {
-    if (!search) return users;
-    const q = search.toLowerCase();
-    return users.filter(
-      (u) =>
+    const q = search.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter !== "all" && u.role !== roleFilter) return false;
+      if (statusFilter !== "all" && u.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
         u.displayName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
-          u.employeeName?.toLowerCase().includes(q) ||
-        roleName(u.role).toLowerCase().includes(q),
-    );
-  }, [users, search, roleName]);
+        u.employeeName?.toLowerCase().includes(q) ||
+        roleName(u.role).toLowerCase().includes(q)
+      );
+    });
+  }, [users, search, roleName, roleFilter, statusFilter]);
+
+  const roleFilterOptions = useMemo<SelectOption[]>(() => {
+    const availableRoles = ownerRole && !roles.some((item) => item.role === ownerRole.role)
+      ? [{ role: ownerRole.role, name: ownerRole.name }]
+      : roles;
+    return [
+      { value: "all", label: "All roles" },
+      ...availableRoles.map((item) => ({ value: item.role, label: item.name })),
+    ];
+  }, [ownerRole, roles]);
 
   // Summary stats
   const stats: StatItem[] = useMemo(() => {
@@ -547,7 +569,7 @@ export default function UsersPage() {
     );
   }
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (format: "csv" | "excel" = "csv") => {
     if (filteredUsers.length === 0) return;
     const headers = ["Staff Name", "Email Address", "System Role", "Status", "Created Date"];
     const rows = filteredUsers.map((u) => [
@@ -557,7 +579,7 @@ export default function UsersPage() {
       u.status.toUpperCase(),
       u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "-",
     ]);
-    exportToCsv(`staff_directory_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`staff_directory_${new Date().toISOString().slice(0, 10)}`, headers, rows);
   };
 
   const handleExportPdf = () => {
@@ -591,53 +613,70 @@ export default function UsersPage() {
     });
   };
 
-  const handlePrint = () => {
-    if (filteredUsers.length === 0) return;
-    const printCols: PrintColumn[] = [
-      { id: "name", header: "Staff Name", align: "left" },
-      { id: "email", header: "Email Address", align: "left" },
-      { id: "role", header: "System Role", align: "left" },
-      { id: "status", header: "Status", align: "center" },
-      { id: "createdAt", header: "Created Date", align: "left" },
-    ];
-    const printRows = filteredUsers.map((u) => [
-      u.displayName || "-",
-      u.email,
-      u.role.toUpperCase(),
-      u.status.toUpperCase(),
-      u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-IN") : "-",
-    ]);
-    printDataDocument({
-      title: "Staff & User Accounts Directory",
-      subtitle: "System Roles, Terminal Operators & Authorization Registry",
-      metadata: {
-        "Total Accounts": filteredUsers.length,
-        "Active Accounts": filteredUsers.filter((u) => u.status === "active").length,
-        "Search Query": search || undefined,
-      },
-      columns: printCols,
-      rows: printRows,
-      summaryRows: [{ label: "Total Staff Members", value: filteredUsers.length }],
-      action: "print",
-    });
-  };
-
   return (
     <div className="erp-module">
       <ErpPageHeader
         title="User & Staff Accounts"
         description="Invite terminal operators, accountants and managers with role-based access control."
-        actions={
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={() => void loadUsers()}
-              disabled={isLoading}
-            >
-              <RefreshIcon size={16} />
-              <span>Refresh</span>
-            </button>
+      />
+      {errorMessage && !isDrawerOpen && !roleUser && (
+        <div className="erp-alert erp-alert--danger" role="alert">
+          {errorMessage}
+        </div>
+      )}
+
+      <ErpStatsGrid stats={stats} />
+
+      {/* Main Table Card */}
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by name, email, or role..."
+        onExportCsv={filteredUsers.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredUsers.length > 0 ? handleExportPdf : undefined}
+        onExportExcel={filteredUsers.length > 0 ? () => handleExportCsv("excel") : undefined}
+        activeFilterCount={(roleFilter === "all" ? 0 : 1) + (statusFilter === "all" ? 0 : 1)}
+        onFilterOpen={() => {
+          setRoleFilterDraft(roleFilter);
+          setStatusFilterDraft(statusFilter);
+        }}
+        onClearFilters={() => {
+          setRoleFilterDraft("all");
+          setStatusFilterDraft("all");
+        }}
+        onApplyFilters={() => {
+          setRoleFilter(roleFilterDraft);
+          setStatusFilter(statusFilterDraft);
+        }}
+        extraFilters={
+          <>
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="user-role-filter">Role</label>
+              <ErpSelect
+                id="user-role-filter"
+                value={roleFilterDraft}
+                onChange={setRoleFilterDraft}
+                options={roleFilterOptions}
+              />
+            </div>
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="user-status-filter">Account status</label>
+              <ErpSelect
+                id="user-status-filter"
+                value={statusFilterDraft}
+                onChange={setStatusFilterDraft}
+                options={[
+                  { value: "all", label: "All statuses" },
+                  { value: "active", label: "Active" },
+                  { value: "invited", label: "Invited" },
+                  { value: "disabled", label: "Disabled" },
+                ]}
+              />
+            </div>
+          </>
+        }
+        primaryAction={
+          <div className="erp-toolbar-primary-actions">
             <button
               type="button"
               className="erp-btn erp-btn--secondary"
@@ -654,49 +693,34 @@ export default function UsersPage() {
               }}
             >
               <PlusIcon size={16} />
-              <span>Create Employee Login</span>
-            </button>
-            <button
-              type="button"
-              className="erp-btn erp-btn--primary"
-              onClick={() => {
-                setActivationUrl("");
-                setErrorMessage("");
-                setFieldErrors({});
-                setIsDrawerOpen(true);
-              }}
-            >
-              <PlusIcon size={16} />
-              <span>Invite Staff</span>
-            </button>
-          </div>
-        }
+                <span>Create Employee Login</span>
+              </button>
+              <button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={() => {
+                  setActivationUrl("");
+                  setErrorMessage("");
+                  setFieldErrors({});
+                  setIsDrawerOpen(true);
+                }}
+              >
+                <PlusIcon size={16} />
+                <span>Invite Staff</span>
+              </button>
+            </div>
+          }
+        dateRange={tableDateRange}
+        onDateRangeChange={setTableDateRange}
       />
-      {errorMessage && !isDrawerOpen && !roleUser && (
-        <div className="erp-alert erp-alert--danger" role="alert">
-          {errorMessage}
-        </div>
-      )}
 
-      <ErpStatsGrid stats={stats} />
-
-      {/* Main Table Card */}
       <div className="erp-card">
-        <ErpToolbar
-          title="Staff Directory"
-          count={filteredUsers.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search by name, email, or role..."
-          onExportCsv={filteredUsers.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredUsers.length > 0 ? handleExportPdf : undefined}
-          onPrint={filteredUsers.length > 0 ? handlePrint : undefined}
-        />
-
         <div className="erp-table-container">
           <DataTable
             caption="Staff user accounts"
             columns={columns}
+            loading={isLoading}
+            dateRange={tableDateRange}
             emptyMessage={isLoading ? "Loading staff accounts..." : "No staff accounts found."}
             getRowKey={(row) => row.id}
             rows={filteredUsers}

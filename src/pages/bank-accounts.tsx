@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
-import ErpLoader from "@/components/common/ErpLoader";
+import { ErpTableSkeleton } from "@/components/common/ErpSkeleton";
 import ErpDrawer from "@/components/common/ErpDrawer";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
-import IconActionButton from "@/components/common/IconActionButton";
+import ErpRowActions from "@/components/common/ErpRowActions";
 import Button from "@/components/common/Button";
-import { PlusIcon, RefreshIcon, DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
+import { PlusIcon, DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
 import {
   ApiError,
   apiRequest,
@@ -17,7 +17,13 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import {
+  exportToCsv,
+  exportToExcel,
+  printDataDocument,
+  printRecordDocument,
+  PrintColumn,
+} from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
 type Movement = { source: string; amount: number };
@@ -289,6 +295,22 @@ export default function BankAccountsPage() {
   }
 
   // --- export ---------------------------------------------------------------
+  /** Row menu Print: this one account rather than the whole register. */
+  function printAccount(account: AccountSummary) {
+    printRecordDocument({
+      title: `${account.bankName} - ${account.accountName}`,
+      subtitle: "Cash & bank account details",
+      fields: [
+        { label: "Bank", value: account.bankName },
+        { label: "Account Holder / Name", value: account.accountName },
+        { label: "Account Number", value: account.accountNumber || "-" },
+        { label: "IFSC", value: account.ifsc || "-" },
+        { label: "Opening Balance", value: money(account.openingBalance || 0) },
+        { label: "Status", value: account.active === false ? "INACTIVE" : "ACTIVE" },
+      ],
+    });
+  }
+
   const printColumns: PrintColumn[] = [
     { id: "bank", header: "Bank", align: "left" },
     { id: "account", header: "Account", align: "left" },
@@ -333,40 +355,37 @@ export default function BankAccountsPage() {
         description="Each account's opening balance, everything received and paid out of it, and where that money went."
         backHref="/"
         backLabel="Dashboard"
-        actions={
-          <>
-            <button type="button" className="erp-btn erp-btn--secondary" onClick={() => void load()}>
-              <RefreshIcon size={14} /> Refresh
-            </button>
-            {canCreate && (
-              <button type="button" className="erp-btn erp-btn--primary" onClick={openCreate}>
-                <PlusIcon size={14} /> Add Account
-              </button>
-            )}
-          </>
-        }
       />
 
       <ErpStatsGrid stats={stats} />
 
-      <div className="erp-card">
-        <ErpToolbar
-          title="Bank Accounts"
-          count={filtered.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search bank, account name or number..."
-          onExportCsv={
-            filtered.length > 0
-              ? () => exportToCsv("bank_account_balances", printColumns.map((c) => c.header), exportRows())
-              : undefined
-          }
-          onExportPdf={filtered.length > 0 ? () => exportDocument("pdf") : undefined}
-          onPrint={filtered.length > 0 ? () => exportDocument("print") : undefined}
-        />
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search bank, account name or number..."
+        onExportCsv={
+          filtered.length > 0
+            ? () => exportToCsv("bank_account_balances", printColumns.map((c) => c.header), exportRows())
+            : undefined
+        }
+        onExportPdf={filtered.length > 0 ? () => exportDocument("pdf") : undefined}
+        onExportExcel={
+          filtered.length > 0
+            ? () => exportToExcel("bank_account_balances", printColumns.map((c) => c.header), exportRows())
+            : undefined
+        }
+        primaryAction={
+          canCreate ? (
+            <button type="button" className="erp-btn erp-btn--primary" onClick={openCreate}>
+              <PlusIcon size={14} /> Add Account
+            </button>
+          ) : undefined
+        }
+      />
 
+      <div className="erp-card">
         {loading ? (
-          <ErpLoader message="Loading account balances..." />
+          <ErpTableSkeleton columns={7} rows={5} caption="Loading account balances" />
         ) : filtered.length === 0 ? (
           <div style={{ padding: "40px 20px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>
             No bank accounts yet. Add one to start tracking balances.
@@ -492,16 +511,11 @@ export default function BankAccountsPage() {
                               </span>
                             )}
                           </button>
-                          {canUpdate && (
-                            <IconActionButton action="edit" title="Edit account" onClick={() => openEdit(a)} />
-                          )}
-                          {canDelete && (
-                            <IconActionButton
-                              action="delete"
-                              title="Delete account"
-                              onClick={() => setPendingDelete(a)}
-                            />
-                          )}
+                          <ErpRowActions
+                            onEdit={canUpdate ? () => openEdit(a) : undefined}
+                            onPrint={() => printAccount(a)}
+                            onDelete={canDelete ? () => setPendingDelete(a) : undefined}
+                          />
                         </div>
                       </td>
                     </tr>,

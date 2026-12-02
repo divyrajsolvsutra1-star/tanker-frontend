@@ -1,7 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { createBusinessResource, ApiError } from "@/lib/api";
-import { CheckIcon, XIcon } from "@/components/common/Icons";
+import {
+  createBusinessResource,
+  createEmployeeAccount,
+  getUsers,
+  ApiError,
+  type UserRecord,
+} from "@/lib/api";
+import { CheckIcon, EyeIcon, EyeOffIcon, XIcon } from "@/components/common/Icons";
+import ErpSelect from "@/components/common/ErpSelect";
+import { useAuth } from "@/lib/auth-context";
+import { makeEmployeeEmail } from "@/lib/employee-login";
 import { toast } from "react-toastify";
 
 interface Props {
@@ -11,34 +20,89 @@ interface Props {
   initialName?: string;
 }
 
+const statusOptions = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
+
 export default function QuickEmployeeModal({
   isOpen,
   onClose,
   onSuccess,
   initialName = "",
 }: Props) {
+  const { user } = useAuth();
+  const canCreateEmployeeLogin =
+    user?.role === "owner_admin" || user?.role === "admin";
+
   const [name, setName] = useState(initialName);
   const [mobileNumber, setMobileNumber] = useState("");
+  const [address, setAddress] = useState("");
   const [details, setDetails] = useState("");
   const [monthlySalary, setMonthlySalary] = useState<number | string>(0);
+  const [status, setStatus] = useState("active");
+  const [loginEmailOverride, setLoginEmailOverride] = useState<string | null>(null);
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [accounts, setAccounts] = useState<UserRecord[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setName(initialName);
-      setFieldErrors({});
-    }
+    if (!isOpen) return;
+    setName(initialName);
+    setMobileNumber("");
+    setAddress("");
+    setDetails("");
+    setMonthlySalary(0);
+    setStatus("active");
+    setTemporaryPassword("");
+    setShowPassword(false);
+    setLoginEmailOverride(null);
+    setFieldErrors({});
   }, [isOpen, initialName]);
+
+  // Admins can hand out a login straight from this popup, so the existing
+  // accounts are needed to keep the suggested email unique.
+  useEffect(() => {
+    if (!isOpen || !canCreateEmployeeLogin) return;
+    let active = true;
+    void getUsers()
+      .then(({ users }) => {
+        if (active) setAccounts(users);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast.error(
+            error instanceof ApiError
+              ? error.message
+              : "Could not load existing login accounts.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, canCreateEmployeeLogin]);
+
+  // Mirror the Employees master page: suggest an email built from the name
+  // until the user types one of their own.
+  const loginEmail =
+    loginEmailOverride ?? (name.trim() ? makeEmployeeEmail(name, accounts) : "");
+
+  const handleClose = useCallback(() => {
+    setFieldErrors({});
+    onClose();
+  }, [onClose]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (!isOpen) return;
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleClose();
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, handleClose]);
 
   if (!isOpen) return null;
 
@@ -65,6 +129,29 @@ export default function QuickEmployeeModal({
       errs.mobileNumber = "Enter a valid 10-digit mobile number (starting 6-9).";
     }
 
+    const email = loginEmail.trim().toLowerCase();
+    const password = temporaryPassword;
+
+    if (canCreateEmployeeLogin) {
+      if (email) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          errs.loginEmail = "Enter a valid login email address.";
+        } else if (accounts.some((account) => account.email.toLowerCase() === email)) {
+          errs.loginEmail = "This email is already used by another account.";
+        }
+      } else if (password) {
+        errs.loginEmail = "Login email is required when setting a password.";
+      }
+
+      if (password) {
+        if (password.length < 6 || password.length > 128) {
+          errs.temporaryPassword = "Login password must be between 6 and 128 characters.";
+        } else if (status === "inactive") {
+          errs.temporaryPassword = "An employee must be active before creating a login.";
+        }
+      }
+    }
+
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       return;
@@ -76,15 +163,47 @@ export default function QuickEmployeeModal({
       const payload: Record<string, unknown> = {
         name: name.trim(),
         mobileNumber: mob || undefined,
+        address: address.trim() || undefined,
         details: details.trim() || undefined,
         monthlySalary: Number(monthlySalary || 0),
-        status: "active",
+        status,
       };
 
       const res = await createBusinessResource<Record<string, unknown>>("employees", payload);
-      const createdRecord = (res as { item?: Record<string, unknown> })?.item || (res as Record<string, unknown>) || payload;
+      const createdRecord =
+        (res as { item?: Record<string, unknown> })?.item ||
+        (res as Record<string, unknown>) ||
+        payload;
+
+      if (canCreateEmployeeLogin && password && email) {
+        const employeeId = String(createdRecord._id ?? "");
+        if (!employeeId) {
+          toast.warn("Employee saved, but its ID was not returned, so no login was created.");
+        } else {
+          try {
+            const result = await createEmployeeAccount({
+              employeeId,
+              email,
+              temporaryPassword: password,
+            });
+            setAccounts((current) => [...current, result.user]);
+            toast.success(
+              `Login created for ${result.user.displayName}. Share the password securely.`,
+            );
+          } catch (loginErr) {
+            // The employee record is already saved, so keep the selection and
+            // tell the user that only the login step needs retrying.
+            toast.error(
+              loginErr instanceof ApiError
+                ? `Employee saved, but the login was not created: ${loginErr.message}`
+                : "Employee saved, but the login could not be created.",
+            );
+          }
+        }
+      }
+
       onSuccess(createdRecord);
-      onClose();
+      handleClose();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to add employee.");
     } finally {
@@ -93,18 +212,18 @@ export default function QuickEmployeeModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 9999 }}>
+    <div className="modal-overlay" onClick={handleClose} style={{ zIndex: 9999 }}>
       <div
         className="modal quick-master-modal"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: "480px", width: "95%" }}
+        style={{ maxWidth: "560px", width: "95%" }}
       >
         <div className="modal-header quick-master-header">
           <h2 className="modal-title">New Employee Registration</h2>
           <button
             type="button"
             className="quick-master-close-btn"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close"
           >
             <XIcon size={18} />
@@ -114,8 +233,11 @@ export default function QuickEmployeeModal({
         <form onSubmit={handleSubmit} noValidate>
           <div className="modal-body quick-master-body">
 
-            <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr", gap: "14px" }}>
-              <div className={`erp-field-group ${fieldErrors.name ? "erp-field-group--error" : ""}`}>
+            <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+              <div
+                className={`erp-field-group ${fieldErrors.name ? "erp-field-group--error" : ""}`}
+                style={{ gridColumn: "span 2" }}
+              >
                 <label>
                   Employee Name <span className="erp-required-star">*</span>
                 </label>
@@ -127,6 +249,7 @@ export default function QuickEmployeeModal({
                   onChange={(e) => {
                     setName(e.target.value);
                     clearFieldError("name");
+                    clearFieldError("loginEmail");
                   }}
                   autoFocus
                 />
@@ -154,17 +277,6 @@ export default function QuickEmployeeModal({
               </div>
 
               <div className="erp-field-group">
-                <label>Role / Details</label>
-                <input
-                  type="text"
-                  className="erp-input"
-                  placeholder="e.g. Senior Washer / Driver / Supervisor"
-                  value={details}
-                  onChange={(e) => setDetails(e.target.value)}
-                />
-              </div>
-
-              <div className="erp-field-group">
                 <label>Monthly Salary (₹)</label>
                 <input
                   type="number"
@@ -175,6 +287,117 @@ export default function QuickEmployeeModal({
                   onChange={(e) => setMonthlySalary(e.target.value)}
                 />
               </div>
+
+              <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                <label>Address</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  maxLength={500}
+                  placeholder="Home / residential address"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                />
+              </div>
+
+              <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                <label>Role / Employee Details</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  maxLength={1000}
+                  placeholder="e.g. Senior Washer / Driver / Supervisor"
+                  value={details}
+                  onChange={(e) => setDetails(e.target.value)}
+                />
+              </div>
+
+              <div className="erp-field-group">
+                <label>Status</label>
+                <ErpSelect
+                  value={status}
+                  options={statusOptions}
+                  onChange={(val) => {
+                    setStatus(val);
+                    clearFieldError("temporaryPassword");
+                  }}
+                  showQuickAddButton={false}
+                />
+              </div>
+
+              {canCreateEmployeeLogin && (
+                <>
+                  <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                    <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                      Leave the password blank to register the employee without an app login.
+                    </span>
+                  </div>
+
+                  <div className={`erp-field-group ${fieldErrors.loginEmail ? "erp-field-group--error" : ""}`}>
+                    <label>Login Email</label>
+                    <input
+                      type="email"
+                      maxLength={254}
+                      className={`erp-input ${fieldErrors.loginEmail ? "erp-input--error" : ""}`}
+                      placeholder="e.g. suresh.kumar@tanker.local"
+                      value={loginEmail}
+                      onChange={(e) => {
+                        // An empty box falls back to the auto-suggested address.
+                        setLoginEmailOverride(e.target.value.trim() === "" ? null : e.target.value);
+                        clearFieldError("loginEmail");
+                      }}
+                    />
+                    {fieldErrors.loginEmail && (
+                      <span className="erp-field-error-msg">{fieldErrors.loginEmail}</span>
+                    )}
+                  </div>
+
+                  <div className={`erp-field-group ${fieldErrors.temporaryPassword ? "erp-field-group--error" : ""}`}>
+                    <label>Login Password</label>
+                    <div style={{ position: "relative" }}>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        minLength={6}
+                        maxLength={128}
+                        className={`erp-input ${fieldErrors.temporaryPassword ? "erp-input--error" : ""}`}
+                        placeholder="6-128 characters"
+                        value={temporaryPassword}
+                        onChange={(e) => {
+                          setTemporaryPassword(e.target.value);
+                          clearFieldError("temporaryPassword");
+                          clearFieldError("loginEmail");
+                        }}
+                        style={{ paddingRight: "42px" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((current) => !current)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        title={showPassword ? "Hide password" : "Show password"}
+                        style={{
+                          position: "absolute",
+                          top: "50%",
+                          right: "8px",
+                          transform: "translateY(-50%)",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          padding: "4px",
+                          border: "none",
+                          background: "transparent",
+                          color: "#475569",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {showPassword ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                      </button>
+                    </div>
+                    {fieldErrors.temporaryPassword && (
+                      <span className="erp-field-error-msg">{fieldErrors.temporaryPassword}</span>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -186,7 +409,7 @@ export default function QuickEmployeeModal({
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={onClose}
+                onClick={handleClose}
                 disabled={submitting}
               >
                 Cancel

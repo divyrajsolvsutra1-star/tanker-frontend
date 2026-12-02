@@ -11,6 +11,7 @@ import {
   VehiclesIcon,
   WashEntriesIcon,
   WashTypesIcon,
+  DropletIcon,
   LedgerIcon,
   BankAccountsIcon,
   ExpensesIcon,
@@ -25,6 +26,9 @@ import {
   BellIcon,
   PlusIcon,
   ArrowUpIcon,
+  MenuIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
 } from "@/components/common/Icons";
 import {
   QuickCustomerModal,
@@ -52,8 +56,30 @@ function formatRoleName(role?: string): string {
     .join(" ");
 }
 
-// `module: null` means the entry is outside the permission matrix.
-const menuItems = [
+interface MenuItem {
+  icon: ReactNode;
+  label: string;
+  href: string;
+  /** `null` means the entry is outside the permission matrix. */
+  module: string | null;
+  /** Pinned, visually emphasised entry - the screen used all day. */
+  highlight?: boolean;
+}
+
+interface MenuSection {
+  section: string;
+  items: MenuItem[];
+}
+
+const featuredMenuItem: MenuItem = {
+  icon: <WashEntriesIcon size={17} />,
+  label: "Wash Entries",
+  href: "/wash-entries",
+  module: "washEntries",
+  highlight: true,
+};
+
+const menuItems: MenuSection[] = [
   {
     section: "MAIN",
     items: [
@@ -67,8 +93,8 @@ const menuItems = [
     items: [
       { icon: <CustomersIcon size={17} />, label: "Customers", href: "/customers", module: "customers" },
       { icon: <VehiclesIcon size={17} />, label: "Vehicles", href: "/vehicles", module: "vehicles" },
-      { icon: <WashEntriesIcon size={17} />, label: "Wash Entries", href: "/wash-entries", module: "washEntries" },
       { icon: <WashTypesIcon size={17} />, label: "Wash Types", href: "/wash-types", module: "washTypesRates" },
+      { icon: <DropletIcon size={17} />, label: "Wash Areas", href: "/wash-areas", module: "washTypesRates" },
     ],
   },
   {
@@ -189,10 +215,15 @@ export default function Layout({ children, title }: LayoutProps) {
   const isPublicRoute = router.pathname === "/login" || router.pathname === "/activate";
 
   const currentItem = useMemo(() => {
-    return menuItems
-      .flatMap((s) => s.items.map((i) => ({ ...i, section: s.section })))
+    return [
+      { ...featuredMenuItem, section: "MAIN" },
+      ...menuItems.flatMap((s) => s.items.map((i) => ({ ...i, section: s.section }))),
+    ]
       .find((i) => i.href === router.pathname);
   }, [router.pathname]);
+
+  const showFeaturedMenuItem =
+    user?.role === "owner_admin" || user?.role === "admin" || can("washEntries", "view");
 
   // Only show sections/items the signed-in role may actually open.
   const visibleMenu = useMemo(() => {
@@ -250,6 +281,26 @@ export default function Layout({ children, title }: LayoutProps) {
           </div>
         </button>
 
+        {showFeaturedMenuItem && (
+          <div className="sidebar-featured-entry">
+            <Link
+              href={featuredMenuItem.href}
+              prefetch
+              title={sidebarOpen ? undefined : featuredMenuItem.label}
+              onMouseEnter={() => {
+                void router.prefetch(featuredMenuItem.href);
+              }}
+              aria-current={router.pathname === featuredMenuItem.href ? "page" : undefined}
+              className={`sidebar-link sidebar-link--highlight ${
+                router.pathname === featuredMenuItem.href ? "active" : ""
+              }`}
+            >
+              <span className="sidebar-icon">{featuredMenuItem.icon}</span>
+              <span className="sidebar-text">{featuredMenuItem.label}</span>
+            </Link>
+          </div>
+        )}
+
         <nav className="sidebar-menu">
           {visibleMenu.map((section) => (
             <div key={section.section} className="sidebar-section">
@@ -266,7 +317,10 @@ export default function Layout({ children, title }: LayoutProps) {
                         onMouseEnter={() => {
                           void router.prefetch(item.href);
                         }}
-                        className={`sidebar-link ${isActive ? "active" : ""}`}
+                        aria-current={isActive ? "page" : undefined}
+                        className={`sidebar-link ${isActive ? "active" : ""} ${
+                          item.highlight && isActive ? "sidebar-link--highlight" : ""
+                        }`}
                       >
                         <span className="sidebar-icon">{item.icon}</span>
                         <span className="sidebar-text">{item.label}</span>
@@ -280,11 +334,34 @@ export default function Layout({ children, title }: LayoutProps) {
         </nav>
       </aside>
 
+      <button
+        type="button"
+        className={`sidebar-edge-toggle ${sidebarOpen ? "" : "sidebar-edge-toggle--collapsed"}`}
+        onClick={toggleSidebar}
+        title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+        aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+        aria-expanded={sidebarOpen}
+      >
+        {sidebarOpen ? <ChevronLeftIcon size={14} /> : <ChevronRightIcon size={14} />}
+      </button>
+
       {/* Main Content Area */}
       <div className="main-content">
         {/* Modern Topbar matching Drixo ERP */}
         <header className="topbar">
           <div className="topbar-left">
+            {!sidebarOpen && (
+              <button
+                type="button"
+                className="topbar-menu-btn"
+                onClick={toggleSidebar}
+                title="Open menu"
+                aria-label="Open menu"
+                aria-expanded={false}
+              >
+                <MenuIcon size={18} />
+              </button>
+            )}
             <div className="topbar-breadcrumb">
               <span className="topbar-section-pill">{displaySection}</span>
               <span className="topbar-sep">&rsaquo;</span>

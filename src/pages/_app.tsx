@@ -27,6 +27,7 @@ const routeModules: Record<string, string> = {
   "/vehicles": "vehicles",
   "/wash-entries": "washEntries",
   "/wash-types": "washTypesRates",
+  "/wash-areas": "washTypesRates",
   "/ledger": "customerLedger",
   "/bank-accounts": "cashBank",
   "/expenses": "expenses",
@@ -44,6 +45,13 @@ const routeModules: Record<string, string> = {
 export default function App({ Component, pageProps }: AppProps) {
   return (
     <div className={`${montserrat.variable} app-font-root`}>
+      {/* Dropdowns and row menus portal onto document.body, outside this
+          wrapper - :root keeps them on the same font. */}
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `:root{--font-montserrat:${montserrat.style.fontFamily};}`,
+        }}
+      />
       <AuthProvider>
         <RouteProgressBar />
         <AuthenticatedApp Component={Component} pageProps={pageProps} />

@@ -185,6 +185,12 @@ export const SearchIcon = (props: IconProps) => (
   </svg>
 );
 
+export const FilterIcon = (props: IconProps) => (
+  <svg {...defaultProps(props)}>
+    <path d="M4 5h16l-6.5 7.5v5L10.5 20v-7.5L4 5z" />
+  </svg>
+);
+
 export const PlusIcon = (props: IconProps) => (
   <svg {...defaultProps(props)}>
     <path d="M5 12h14" />
@@ -423,5 +429,13 @@ export const XIcon = (props: IconProps) => (
 export const SparkleIcon = (props: IconProps) => (
   <svg {...defaultProps(props)}>
     <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
+  </svg>
+);
+
+export const MenuIcon = (props: IconProps) => (
+  <svg {...defaultProps(props)}>
+    <path d="M4 6h16" />
+    <path d="M4 12h16" />
+    <path d="M4 18h16" />
   </svg>
 );

@@ -8,7 +8,7 @@ import ErpSelect from "@/components/common/ErpSelect";
 import ErpDatePicker from "@/components/common/ErpDatePicker";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import { ApiError, apiRequest, getBusinessResource } from "@/lib/api";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 import { useAuth } from "@/lib/auth-context";
 
@@ -56,6 +56,7 @@ export default function SalaryPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
 
   // Per-employee payment history drill-down
   const [ledger, setLedger] = useState<EmployeeSalaryLedger | null>(null);
@@ -206,7 +207,7 @@ export default function SalaryPage() {
     });
   }, [rows, search]);
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (format: "csv" | "excel" = "csv") => {
     if (filteredRows.length === 0) return;
     const headers = ["Employee Name", "Monthly Salary (₹)", "Advances (₹)", "Paid (₹)", "Balance Due (₹)"];
     const exportData = filteredRows.map((r) => {
@@ -219,7 +220,7 @@ export default function SalaryPage() {
         Number(r.remaining || 0),
       ];
     });
-    exportToCsv(`salary_payroll_register_${month}`, headers, exportData);
+    (format === "excel" ? exportToExcel : exportToCsv)(`salary_payroll_register_${month}`, headers, exportData);
   };
 
   const handleExportPdf = () => {
@@ -260,47 +261,6 @@ export default function SalaryPage() {
         { label: "Net Balance Pending", value: `₹ ${subTotalRem.toLocaleString("en-IN")}` },
       ],
       action: "pdf",
-    });
-  };
-
-  const handlePrint = () => {
-    if (filteredRows.length === 0) return;
-    const printCols: PrintColumn[] = [
-      { id: "name", header: "Employee Name", align: "left" },
-      { id: "salary", header: "Monthly Salary (₹)", align: "right" },
-      { id: "advances", header: "Advances (₹)", align: "right" },
-      { id: "paid", header: "Paid (₹)", align: "right" },
-      { id: "remaining", header: "Balance Due (₹)", align: "right" },
-    ];
-    const printRows = filteredRows.map((r) => {
-      const emp = r.employee as { name?: string } | undefined;
-      return [
-        emp?.name || "-",
-        `₹ ${Number(r.monthlySalary || 0).toLocaleString("en-IN")}`,
-        `₹ ${Number(r.advances || 0).toLocaleString("en-IN")}`,
-        `₹ ${Number(r.paid || 0).toLocaleString("en-IN")}`,
-        `₹ ${Number(r.remaining || 0).toLocaleString("en-IN")}`,
-      ];
-    });
-    const subTotalSal = filteredRows.reduce((acc, r) => acc + Number(r.monthlySalary || 0), 0);
-    const subTotalPaid = filteredRows.reduce((acc, r) => acc + Number(r.paid || 0), 0);
-    const subTotalRem = filteredRows.reduce((acc, r) => acc + Number(r.remaining || 0), 0);
-    printDataDocument({
-      title: "Monthly Staff Payroll Register",
-      subtitle: `Payroll Statement for Period: ${month}`,
-      metadata: {
-        "Payroll Month": month,
-        "Total Employees": filteredRows.length,
-        "Search Query": search || undefined,
-      },
-      columns: printCols,
-      rows: printRows,
-      summaryRows: [
-        { label: "Total Payroll Commitment", value: `₹ ${subTotalSal.toLocaleString("en-IN")}` },
-        { label: "Total Disbursed", value: `₹ ${subTotalPaid.toLocaleString("en-IN")}` },
-        { label: "Net Balance Pending", value: `₹ ${subTotalRem.toLocaleString("en-IN")}` },
-      ],
-      action: "print",
     });
   };
 
@@ -361,7 +321,7 @@ export default function SalaryPage() {
   const columns = [
     {
       id: "name",
-      header: "EMPLOYEE NAME",
+      header: "Employee Name",
       cell: (r: Record<string, unknown>) => {
         const emp = r.employee as { name?: string } | undefined;
         return <strong style={{ color: "#0f172a" }}>{emp?.name || "—"}</strong>;
@@ -369,14 +329,14 @@ export default function SalaryPage() {
     },
     {
       id: "salary",
-      header: "MONTHLY SALARY",
+      header: "Monthly Salary",
       cell: (r: Record<string, unknown>) => (
         <span className="erp-cell-number">₹ {Number(r.monthlySalary || 0).toLocaleString("en-IN")}</span>
       ),
     },
     {
       id: "advances",
-      header: "ADVANCES",
+      header: "Advances",
       cell: (r: Record<string, unknown>) => (
         <span className="erp-cell-number" style={{ color: "#d97706" }}>
           ₹ {Number(r.advances || 0).toLocaleString("en-IN")}
@@ -385,7 +345,7 @@ export default function SalaryPage() {
     },
     {
       id: "paid",
-      header: "PAID",
+      header: "Paid",
       cell: (r: Record<string, unknown>) => (
         <span className="erp-cell-number" style={{ color: "#059669" }}>
           ₹ {Number(r.paid || 0).toLocaleString("en-IN")}
@@ -394,7 +354,7 @@ export default function SalaryPage() {
     },
     {
       id: "remaining",
-      header: "BALANCE DUE",
+      header: "Balance Due",
       cell: (r: Record<string, unknown>) => (
         <span className="erp-cell-number" style={{ color: "#ef4444" }}>
           ₹ {Number(r.remaining || 0).toLocaleString("en-IN")}
@@ -403,7 +363,7 @@ export default function SalaryPage() {
     },
     {
       id: "actions",
-      header: "ACTIONS",
+      header: "Actions",
       align: "right" as const,
       cell: (r: Record<string, unknown>) => {
         const emp = r.employee as { _id?: string; name?: string } | undefined;
@@ -586,22 +546,24 @@ export default function SalaryPage() {
       </div>}
 
       {/* Salary Register Table */}
-      <div className="erp-card">
-        <ErpToolbar
-          title={`${user?.employeeId ? "My Salary Register" : "Payroll Register"} for ${month}`}
-          count={filteredRows.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search employee name..."
-          onExportCsv={filteredRows.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredRows.length > 0 ? handleExportPdf : undefined}
-          onPrint={filteredRows.length > 0 ? handlePrint : undefined}
-        />
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search employee name..."
+        onExportCsv={filteredRows.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredRows.length > 0 ? handleExportPdf : undefined}
+        onExportExcel={filteredRows.length > 0 ? () => handleExportCsv("excel") : undefined}
+        dateRange={tableDateRange}
+        onDateRangeChange={setTableDateRange}
+      />
 
+      <div className="erp-card">
         <div className="erp-table-container">
           <DataTable
             caption={`Salary Register for ${month}`}
             columns={columns}
+            loading={loading}
+            dateRange={tableDateRange}
             emptyMessage={loading ? "Loading salary register..." : "No salary records loaded for this month."}
             getRowKey={(r) => String((r.employee as { _id?: string } | undefined)?._id ?? "")}
             rows={filteredRows}

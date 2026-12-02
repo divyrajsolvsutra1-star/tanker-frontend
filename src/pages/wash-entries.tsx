@@ -5,31 +5,57 @@ import Button from "@/components/common/Button";
 import DataTable from "@/components/common/DataTable";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
-import ErpTabs from "@/components/common/ErpTabs";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import ErpDrawer from "@/components/common/ErpDrawer";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import ErpSelect from "@/components/common/ErpSelect";
-import IconActionButton from "@/components/common/IconActionButton";
-import {
-  RefreshIcon,
-  PlusIcon,
-  PrintIcon,
-} from "@/components/common/Icons";
+import ErpRowActions, { type RowActionItem } from "@/components/common/ErpRowActions";
+import ErpTabs from "@/components/common/ErpTabs";
+import { PlusIcon, PrintIcon } from "@/components/common/Icons";
 import { ApiError, apiRequest, deleteBusinessResource, getBusinessResource } from "@/lib/api";
 import {
   QuickCustomerModal,
   QuickVehicleModal,
   QuickWashTypeModal,
+  QuickWashAreaModal,
   QuickEmployeeModal,
   QuickBankAccountModal,
 } from "@/components/quick-masters";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { useAuth } from "@/lib/auth-context";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { toast } from "react-toastify";
 
 type Item = Record<string, unknown>;
+
+/** Id of the bay an entry runs in; entries with no area share one queue. */
+function washAreaKeyOf(entry: Item): string {
+  const area = entry.washAreaId as { _id?: string } | string | undefined;
+  if (!area) return "unassigned";
+  return typeof area === "object" ? String(area._id) : String(area);
+}
+
+/** Readable bay name for an entry, with the bay code when one is set. */
+function washAreaNameOf(entry: Item): string {
+  const area = entry.washAreaId as { name?: string; code?: string } | string | undefined;
+  if (!area || typeof area !== "object" || !area.name) return "Common queue";
+  return area.code ? `${area.name} (${area.code})` : area.name;
+}
+
+/** Minutes one wash of this type takes, defaulting to the backend default. */
+function durationOf(entry: Item): number {
+  const washType = entry.washTypeId as { durationMinutes?: number } | undefined;
+  const minutes = Number(washType?.durationMinutes);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : 30;
+}
+
+/** The note recorded on the status-history row that set "cancelled". */
+function cancellationReason(entry: Item): string {
+  const history = Array.isArray(entry.statusHistory)
+    ? (entry.statusHistory as { status?: string; note?: string }[])
+    : [];
+  return [...history].reverse().find((h) => h.status === "cancelled")?.note?.trim() || "";
+}
 
 export default function WashEntriesPage() {
   const { can, canSeePrices, user } = useAuth();
@@ -45,8 +71,10 @@ export default function WashEntriesPage() {
   const [washTypes, setWashTypes] = useState<Item[]>([]);
   const [employees, setEmployees] = useState<Item[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Item[]>([]);
+  const [washAreas, setWashAreas] = useState<Item[]>([]);
   const [activeTab, setActiveTab] = useState<"all" | "booked" | "washing" | "completed" | "delivered" | "cancelled">("all");
   const [search, setSearch] = useState("");
+  const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   // Set when the drawer is editing an existing entry rather than creating one.
   const [editingEntry, setEditingEntry] = useState<Item | null>(null);
@@ -65,6 +93,7 @@ export default function WashEntriesPage() {
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [vehicleSearch, setVehicleSearch] = useState("");
   const [showWashTypeModal, setShowWashTypeModal] = useState(false);
+  const [showWashAreaModal, setShowWashAreaModal] = useState(false);
   const [washTypeSearch, setWashTypeSearch] = useState("");
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
   const [employeeSearch, setEmployeeSearch] = useState("");
@@ -163,6 +192,9 @@ export default function WashEntriesPage() {
       .catch(() => { });
     getBusinessResource<Item>("wash-types", { limit: 100 })
       .then((res) => setWashTypes("items" in res ? res.items : []))
+      .catch(() => { });
+    getBusinessResource<Item>("wash-areas", { limit: 100 })
+      .then((res) => setWashAreas("items" in res ? res.items : []))
       .catch(() => { });
     getBusinessResource<Item>("employees", { limit: 100 })
       .then((res) => setEmployees("items" in res ? res.items : []))
@@ -342,7 +374,12 @@ export default function WashEntriesPage() {
         const r = await apiRequest<{ item: Item }>("wash-entries", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...form, employeeIds, rateModified: isRateOverride }),
+          body: JSON.stringify({
+            ...form,
+            washAreaId: effectiveWashAreaId || undefined,
+            employeeIds,
+            rateModified: isRateOverride,
+          }),
         });
         toast.success(`Wash entry #${String(r.item.entryNumber)} registered successfully.`);
       }
@@ -400,6 +437,15 @@ export default function WashEntriesPage() {
     setFieldErrors({});
   }
 
+  /** Opens the slip window synchronously, inside the click that asked for it. */
+  function openSlipWindow(format: "thermal" | "a4") {
+    return window.open(
+      "",
+      "",
+      format === "thermal" ? "width=420,height=600" : "width=850,height=800",
+    );
+  }
+
   async function updateStatus(id: string, newStatus: string, note?: string) {
     try {
       const res = await apiRequest<{ item: Item }>(`wash-entries/${id}/status`, {
@@ -423,9 +469,14 @@ export default function WashEntriesPage() {
    * PATCH response does not, so the slip is built from it.
    */
   async function deliverAndPrint(row: Item) {
+    // Opened first, while still inside the click, so it is not blocked.
+    const slipWindow = openSlipWindow("thermal");
     const updated = await updateStatus(String(row._id), "delivered");
-    if (!updated) return;
-    printReceipt({ ...row, status: "delivered" }, "thermal");
+    if (!updated) {
+      slipWindow?.close();
+      return;
+    }
+    printReceipt({ ...row, status: "delivered" }, "thermal", slipWindow);
   }
 
   async function confirmCancel() {
@@ -459,7 +510,16 @@ export default function WashEntriesPage() {
     }
   }
 
-  function printReceipt(r: Item, format: "thermal" | "a4" = "thermal") {
+  /**
+   * Browsers only allow window.open from inside a click. When the slip is
+   * printed after an await (delivery), the caller opens the window first and
+   * passes it in here - otherwise the popup is blocked and nothing prints.
+   */
+  function printReceipt(
+    r: Item,
+    format: "thermal" | "a4" = "thermal",
+    targetWindow?: Window | null,
+  ) {
     const customer =
       typeof r.customerId === "object" && r.customerId
         ? (r.customerId as { name: string }).name
@@ -476,6 +536,20 @@ export default function WashEntriesPage() {
       typeof r.washTypeId === "object" && r.washTypeId
         ? (r.washTypeId as { name: string }).name
         : "-";
+    // Which bay runs this wash, the token it was given there, and when its
+    // turn is estimated to start. Printed so the driver knows where to wait.
+    const washArea = washAreaNameOf(r);
+    const areaToken = Number(r.areaTokenNumber) || 0;
+    const slipEta = queueEta.map[String(r._id)];
+    const slipStatus = String(r.status || "");
+    const isWaiting = slipStatus === "booked" || slipStatus === "washing";
+    const turnText =
+      isWaiting && slipEta
+        ? slipStatus === "washing"
+          ? `In the bay now (ready approx. ${hhmm(slipEta.ready)})`
+          : `Approx. ${hhmm(slipEta.start)} (ready approx. ${hhmm(slipEta.ready)})`
+        : "";
+    const queuePosition = isWaiting && slipEta ? slipEta.position : 0;
     const employeesList = Array.isArray(r.employeeIds)
       ? r.employeeIds.map((e) => (typeof e === "object" && e ? (e as { name: string }).name : String(e))).join(", ")
       : "-";
@@ -543,6 +617,10 @@ export default function WashEntriesPage() {
         ${vehicleMake ? `<div class="row"><span>Truck Make:</span><span>${vehicleMake}</span></div>` : ""}
         <div class="row"><span>Driver:</span><span>${String(r.driverName || "-")} (${String(r.driverMobileNumber || "-")})</span></div>
         <div class="row"><span>Service:</span><span>${washType}</span></div>
+        <div class="row"><span>Wash Area:</span><strong>${washArea}</strong></div>
+        ${areaToken ? `<div class="row"><span>Token No:</span><strong>#${areaToken}</strong></div>` : ""}
+        ${queuePosition ? `<div class="row"><span>Queue No:</span><span>${queuePosition} in line</span></div>` : ""}
+        ${turnText ? `<div class="row"><span>Your Turn:</span><span>${turnText}</span></div>` : ""}
         ${employeesList !== "-" ? `<div class="row"><span>Washers:</span><span>${employeesList}</span></div>` : ""}
         <div class="divider"></div>
         <div class="row total-row"><span>Wash Charge:</span><span>₹ ${amount}</span></div>
@@ -576,6 +654,12 @@ export default function WashEntriesPage() {
             <strong>Customer / Company</strong>
             <div style="font-size: 15px; font-weight: bold; color: #0f172a;">${customer}</div>
             <div style="color: #64748b; font-size: 12px; margin-top: 4px;">Terms: ${String(r.paymentType).toUpperCase()}</div>
+          </div>
+          <div class="box">
+            <strong>Wash Area &amp; Queue</strong>
+            <div style="font-size: 15px; font-weight: bold; color: #0f172a;">${washArea}</div>
+            <div style="color: #475569; font-size: 12.5px; margin-top: 4px;">${areaToken ? `Token #${areaToken}` : "Token not assigned"}${queuePosition ? ` | ${queuePosition} in line` : ""}</div>
+            ${turnText ? `<div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Your turn: ${turnText}</div>` : ""}
           </div>
           <div class="box">
             <strong>Tanker & Driver Details</strong>
@@ -622,7 +706,7 @@ export default function WashEntriesPage() {
       </body></html>
     `;
 
-    const win = window.open("", "", format === "thermal" ? "width=420,height=600" : "width=850,height=800");
+    const win = targetWindow ?? openSlipWindow(format);
     if (win) {
       win.document.write(html);
       win.document.close();
@@ -648,12 +732,17 @@ export default function WashEntriesPage() {
       })
       : vehicles;
 
-    return list.map((v) => ({
-      value: String(v._id),
-      label: v.driverName
-        ? `${String(v.vehicleNumber)} - Driver: ${String(v.driverName)}`
-        : String(v.vehicleNumber),
-    }));
+    return list.map((v) => {
+      const owner =
+        typeof v.customerId === "object" && v.customerId
+          ? String((v.customerId as { name?: string }).name || "")
+          : "";
+      // Plate first, then whose truck it is, then who usually drives it.
+      const parts = [String(v.vehicleNumber)];
+      if (owner) parts.push(owner);
+      if (v.driverName) parts.push(`Driver: ${String(v.driverName)}`);
+      return { value: String(v._id), label: parts.join(" · ") };
+    });
   }, [vehicles, form.customerId]);
 
   const washTypeOptions = useMemo(
@@ -713,74 +802,209 @@ export default function WashEntriesPage() {
     () => items.filter((r) => String(r.status).toLowerCase() === "washing").length,
     [items]
   );
+  const bookedCount = useMemo(
+    () => items.filter((r) => String(r.status).toLowerCase() === "booked").length,
+    [items]
+  );
   const completedCount = useMemo(
     () => items.filter((r) => String(r.status).toLowerCase() === "completed").length,
+    [items]
+  );
+  const deliveredCount = useMemo(
+    () => items.filter((r) => String(r.status).toLowerCase() === "delivered").length,
     [items]
   );
   const cancelledCount = useMemo(
     () => items.filter((r) => String(r.status).toLowerCase() === "cancelled").length,
     [items]
   );
+  const washStatusTabs = [
+    { id: "all", label: "All Washes", count: items.length },
+    { id: "booked", label: "Booked Queue", count: bookedCount },
+    { id: "washing", label: "Washing Bay", count: activeWashCount },
+    { id: "completed", label: "Ready", count: completedCount },
+    { id: "delivered", label: "Delivered", count: deliveredCount },
+    { id: "cancelled", label: "Cancelled", count: cancelledCount },
+  ];
   const totalRevenue = useMemo(
     () => items.reduce((acc, r) => acc + Number(r.savedRate || 0), 0),
     [items]
   );
 
   /**
-   * Single-bay queue estimate: waiting and in-progress washes are processed
-   * one after another (oldest first), each taking its wash type's duration.
-   * Gives each pending entry an estimated start and ready time.
+   * Queue estimate per wash area. Each bay works through its own line, oldest
+   * first, so a normal wash never waits behind a urea wash in another bay - it
+   * only waits for the normal washes booked ahead of it.
+   *
+   * Each entry gets its estimated start, ready time and its position in the
+   * bay queue. bayFreeAt is keyed by area, so the form can quote a start
+   * time for the area the operator just picked.
    */
+  /** 11:05 am style clock label. Declared as a function so the memos that
+   *  format queue times can call it wherever they sit in the component. */
+  function hhmm(ms: number) {
+    return new Date(ms).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  }
+
   const queueEta = useMemo(() => {
+    const map: Record<string, { start: number; ready: number; position: number }> = {};
+    const bayFreeAt: Record<string, number> = {};
+    const queued: Record<string, number> = {};
+    const now = Date.now();
+
+    // Employee accounts only receive their own jobs, so the server sends the
+    // ETA it computed across the whole queue.
     if (user?.employeeId) {
-      const map: Record<string, { start: number; ready: number }> = {};
-      let bayFreeAt = Date.now();
       for (const entry of items) {
         const status = String(entry.status || "");
-        const eta = entry.queueEta as { start?: number; ready?: number } | null;
+        const eta = entry.queueEta as
+          | { start?: number; ready?: number; position?: number }
+          | null;
         if (
           (status === "booked" || status === "washing") &&
           eta &&
-          typeof eta.start === "number" &&
-          typeof eta.ready === "number" &&
-          Number.isFinite(eta.start) &&
-          Number.isFinite(eta.ready)
+          Number.isFinite(Number(eta.start)) &&
+          Number.isFinite(Number(eta.ready))
         ) {
-          map[String(entry._id)] = { start: Number(eta.start), ready: Number(eta.ready) };
-          bayFreeAt = Math.max(bayFreeAt, Number(eta.ready));
+          const areaKey = washAreaKeyOf(entry);
+          map[String(entry._id)] = {
+            start: Number(eta.start),
+            ready: Number(eta.ready),
+            position: Number(eta.position) || 1,
+          };
+          bayFreeAt[areaKey] = Math.max(bayFreeAt[areaKey] ?? now, Number(eta.ready));
+          queued[areaKey] = (queued[areaKey] ?? 0) + 1;
         }
       }
-      return { map, bayFreeAt, pendingCount: Object.keys(map).length };
+      return { map, bayFreeAt, queued, pendingCount: Object.keys(map).length };
     }
 
     const pending = items
-      .filter((i) => i.status === "booked" || i.status === "washing")
-      .sort((a, b) => new Date(String(a.entryDate)).getTime() - new Date(String(b.entryDate)).getTime());
-    const map: Record<string, { start: number; ready: number }> = {};
-    let clock = Date.now();
-    for (const e of pending) {
-      const wt = e.washTypeId;
-      const dur = wt && typeof wt === "object" && (wt as { durationMinutes?: number }).durationMinutes
-        ? Number((wt as { durationMinutes?: number }).durationMinutes)
-        : 30;
-      const start = clock;
-      const ready = clock + dur * 60000;
-      map[String(e._id)] = { start, ready };
-      clock = ready;
+      .filter((entry) => entry.status === "booked" || entry.status === "washing")
+      .sort(
+        (a, b) =>
+          new Date(String(a.entryDate)).getTime() - new Date(String(b.entryDate)).getTime(),
+      );
+
+    for (const entry of pending) {
+      const areaKey = washAreaKeyOf(entry);
+      const start = bayFreeAt[areaKey] ?? now;
+      const ready = start + durationOf(entry) * 60000;
+      const position = (queued[areaKey] ?? 0) + 1;
+      map[String(entry._id)] = { start, ready, position };
+      bayFreeAt[areaKey] = ready;
+      queued[areaKey] = position;
     }
-    return { map, bayFreeAt: clock, pendingCount: pending.length };
+
+    return { map, bayFreeAt, queued, pendingCount: pending.length };
   }, [items, user?.employeeId]);
 
-  const hhmm = (ms: number) =>
-    new Date(ms).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  /** Minutes one wash of the picked service takes. */
+  const selectedWashMinutes = useMemo(() => {
+    const washType = washTypes.find((type) => String(type._id) === String(form.washTypeId || ""));
+    const minutes = Number(washType?.durationMinutes);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes : 0;
+  }, [form.washTypeId, washTypes]);
 
-  const stats = [
+  /**
+   * Every bay that runs the picked service, soonest-free first. A service can
+   * run in more than one bay, so the operator sees the real choice and the
+   * wait behind each one.
+   */
+  const washAreaCandidates = useMemo(() => {
+    const washTypeId = String(form.washTypeId || "");
+    if (!washTypeId) return [];
+    const now = Date.now();
+
+    return washAreas
+      .filter(
+        (area) =>
+          String(area.status ?? "active") === "active" &&
+          (area.washTypeIds as { _id?: string }[] | undefined)?.some(
+            (type) => String(type?._id ?? type) === washTypeId,
+          ),
+      )
+      .map((area) => {
+        const key = String(area._id);
+        return {
+          id: key,
+          name: area.code ? `${String(area.name)} (${String(area.code)})` : String(area.name),
+          freeAt: queueEta.bayFreeAt[key] ?? now,
+          waiting: queueEta.queued[key] ?? 0,
+        };
+      })
+      .sort((a, b) => a.freeAt - b.freeAt);
+  }, [form.washTypeId, washAreas, queueEta]);
+
+  /** Bay options for the dropdown, each showing when it frees up. */
+  const washAreaOptions = useMemo(
+    () =>
+      washAreaCandidates.map((area) => ({
+        value: area.id,
+        label: `${area.name} — free ${hhmm(area.freeAt)}${
+          area.waiting > 0 ? ` · ${area.waiting} waiting` : " · empty"
+        }`,
+      })),
+    [washAreaCandidates],
+  );
+
+  /**
+   * The bay this booking goes to: the operator's pick when it still runs the
+   * chosen service, otherwise the bay that clears soonest.
+   */
+  const effectiveWashAreaId = useMemo(() => {
+    const current = String(form.washAreaId || "");
+    if (washAreaCandidates.some((area) => area.id === current)) return current;
+    return washAreaCandidates[0]?.id ?? "";
+  }, [form.washAreaId, washAreaCandidates]);
+
+  /**
+   * What the operator sees once a service is picked: the bay this tanker goes
+   * to, how many tankers are already in THAT bay, and when its turn starts.
+   * Other bays are irrelevant - they do not hold this one up.
+   */
+  const selectedAreaPreview = useMemo(() => {
+    const washTypeId = String(form.washTypeId || "");
+    if (!washTypeId) return null;
+
+    const chosen =
+      washAreaCandidates.find((area) => area.id === effectiveWashAreaId) ??
+      washAreaCandidates[0] ??
+      null;
+
+    const washType = washTypes.find((type) => String(type._id) === washTypeId);
+    const duration = Number(washType?.durationMinutes);
+    const washMinutes = Number.isFinite(duration) && duration > 0 ? duration : 30;
+
+    // A new booking joins the end of this bay's line, so it starts when the
+    // bay frees up - not when every other bay frees up.
+    const start = chosen ? chosen.freeAt : queueEta.bayFreeAt.unassigned ?? Date.now();
+    const ahead = chosen ? chosen.waiting : queueEta.queued.unassigned ?? 0;
+
+    return {
+      areaName: chosen ? chosen.name : "Common queue (service not mapped to a bay)",
+      ahead,
+      start,
+      ready: start + washMinutes * 60000,
+      washMinutes,
+      mapped: Boolean(chosen),
+      alternatives: washAreaCandidates.length,
+    };
+  }, [form.washTypeId, effectiveWashAreaId, washAreaCandidates, washTypes, queueEta]);
+
+
+
+ const stats = [
     { label: user?.employeeId ? "MY ASSIGNED JOBS" : "TOTAL ENTRIES", value: items.length },
     { label: "CURRENTLY WASHING", value: activeWashCount, color: "teal" as const },
     { label: "COMPLETED TODAY", value: completedCount, color: "active" as const },
     {
-      label: user?.employeeId ? "MY LAST JOB READY" : "BAY FREE AT",
-      value: queueEta.pendingCount > 0 ? hhmm(queueEta.bayFreeAt) : "Now",
+      label: user?.employeeId ? "MY LAST JOB READY" : "ALL BAYS FREE AT",
+      // Bays run in parallel now, so this is whichever bay clears last.
+      value:
+        queueEta.pendingCount > 0
+          ? hhmm(Math.max(...Object.values(queueEta.bayFreeAt)))
+          : "Now",
       color: "teal" as const,
     },
     // The billed-amount tile is money, so it is hidden from no-price roles.
@@ -796,7 +1020,7 @@ export default function WashEntriesPage() {
   const cols = [
     {
       id: "number",
-      header: "ENTRY NO",
+      header: "Entry No",
       cell: (r: Item) => (
         <div>
           <strong style={{ color: "#0f172a", display: "block" }}>#{String(r.entryNumber)}</strong>
@@ -815,7 +1039,7 @@ export default function WashEntriesPage() {
     },
     {
       id: "customer",
-      header: "CUSTOMER",
+      header: "Customer",
       cell: (r: Item) => {
         const c = r.customerId as { name?: string } | undefined;
         return c?.name || String(r.customerId || "-");
@@ -823,7 +1047,7 @@ export default function WashEntriesPage() {
     },
     {
       id: "vehicle",
-      header: "VEHICLE / DRIVER",
+      header: "Vehicle / Driver",
       cell: (r: Item) => {
         const v = r.vehicleId as { vehicleNumber?: string } | undefined;
         const driver = String(r.driverName || "");
@@ -839,7 +1063,7 @@ export default function WashEntriesPage() {
     },
     {
       id: "washType",
-      header: "WASH SERVICE",
+      header: "Wash Service",
       cell: (r: Item) => {
         const w = r.washTypeId as { name?: string } | undefined;
         const washers = Array.isArray(r.employeeIds)
@@ -862,7 +1086,7 @@ export default function WashEntriesPage() {
     ...(canSeePrices ? [
     {
       id: "charge",
-      header: "CHARGE",
+      header: "Charge",
       align: "right" as const,
       cell: (r: Item) => {
         const rate = Number(r.savedRate || 0);
@@ -895,7 +1119,7 @@ export default function WashEntriesPage() {
     },
     {
       id: "payment",
-      header: "PAYMENT",
+      header: "Payment",
       cell: (r: Item) => {
         const isCredit = String(r.paymentType).toLowerCase() === "credit";
         return (
@@ -908,45 +1132,132 @@ export default function WashEntriesPage() {
     ] : []),
     {
       id: "eta",
-      header: "QUEUE ETA",
+      header: "Bay & Queue ETA",
       cell: (r: Item) => {
         const eta = queueEta.map[String(r._id)];
         const st = String(r.status || "");
+        const areaName = washAreaNameOf(r);
+        const token = Number(r.areaTokenNumber) || 0;
         if (!eta || (st !== "booked" && st !== "washing")) {
-          return <span style={{ color: "#cbd5e1" }}>—</span>;
+          return (
+            <div>
+              <span style={{ display: "block", fontSize: "11.5px", color: "#475569" }}>
+                {areaName}
+              </span>
+              <span style={{ color: "#cbd5e1" }}>—</span>
+            </div>
+          );
         }
         return (
           <div
             className={`wash-queue-eta wash-queue-eta--${st}`}
-            title={`${st === "washing" ? "Washing now" : `Estimated start ${hhmm(eta.start)}`}; ready around ${hhmm(eta.ready)}`}
+            title={`${areaName}: ${st === "washing" ? "washing now" : `estimated start ${hhmm(eta.start)}`}; ready around ${hhmm(eta.ready)}`}
           >
             <span className="wash-queue-eta__label">
-              {st === "washing" ? "IN WASH BAY" : "ESTIMATED START"}
+              {areaName} · {st === "washing" ? "IN BAY" : `NO. ${eta.position} IN LINE`}
             </span>
             <strong>{st === "washing" ? "Washing now" : hhmm(eta.start)}</strong>
-            <span className="wash-queue-eta__ready">Ready {hhmm(eta.ready)}</span>
+            <span className="wash-queue-eta__ready">
+              Ready {hhmm(eta.ready)}{token ? ` · Token ${token}` : ""}
+            </span>
           </div>
         );
       },
     },
     {
       id: "status",
-      header: "WASH STATUS",
+      header: "Wash Status",
       cell: (r: Item) => {
         const st = String(r.status || "booked");
-        return <ErpStatusBadge status={st} label={st.toUpperCase()} />;
+        const reason = st === "cancelled" ? cancellationReason(r) : "";
+        return (
+          <div className="wash-status-cell">
+            <ErpStatusBadge status={st} label={st.toUpperCase()} />
+            {st === "cancelled" && (
+              <span className="wash-cancel-reason" title={reason || undefined}>
+                <strong>Reason:</strong> {reason || "Not recorded"}
+              </span>
+            )}
+          </div>
+        );
       },
     },
     {
       id: "actions",
-      header: "ACTIONS",
+      header: "Actions",
       align: "right" as const,
       cell: (r: Item) => {
         const id = String(r._id);
         const st = String(r.status || "");
+        const actionItems: RowActionItem[] = [];
+        if (canUpdateStatus && st === "washing") {
+          actionItems.push({
+            label: "Mark Completed",
+            title: "Mark the wash finished and ready for handover",
+            onClick: () => {
+              void updateStatus(id, "completed");
+            },
+          });
+        }
+        if (canUpdateStatus && !user?.employeeId && st === "completed") {
+          actionItems.push({
+            label: "Deliver & Print",
+            title: "Hand over the vehicle and print the thermal slip",
+            onClick: () => {
+              void deliverAndPrint(r);
+            },
+          });
+        }
+        if (canPrintReceipt) {
+          actionItems.push({
+            label: "A4 print",
+            title: "Print A4 receipt",
+            onClick: () => printReceipt(r, "a4"),
+          });
+        }
+        if (canEditEntry && st !== "cancelled") {
+          actionItems.push({
+            label: "Edit",
+            title: "Edit vehicle, driver or assigned washers",
+            onClick: () => openEditDrawer(r),
+          });
+        }
+        if (canUpdateStatus && !user?.employeeId && st !== "cancelled" && st !== "delivered") {
+          actionItems.push({
+            label: "Cancel",
+            title: "Cancel this wash entry and reverse its accounting entries",
+            onClick: () => {
+              setCancelReason("");
+              setPendingCancelId(id);
+            },
+          });
+        }
+        if (canDeleteEntry) {
+          actionItems.push({
+            label: "Delete",
+            title: "Delete wash entry and linked records",
+            danger: true,
+            disabled: isDeleting,
+            onClick: () => setPendingDeleteId(id),
+          });
+        }
         return (
-          <div className="erp-table-actions">
-            {/* The one action that moves this entry forward, shown first. */}
+          <ErpRowActions
+            items={actionItems}
+            triggerLabel="More wash entry actions"
+            triggerTitle="More actions"
+          >
+            {canPrintReceipt && (
+              <button
+                type="button"
+                className="erp-action-btn erp-action-btn--icon"
+                title="Print thermal slip (72mm)"
+                aria-label="Print thermal slip"
+                onClick={() => printReceipt(r, "thermal")}
+              >
+                <PrintIcon size={16} />
+              </button>
+            )}
             {canUpdateStatus && st === "booked" && (
               <button
                 type="button"
@@ -957,86 +1268,13 @@ export default function WashEntriesPage() {
                 Start Wash
               </button>
             )}
-            {canUpdateStatus && st === "washing" && (
-              <button
-                type="button"
-                className="erp-action-btn erp-action-btn--edit"
-                title="Mark the wash finished and ready for handover"
-                onClick={() => void updateStatus(id, "completed")}
-              >
-                Mark Completed
-              </button>
-            )}
-            {canUpdateStatus && !user?.employeeId && st === "completed" && (
-              <button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                style={{ padding: "3px 8px", fontSize: "11px" }}
-                title="Hand over the vehicle and print the thermal slip"
-                onClick={() => void deliverAndPrint(r)}
-              >
-                Deliver &amp; Print
-              </button>
-            )}
-
-            {canPrintReceipt && (
-              <button
-                type="button"
-                className="erp-action-btn"
-                onClick={() => printReceipt(r, "thermal")}
-                title="Print thermal slip (72mm)"
-              >
-                <PrintIcon size={12} style={{ display: "inline-block", marginRight: "3px" }} />
-                Thermal
-              </button>
-            )}
-            {canPrintReceipt && (
-              <button
-                type="button"
-                className="erp-action-btn"
-                onClick={() => printReceipt(r, "a4")}
-                title="Print A4 receipt"
-              >
-                <PrintIcon size={12} style={{ display: "inline-block", marginRight: "3px" }} />
-                A4
-              </button>
-            )}
-
-            {canEditEntry && st !== "cancelled" && (
-              <IconActionButton
-                action="edit"
-                title="Edit vehicle, driver or assigned washers"
-                onClick={() => openEditDrawer(r)}
-              />
-            )}
-            {canUpdateStatus && !user?.employeeId && st !== "cancelled" && st !== "delivered" && (
-              <button
-                type="button"
-                className="erp-action-btn"
-                title="Cancel this wash entry and reverse its accounting entries"
-                onClick={() => {
-                  setCancelReason("");
-                  setPendingCancelId(id);
-                }}
-              >
-                Cancel
-              </button>
-            )}
-            {canDeleteEntry && (
-              <IconActionButton
-                action="delete"
-                title="Delete wash entry and linked records"
-                disabled={isDeleting}
-                onClick={() => setPendingDeleteId(id)}
-              />
-            )}
-          </div>
+          </ErpRowActions>
         );
       },
     },
   ];
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (format: "csv" | "excel" = "csv") => {
     if (filteredItems.length === 0) return;
     const headers = [
       "Entry No",
@@ -1067,7 +1305,7 @@ export default function WashEntriesPage() {
         r.entryDate ? new Date(String(r.entryDate)).toLocaleDateString("en-IN") : "-",
       ];
     });
-    exportToCsv(`wash_entries_${activeTab}_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`wash_entries_${activeTab}_${new Date().toISOString().slice(0, 10)}`, headers, rows);
   };
 
   const handleExportPdf = () => {
@@ -1124,119 +1362,53 @@ export default function WashEntriesPage() {
     });
   };
 
-  const handlePrint = () => {
-    if (filteredItems.length === 0) return;
-    const printCols: PrintColumn[] = [
-      { id: "number", header: "Entry No", align: "left" },
-      { id: "customer", header: "Customer", align: "left" },
-      { id: "vehicle", header: "Vehicle No", align: "left" },
-      { id: "service", header: "Wash Service", align: "left" },
-      ...(canSeePrices
-        ? [
-            { id: "payment", header: "Payment", align: "left" as const },
-            { id: "charge", header: "Amount (₹)", align: "right" as const },
-          ]
-        : []),
-      { id: "status", header: "Status", align: "center" },
-    ];
-    const printRows = filteredItems.map((r) => {
-      const c = r.customerId as { name?: string } | undefined;
-      const v = r.vehicleId as { vehicleNumber?: string } | undefined;
-      const w = r.washTypeId as { name?: string } | undefined;
-      return [
-        `#${String(r.entryNumber || "")}`,
-        c?.name || String(r.customerId || "-"),
-        v?.vehicleNumber || String(r.vehicleId || "-"),
-        w?.name || "-",
-        ...(canSeePrices
-          ? [
-              String(r.paymentType || "").toUpperCase(),
-              `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
-            ]
-          : []),
-        String(r.status || "").toUpperCase(),
-      ];
-    });
-    const totalAmount = filteredItems.reduce((acc, r) => acc + Number(r.savedRate || 0), 0);
-    printDataDocument({
-      title: "Wash Operations Register",
-      subtitle: `Status Queue: ${activeTab.toUpperCase()}`,
-      metadata: {
-        "Total Entries": filteredItems.length,
-        "Status Queue": activeTab.toUpperCase(),
-        "Search Query": search || undefined,
-      },
-      columns: printCols,
-      rows: printRows,
-      summaryRows: [
-        { label: "Total Washes", value: filteredItems.length },
-        ...(canSeePrices
-          ? [{ label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` }]
-          : []),
-      ],
-      action: "print",
-    });
-  };
-
   return (
     <div className="erp-module">
       <ErpPageHeader
         title="Tanker Wash Operations"
         description="Check-in tanker vehicles, assign washers, track live washing stage and print service receipts."
-        actions={
-          <>
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={() => void load()}
-            >
-              <RefreshIcon size={14} /> Refresh
-            </button>
-            {canCreateEntry && (
-              <button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                onClick={openCreateDrawer}
-              >
-                <PlusIcon size={14} /> New Wash Entry
-              </button>
-            )}
-          </>
-        }
       />
 
       <ErpStatsGrid stats={stats} />
 
       <ErpTabs
+        tabs={washStatusTabs}
         activeTab={activeTab}
-        onChange={(id) => setActiveTab(id as typeof activeTab)}
-        tabs={[
-          { id: "all", label: "All Washes", count: items.length },
-          { id: "booked", label: "Booked Queue" },
-          { id: "washing", label: "Washing Bay", count: activeWashCount },
-          { id: "completed", label: "Ready", count: completedCount },
-          { id: "delivered", label: "Delivered" },
-          { id: "cancelled", label: "Cancelled", count: cancelledCount },
-        ]}
+        onChange={(tabId) => {
+          setActiveTab(tabId as typeof activeTab);
+        }}
+      />
+
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search entry number, customer, or vehicle number..."
+        onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
+        onExportExcel={filteredItems.length > 0 ? () => handleExportCsv("excel") : undefined}
+        primaryAction={
+          canCreateEntry ? (
+            <button
+              type="button"
+              className="erp-btn erp-btn--primary"
+              onClick={openCreateDrawer}
+            >
+              <PlusIcon size={14} /> New Wash Entry
+            </button>
+          ) : undefined
+        }
+        dateRange={tableDateRange}
+        onDateRangeChange={setTableDateRange}
       />
 
       <div className="erp-card">
-        <ErpToolbar
-          title="Wash Operations Queue"
-          count={filteredItems.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search entry number, customer, or vehicle number..."
-          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
-          onPrint={filteredItems.length > 0 ? handlePrint : undefined}
-        />
-
         <div className="erp-table-container">
           <DataTable
             caption="Wash Entries"
             /* Washers and other no-price roles do not see the charge column. */
             columns={canSeePrices ? cols : cols.filter((c) => c.id !== "charge")}
+            loading={loading}
+            dateRange={tableDateRange}
             emptyMessage={loading ? "Loading wash entries..." : "No wash entries in this status."}
             getRowKey={(r) => String(r._id || Math.random())}
             rows={filteredItems}
@@ -1457,11 +1629,81 @@ export default function WashEntriesPage() {
                   updateRate(String(form.customerId || ""), val);
                 }}
               />
-              {fieldErrors.washTypeId && (
+              {fieldErrors.washTypeId ? (
                 <span className="erp-field-error-msg">{fieldErrors.washTypeId}</span>
+              ) : (
+                selectedWashMinutes > 0 && (
+                  <span className="erp-field-hint">
+                    Takes about <strong>{selectedWashMinutes} min</strong> per wash.
+                  </span>
+                )
               )}
             </div>
 
+            {/* Which bay this tanker goes to. Defaults to the bay that frees up
+                soonest; any other bay running the same service is allowed. */}
+            {!editingEntry && selectedAreaPreview && (
+              <div className="erp-field-group">
+                <label>Wash Area</label>
+                <ErpSelect
+                  value={effectiveWashAreaId}
+                  options={washAreaOptions}
+                  placeholder={
+                    washAreaOptions.length === 0
+                      ? "No bay runs this service — add one"
+                      : "Select wash area..."
+                  }
+                  onChange={(val) => setForm((prev) => ({ ...prev, washAreaId: val }))}
+                  onAddNew={() => setShowWashAreaModal(true)}
+                  addNewLabel="Add Wash Area"
+                />
+                <span className="erp-field-hint">
+                  {selectedAreaPreview.mapped
+                    ? `Auto-picked the bay that frees up first${
+                        selectedAreaPreview.alternatives > 1
+                          ? ` of ${selectedAreaPreview.alternatives} running this service`
+                          : ""
+                      }.`
+                    : "This service is not mapped to a bay yet — it shares the common queue."}
+                </span>
+              </div>
+            )}
+
+            {/* One compact strip: the queue this tanker joins and when. */}
+            {selectedAreaPreview && !editingEntry && (
+              <div className="erp-field-group erp-field-group--full">
+                <div
+                  className={`wash-area-strip ${
+                    selectedAreaPreview.mapped ? "" : "wash-area-strip--unmapped"
+                  }`}
+                >
+                  <span>
+                    <small>Bay</small>
+                    <strong>{selectedAreaPreview.areaName}</strong>
+                  </span>
+                  <span>
+                    <small>In this bay</small>
+                    <strong>
+                      {selectedAreaPreview.ahead} tanker{selectedAreaPreview.ahead === 1 ? "" : "s"}
+                    </strong>
+                  </span>
+                  <span>
+                    <small>This tanker</small>
+                    <strong>No. {selectedAreaPreview.ahead + 1}</strong>
+                  </span>
+                  <span>
+                    <small>Turn / ready</small>
+                    <strong>
+                      {hhmm(selectedAreaPreview.start)} → {hhmm(selectedAreaPreview.ready)}
+                    </strong>
+                  </span>
+                  <span>
+                    <small>Wash time</small>
+                    <strong>{selectedAreaPreview.washMinutes} min</strong>
+                  </span>
+                </div>
+              </div>
+            )}
             <div className={`erp-field-group ${fieldErrors.savedRate ? "erp-field-group--error" : ""}`}>
               <label>Wash Charge Rate (₹) <span className="erp-required-star">*</span></label>
               <input
@@ -1539,10 +1781,7 @@ export default function WashEntriesPage() {
                 addNewLabel="Add Washer / Employee"
                 onChange={(val) => setForm({ ...form, employeeId: val })}
               />
-              <span style={{ fontSize: "11px", color: "#64748b" }}>
-                Leave blank only if nobody is assigned yet. Unassigned washes do not appear in the
-                dashboard&apos;s Top Washers ranking.
-              </span>
+
             </div>
 
             <div className={`erp-field-group ${fieldErrors.paymentType ? "erp-field-group--error" : ""}`}>
@@ -1803,6 +2042,17 @@ export default function WashEntriesPage() {
         initialVehicleNumber={vehicleSearch}
         initialCustomerId={String(form.customerId || "")}
         customers={customers}
+      />
+
+      <QuickWashAreaModal
+        isOpen={showWashAreaModal}
+        onClose={() => setShowWashAreaModal(false)}
+        initialWashTypeIds={form.washTypeId ? [String(form.washTypeId)] : []}
+        onSuccess={(created) => {
+          const newId = String(created._id || "");
+          setWashAreas((prev) => [created, ...prev.filter((a) => String(a._id) !== newId)]);
+          if (newId) setForm((prev) => ({ ...prev, washAreaId: newId }));
+        }}
       />
 
       <QuickWashTypeModal

@@ -1,9 +1,14 @@
 import ErpDatePicker from "@/components/common/ErpDatePicker";
 
+export interface ErpDateRangeValue {
+  from: string;
+  to: string;
+}
+
 interface ErpDateRangeProps {
   from: string;
   to: string;
-  onChange: (next: { from: string; to: string }) => void;
+  onChange: (next: ErpDateRangeValue) => void;
   /** Hidden when true - used for compact placements. */
   showLabels?: boolean;
   disabled?: boolean;
@@ -21,7 +26,7 @@ export default function ErpDateRange({
   disabled = false,
 }: ErpDateRangeProps) {
   return (
-    <div className="erp-date-range">
+    <div className={`erp-date-range ${showLabels ? "erp-date-range--labelled" : ""}`}>
       <div className="erp-date-range__field">
         {showLabels && <label className="erp-date-range__label">From</label>}
         <ErpDatePicker

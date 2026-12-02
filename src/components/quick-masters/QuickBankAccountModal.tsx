@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { CheckIcon, XIcon } from "@/components/common/Icons";
+import ErpSelect from "@/components/common/ErpSelect";
 import { toast } from "react-toastify";
 
 interface Props {
@@ -10,6 +11,11 @@ interface Props {
   onSuccess: (bankAccount: Record<string, unknown>) => void;
   initialName?: string;
 }
+
+const statusOptions = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
 
 export default function QuickBankAccountModal({
   isOpen,
@@ -22,12 +28,18 @@ export default function QuickBankAccountModal({
   const [accountNumber, setAccountNumber] = useState("");
   const [ifsc, setIfsc] = useState("");
   const [openingBalance, setOpeningBalance] = useState<number | string>(0);
+  const [status, setStatus] = useState("active");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setBankName(initialName);
+      setAccountName("");
+      setAccountNumber("");
+      setIfsc("");
+      setOpeningBalance(0);
+      setStatus("active");
       setFieldErrors({});
     }
   }, [isOpen, initialName]);
@@ -64,6 +76,11 @@ export default function QuickBankAccountModal({
       errs.accountName = "Account Name / Holder Name is required.";
     }
 
+    const ifscCode = ifsc.trim().toUpperCase();
+    if (ifscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
+      errs.ifsc = "Enter a valid 11-character IFSC (e.g. HDFC0001234).";
+    }
+
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       return;
@@ -76,9 +93,9 @@ export default function QuickBankAccountModal({
         bankName: bankName.trim(),
         accountName: accountName.trim(),
         accountNumber: accountNumber.trim() || undefined,
-        ifsc: ifsc.trim().toUpperCase() || undefined,
+        ifsc: ifscCode || undefined,
         openingBalance: Number(openingBalance || 0),
-        active: true,
+        active: status === "active",
       };
 
       const res = await createBusinessResource<Record<string, unknown>>("bank-accounts", payload);
@@ -161,19 +178,24 @@ export default function QuickBankAccountModal({
                 />
               </div>
 
-              <div className="erp-field-group">
+              <div className={`erp-field-group ${fieldErrors.ifsc ? "erp-field-group--error" : ""}`}>
                 <label>IFSC Code</label>
                 <input
                   type="text"
-                  className="erp-input"
+                  maxLength={11}
+                  className={`erp-input ${fieldErrors.ifsc ? "erp-input--error" : ""}`}
                   placeholder="e.g. HDFC0001234"
                   value={ifsc}
-                  onChange={(e) => setIfsc(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setIfsc(e.target.value.toUpperCase());
+                    clearFieldError("ifsc");
+                  }}
                   style={{ textTransform: "uppercase" }}
                 />
+                {fieldErrors.ifsc && <span className="erp-field-error-msg">{fieldErrors.ifsc}</span>}
               </div>
 
-              <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+              <div className="erp-field-group">
                 <label>Opening Balance (₹)</label>
                 <input
                   type="number"
@@ -181,6 +203,16 @@ export default function QuickBankAccountModal({
                   placeholder="0"
                   value={openingBalance}
                   onChange={(e) => setOpeningBalance(e.target.value)}
+                />
+              </div>
+
+              <div className="erp-field-group">
+                <label>Status</label>
+                <ErpSelect
+                  value={status}
+                  options={statusOptions}
+                  onChange={setStatus}
+                  showQuickAddButton={false}
                 />
               </div>
             </div>

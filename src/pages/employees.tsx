@@ -8,25 +8,8 @@ import {
   type UserRecord,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { makeEmployeeEmail } from "@/lib/employee-login";
 import { toast } from "react-toastify";
-
-function makeEmployeeEmail(name: string, accounts: UserRecord[]) {
-  const localPart =
-    name
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ".")
-      .replace(/^\.+|\.+$/g, "") || "employee";
-  const usedEmails = new Set(accounts.map((account) => account.email.toLowerCase()));
-  let candidate = `${localPart}@tanker.local`;
-  let suffix = 2;
-  while (usedEmails.has(candidate)) {
-    candidate = `${localPart}${suffix}@tanker.local`;
-    suffix += 1;
-  }
-  return candidate;
-}
 
 export default function EmployeesPage() {
   const { user } = useAuth();

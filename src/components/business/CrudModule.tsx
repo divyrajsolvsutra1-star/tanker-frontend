@@ -4,7 +4,6 @@ import Button from "@/components/common/Button";
 import DataTable from "@/components/common/DataTable";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid, { StatItem } from "@/components/common/ErpStatsGrid";
-import ErpTabs from "@/components/common/ErpTabs";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import ErpDrawer from "@/components/common/ErpDrawer";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
@@ -14,11 +13,17 @@ import {
   AlertTriangleIcon,
   EyeIcon,
   EyeOffIcon,
-  RefreshIcon,
   PlusIcon,
 } from "@/components/common/Icons";
-import IconActionButton from "@/components/common/IconActionButton";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import ErpRowActions from "@/components/common/ErpRowActions";
+import {
+  exportToCsv,
+  exportToExcel,
+  printDataDocument,
+  printRecordDocument,
+  PrintColumn,
+} from "@/lib/export-utils";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import {
   ApiError,
   createBusinessResource,
@@ -103,7 +108,9 @@ export default function CrudModule({
   const [form, setForm] = useState<Record<string, string | number>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [dateRange, setDateRange] = useState({ from: "", to: "" });
   const [activeTab, setActiveTab] = useState<"all" | "active" | "inactive">("all");
+  const [activeTabDraft, setActiveTabDraft] = useState<"all" | "active" | "inactive">("all");
   const [loading, setLoading] = useState(true);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -144,6 +151,10 @@ export default function CrudModule({
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
+
+  // No manual Refresh button: the list re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(load, { intervalMs: 0 });
 
   useEffect(() => {
     if (!pendingDeleteId) return;
@@ -420,6 +431,32 @@ export default function CrudModule({
   }, [load, path]);
 
   // Columns for the modern table
+  /** Prints one record as a field/value sheet - the row menu's Print. */
+  const printRecord = useCallback(
+    (row: Record<string, unknown>) => {
+      const printable = fields.filter((field) => !field.formOnly);
+      printRecordDocument({
+        title: `${title.replace(/s$/, "")} Details`,
+        subtitle: String(row.name ?? row.vehicleNumber ?? row.entryNumber ?? "") || undefined,
+        fields: printable.map((field) => {
+          const value = row[field.name];
+          if (value === null || value === undefined || value === "") {
+            return { label: field.label, value: "-" };
+          }
+          if (field.type === "date" || field.type === "month") {
+            return { label: field.label, value: formatDate(String(value)) };
+          }
+          if (value && typeof value === "object") {
+            const named = value as { name?: string };
+            return { label: field.label, value: named.name ?? "-" };
+          }
+          return { label: field.label, value: String(value) };
+        }),
+      });
+    },
+    [fields, title],
+  );
+
   const columns = useMemo(() => {
     // A dedicated STATUS column is appended below, so a "status"/"active"
     // field must not also become a column of its own.
@@ -470,42 +507,29 @@ export default function CrudModule({
       })),
       {
         id: "status",
-        header: "STATUS",
+        header: "Status",
         cell: (row: Record<string, unknown>) => {
           const st = String(row.status ?? (row.active === false ? "inactive" : "active")).toLowerCase();
           return <ErpStatusBadge status={st} />;
         },
       },
-      ...(canUpdate || canDelete
-        ? [{
-            id: "actions",
-            header: "ACTIONS",
-            align: "right" as const,
-            cell: (row: Record<string, unknown>) => {
-              const id = String(row._id);
-              return (
-                <div className="erp-table-actions">
-                  {canUpdate && (
-                    <IconActionButton
-                      action="edit"
-                      onClick={() => handleOpenEdit(id, row)}
-                      title="Edit record"
-                    />
-                  )}
-                  {canDelete && (
-                    <IconActionButton
-                      action="delete"
-                      onClick={() => setPendingDeleteId(id)}
-                      title="Permanently delete record"
-                    />
-                  )}
-                </div>
-              );
-            },
-          }]
-        : []),
+      {
+        id: "actions",
+        header: "Actions",
+        align: "right" as const,
+        cell: (row: Record<string, unknown>) => {
+          const id = String(row._id);
+          return (
+            <ErpRowActions
+              onEdit={canUpdate ? () => handleOpenEdit(id, row) : undefined}
+              onPrint={() => printRecord(row)}
+              onDelete={canDelete ? () => setPendingDeleteId(id) : undefined}
+            />
+          );
+        },
+      },
     ];
-  }, [fields, handleOpenEdit, canUpdate, canDelete]);
+  }, [fields, handleOpenEdit, canUpdate, canDelete, printRecord]);
 
   const exportData = useMemo(() => {
     const exportCols: PrintColumn[] = [
@@ -548,10 +572,10 @@ export default function CrudModule({
     return { cols: exportCols, rows: exportRows };
   }, [fields, filteredItems]);
 
-  const handleExportCsv = useCallback(() => {
+  const handleExportCsv = useCallback((format: "csv" | "excel" = "csv") => {
     if (filteredItems.length === 0) return;
     const headers = exportData.cols.map((c) => c.header);
-    exportToCsv(`${title.toLowerCase().replace(/\s+/g, "_")}_export`, headers, exportData.rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`${title.toLowerCase().replace(/\s+/g, "_")}_export`, headers, exportData.rows);
   }, [filteredItems.length, exportData, title]);
 
   const handleExportPdf = useCallback(() => {
@@ -570,22 +594,6 @@ export default function CrudModule({
     });
   }, [filteredItems.length, title, activeTab, search, exportData]);
 
-  const handlePrint = useCallback(() => {
-    if (filteredItems.length === 0) return;
-    printDataDocument({
-      title: `${title} Register`,
-      subtitle: "Tanker Wash Operations Management ERP",
-      metadata: {
-        "Total Records": filteredItems.length,
-        "Tab Filter": activeTab === "all" ? "All Records" : activeTab === "active" ? "Active Only" : "Inactive Only",
-        "Search Query": search || undefined,
-      },
-      columns: exportData.cols,
-      rows: exportData.rows,
-      action: "print",
-    });
-  }, [filteredItems.length, title, activeTab, search, exportData]);
-
   return (
     <div className="erp-module">
       {/* Top Header with Back Button and Actions */}
@@ -594,27 +602,6 @@ export default function CrudModule({
         description={description}
         backHref="/"
         backLabel="Dashboard"
-        actions={
-          <>
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={() => void load()}
-              title="Refresh table data"
-            >
-              <RefreshIcon size={14} /> Refresh
-            </button>
-            {canCreate && (
-              <button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                onClick={handleOpenCreate}
-              >
-                <PlusIcon size={14} /> Add {title.replace(/s\b|&.*/g, "").trim()}
-              </button>
-            )}
-          </>
-        }
       />
 
       {scope === "own" && (
@@ -626,30 +613,49 @@ export default function CrudModule({
       {/* KPI Summary Cards */}
       <ErpStatsGrid stats={statItems} />
 
-      {/* Tabs */}
-      <ErpTabs
-        activeTab={activeTab}
-        onChange={(tabId) => setActiveTab(tabId as "all" | "active" | "inactive")}
-        tabs={[
-          { id: "all", label: "All Records", count: items.length },
-          { id: "active", label: "Active", count: activeCount },
-          { id: "inactive", label: "Inactive", count: inactiveCount },
-        ]}
+      {/* Main Table Card */}
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder={`Search ${title.toLowerCase()}...`}
+        onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
+        onExportExcel={filteredItems.length > 0 ? () => handleExportCsv("excel") : undefined}
+        activeFilterCount={activeTab === "all" ? 0 : 1}
+        onFilterOpen={() => setActiveTabDraft(activeTab)}
+        onClearFilters={() => setActiveTabDraft("all")}
+        onApplyFilters={() => setActiveTab(activeTabDraft)}
+        extraFilters={
+          <div className="erp-toolbar-filter-control">
+            <label htmlFor="crud-status-filter">Record status</label>
+            <ErpSelect
+              id="crud-status-filter"
+              value={activeTabDraft}
+              onChange={(value) => setActiveTabDraft(value as "all" | "active" | "inactive")}
+              options={[
+                { value: "all", label: `All ${title.toLowerCase()}` },
+                { value: "active", label: `Active (${activeCount})` },
+                { value: "inactive", label: `Inactive / on hold (${inactiveCount})` },
+              ]}
+            />
+          </div>
+        }
+        primaryAction={
+          canCreate ? (
+            <button
+              type="button"
+              className="erp-btn erp-btn--primary"
+              onClick={handleOpenCreate}
+            >
+              <PlusIcon size={14} /> Add {title.replace(/s\b|&.*/g, "").trim()}
+            </button>
+          ) : undefined
+        }
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
       />
 
-      {/* Main Table Card */}
       <div className="erp-card">
-        <ErpToolbar
-          title={title}
-          count={filteredItems.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder={`Search ${title.toLowerCase()}...`}
-          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
-          onPrint={filteredItems.length > 0 ? handlePrint : undefined}
-        />
-
         <div className="erp-table-container">
           <DataTable
             caption={title}
@@ -658,6 +664,15 @@ export default function CrudModule({
             getRowKey={(row) => String(row._id || Math.random())}
             rows={filteredItems}
             loading={loading}
+            dateRange={dateRange}
+            emptyAction={
+              canCreate && items.length === 0 && activeTab === "all" && !search
+                ? {
+                    label: `Add ${title.replace(/s\b|&.*/g, "").trim()}`,
+                    onClick: handleOpenCreate,
+                  }
+                : undefined
+            }
           />
         </div>
 

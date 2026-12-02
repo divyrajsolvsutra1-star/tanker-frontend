@@ -4,12 +4,13 @@ import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import DataTable from "@/components/common/DataTable";
 import { apiRequest } from "@/lib/api";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 
 export default function AuditPage() {
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [dateRange, setDateRange] = useState({ from: "", to: "" });
 
   useEffect(() => {
     setLoading(true);
@@ -42,7 +43,7 @@ export default function AuditPage() {
   const columns = [
     {
       id: "at",
-      header: "TIMESTAMP",
+      header: "Timestamp",
       cell: (r: Record<string, unknown>) => {
         const d = String(r.createdAt || "");
         return d ? new Date(d).toLocaleString("en-IN") : "-";
@@ -50,19 +51,19 @@ export default function AuditPage() {
     },
     {
       id: "action",
-      header: "ACTION",
+      header: "Action",
       cell: (r: Record<string, unknown>) => (
         <span className="erp-pill erp-pill--company">{String(r.action || "-")}</span>
       ),
     },
     {
       id: "entity",
-      header: "ENTITY",
+      header: "Entity",
       cell: (r: Record<string, unknown>) => String(r.entityType || "-"),
     },
     {
       id: "user",
-      header: "PERFORMED BY",
+      header: "Performed by",
       cell: (r: Record<string, unknown>) => {
         const u = r.userId as { displayName?: string } | undefined;
         return (
@@ -74,7 +75,7 @@ export default function AuditPage() {
     },
   ];
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (format: "csv" | "excel" = "csv") => {
     if (filteredItems.length === 0) return;
     const headers = ["Timestamp", "User / Actor", "Action", "Entity Type", "Entity ID", "IP Address"];
     const rows = filteredItems.map((r) => {
@@ -88,7 +89,7 @@ export default function AuditPage() {
         String(r.ipAddress || "-"),
       ];
     });
-    exportToCsv(`audit_trail_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`audit_trail_${new Date().toISOString().slice(0, 10)}`, headers, rows);
   };
 
   const handleExportPdf = () => {
@@ -126,41 +127,6 @@ export default function AuditPage() {
     });
   };
 
-  const handlePrint = () => {
-    if (filteredItems.length === 0) return;
-    const printCols: PrintColumn[] = [
-      { id: "time", header: "Timestamp", align: "left" },
-      { id: "user", header: "User / Actor", align: "left" },
-      { id: "action", header: "Action", align: "left" },
-      { id: "entity", header: "Entity Type", align: "left" },
-      { id: "entityId", header: "Entity ID", align: "left" },
-      { id: "ip", header: "IP Address", align: "left" },
-    ];
-    const printRows = filteredItems.map((r) => {
-      const u = r.userId as { displayName?: string; email?: string } | undefined;
-      return [
-        r.createdAt ? new Date(String(r.createdAt)).toLocaleString("en-IN") : "-",
-        u?.displayName || u?.email || String(r.userId || "-"),
-        String(r.action || "-").toUpperCase(),
-        String(r.entityType || "-"),
-        String(r.entityId || "-"),
-        String(r.ipAddress || "-"),
-      ];
-    });
-    printDataDocument({
-      title: "System Audit Trail",
-      subtitle: "Immutable Security & Activity Log",
-      metadata: {
-        "Total Log Records": filteredItems.length,
-        "Search Query": search || undefined,
-      },
-      columns: printCols,
-      rows: printRows,
-      summaryRows: [{ label: "Total Logged Events", value: filteredItems.length }],
-      action: "print",
-    });
-  };
-
   return (
     <div className="erp-module">
       <ErpPageHeader
@@ -170,22 +136,24 @@ export default function AuditPage() {
 
       <ErpStatsGrid stats={stats} />
 
-      <div className="erp-card">
-        <ErpToolbar
-          title="Audit Trail"
-          count={filteredItems.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search action, entity or user..."
-          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
-          onPrint={filteredItems.length > 0 ? handlePrint : undefined}
-        />
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search action, entity or user..."
+        onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
+        onExportExcel={filteredItems.length > 0 ? () => handleExportCsv("excel") : undefined}
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
+      />
 
+      <div className="erp-card">
         <div className="erp-table-container">
           <DataTable
             caption="Audit History"
             columns={columns}
+            loading={loading}
+            dateRange={dateRange}
             emptyMessage={loading ? "Loading audit logs..." : "No activity logs recorded."}
             getRowKey={(r) => String(r._id)}
             rows={filteredItems}

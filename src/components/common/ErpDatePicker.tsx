@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "@/components/common/Icons";
 
 interface ErpDatePickerProps {
@@ -38,6 +39,8 @@ export default function ErpDatePicker({
 }: ErpDatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [popoverPosition, setPopoverPosition] = useState<{ top: number; left: number } | null>(null);
   // Masked text the user types for "date" mode, shown as dd/mm/yyyy.
   const [text, setText] = useState("");
 
@@ -118,7 +121,12 @@ export default function ErpDatePicker({
   // Close on click outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
         setIsOpen(false);
       }
     }
@@ -129,6 +137,38 @@ export default function ErpDatePicker({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setPopoverPosition(null);
+      return;
+    }
+
+    function updatePopoverPosition() {
+      const anchor = containerRef.current?.getBoundingClientRect();
+      const popover = popoverRef.current?.getBoundingClientRect();
+      if (!anchor || !popover) return;
+
+      const margin = 8;
+      const below = anchor.bottom + 4;
+      const above = anchor.top - popover.height - 4;
+      const maxTop = window.innerHeight - popover.height - margin;
+      const top = below <= maxTop ? below : above >= margin ? above : Math.max(margin, maxTop);
+      const left = Math.max(
+        margin,
+        Math.min(anchor.left, window.innerWidth - popover.width - margin),
+      );
+      setPopoverPosition({ top, left });
+    }
+
+    updatePopoverPosition();
+    window.addEventListener("resize", updatePopoverPosition);
+    document.addEventListener("scroll", updatePopoverPosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePopoverPosition);
+      document.removeEventListener("scroll", updatePopoverPosition, true);
+    };
+  }, [isOpen, viewMonth, viewYear]);
 
   // Close on Escape key
   useEffect(() => {
@@ -286,8 +326,17 @@ export default function ErpDatePicker({
       )}
 
       {/* Calendar Popover */}
-      {isOpen && (
-        <div className="erp-datepicker-popover" role="dialog">
+      {isOpen && typeof document !== "undefined" && createPortal(
+        <div
+          ref={popoverRef}
+          className="erp-datepicker-popover"
+          role="dialog"
+          style={{
+            top: popoverPosition?.top ?? 0,
+            left: popoverPosition?.left ?? 0,
+            visibility: popoverPosition ? "visible" : "hidden",
+          }}
+        >
           {/* Header with Navigation */}
           <div className="erp-datepicker-header">
             <button
@@ -414,7 +463,8 @@ export default function ErpDatePicker({
               {type === "month" ? "This month" : "Today"}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

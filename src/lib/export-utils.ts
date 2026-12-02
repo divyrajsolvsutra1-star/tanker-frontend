@@ -3,6 +3,8 @@
  * Ensures only clean data tables & business letterhead print, never website UI.
  */
 
+import { buildXlsxBlob } from "@/lib/xlsx";
+
 export interface PrintColumn {
   id: string;
   header: string;
@@ -247,6 +249,53 @@ export function exportToCsv(
  * Formats and prints ONLY the clean data with an executive business letterhead,
  * completely excluding website sidebar, navigation, search boxes, and UI buttons.
  */
+/** Hands the browser a Blob to save under `filename`. */
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Downloads a real .xlsx workbook - numbers stay numbers in Excel. */
+export function exportToExcel(
+  filename: string,
+  headers: string[],
+  rows: (string | number | boolean | null | undefined)[][],
+  sheetName?: string,
+) {
+  const base = filename.replace(/\.xlsx?$/i, "");
+  downloadBlob(
+    buildXlsxBlob(sheetName || base.replace(/[_-]+/g, " "), headers, rows),
+    `${base}.xlsx`,
+  );
+}
+
+/**
+ * Prints one record as a field/value sheet - what the row action menu's
+ * Print opens, as opposed to printing the whole table.
+ */
+export function printRecordDocument(options: {
+  title: string;
+  subtitle?: string;
+  fields: { label: string; value: string | number | boolean | null | undefined }[];
+}) {
+  printDataDocument({
+    title: options.title,
+    subtitle: options.subtitle,
+    columns: [
+      { id: "field", header: "Field", align: "left" },
+      { id: "value", header: "Value", align: "left" },
+    ],
+    rows: options.fields.map((field) => [field.label, field.value]),
+    action: "print",
+  });
+}
+
 export function printDataDocument(options: PrintDataOptions) {
   // "pdf" downloads a real file; "print" opens the browser print dialog.
   if (options.action === "pdf") {

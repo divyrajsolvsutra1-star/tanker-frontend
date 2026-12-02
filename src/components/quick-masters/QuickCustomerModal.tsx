@@ -12,6 +12,11 @@ interface Props {
   initialName?: string;
 }
 
+const statusOptions = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
+
 const paymentTermsOptions = [
   { value: "immediate", label: "Immediate Counter Payment" },
   { value: "15_days", label: "15 Days Credit" },
@@ -37,6 +42,7 @@ export default function QuickCustomerModal({
     creditLimit: 0,
     creditPeriod: 0,
     paymentTerms: "immediate",
+    status: "active",
   });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -54,6 +60,7 @@ export default function QuickCustomerModal({
       creditLimit: 0,
       creditPeriod: 0,
       paymentTerms: "immediate",
+      status: "active",
     });
     setFieldErrors({});
     onClose();
@@ -125,7 +132,7 @@ export default function QuickCustomerModal({
         creditLimit: Number(formData.creditLimit || 0),
         creditPeriod: Number(formData.creditPeriod || 0),
         paymentTerms: formData.paymentTerms,
-        status: "active",
+        status: formData.status,
       };
 
       const res = await createBusinessResource<Record<string, unknown>>("customers", payload);
@@ -336,6 +343,16 @@ export default function QuickCustomerModal({
                           placeholder="0"
                           value={formData.creditLimit || ""}
                           onChange={(e) => setFormData((p) => ({ ...p, creditLimit: Number(e.target.value) }))}
+                        />
+                      </div>
+
+                      <div className="erp-field-group">
+                        <label>Status</label>
+                        <ErpSelect
+                          value={formData.status}
+                          options={statusOptions}
+                          onChange={(val) => setFormData((p) => ({ ...p, status: val }))}
+                          showQuickAddButton={false}
                         />
                       </div>
 

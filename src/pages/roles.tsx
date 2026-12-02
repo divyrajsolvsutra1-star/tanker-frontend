@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
-import ErpLoader from "@/components/common/ErpLoader";
+import { ErpTableSkeleton } from "@/components/common/ErpSkeleton";
 import IconActionButton from "@/components/common/IconActionButton";
 import {
   CheckCircleIcon,
   PlusIcon,
-  RefreshIcon,
   TrashIcon,
 } from "@/components/common/Icons";
 import {
@@ -23,6 +22,7 @@ import type {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "react-toastify";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 
 const moduleLabels: Record<string, string> = {
   dashboard: "Dashboard",
@@ -93,6 +93,10 @@ export default function RolesPage() {
   useEffect(() => {
     void Promise.resolve().then(loadPermissions);
   }, [loadPermissions]);
+
+  // No manual Refresh button: this screen re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(loadPermissions, { intervalMs: 0 });
 
   function openPermissions(role: RolePermissionSet) {
     setEditingRole(role.role);
@@ -306,15 +310,6 @@ export default function RolesPage() {
               <PlusIcon size={16} />
               <span>Create role</span>
             </button>
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={() => void loadPermissions()}
-              disabled={isLoading}
-            >
-              <RefreshIcon size={16} />
-              <span>Reload Roles</span>
-            </button>
           </div>
         }
       />
@@ -326,7 +321,9 @@ export default function RolesPage() {
       )}
 
       {isLoading ? (
-        <ErpLoader message="Loading security matrices & staff roles..." />
+        <div className="erp-card">
+          <ErpTableSkeleton columns={6} rows={9} caption="Loading role permissions" />
+        </div>
       ) : settings ? (
         <div className="erp-card" style={{ overflow: "hidden" }}>
           <div style={{ overflowX: "auto" }}>

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
+import ErpSelect from "@/components/common/ErpSelect";
 import DataTable from "@/components/common/DataTable";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import { ApiError, apiRequest } from "@/lib/api";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 
 type Entry = Record<string, unknown>;
@@ -41,6 +42,9 @@ export default function ReturnsPage() {
   const [items, setItems] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [dateRange, setDateRange] = useState({ from: "", to: "" });
+  const [paymentFilter, setPaymentFilter] = useState("all");
+  const [paymentFilterDraft, setPaymentFilterDraft] = useState("all");
 
   useEffect(() => {
     async function loadCancelledEntries() {
@@ -63,15 +67,18 @@ export default function ReturnsPage() {
   }, []);
 
   const filteredItems = useMemo(() => {
-    if (!search.trim()) return items;
     const q = search.toLowerCase().trim();
     return items.filter((item) => {
+      if (paymentFilter !== "all" && String(item.paymentType || "immediate") !== paymentFilter) {
+        return false;
+      }
+      if (!q) return true;
       const vehicle = refField(item.vehicleId, "vehicleNumber").toLowerCase();
       const customer = refField(item.customerId, "name").toLowerCase();
       const entryNumber = String(item.entryNumber || "").toLowerCase();
       return vehicle.includes(q) || customer.includes(q) || entryNumber.includes(q);
     });
-  }, [items, search]);
+  }, [items, search, paymentFilter]);
 
   const totalValue = useMemo(
     () => filteredItems.reduce((sum, r) => sum + Number(r.savedRate || 0), 0),
@@ -94,37 +101,37 @@ export default function ReturnsPage() {
   const columns = [
     {
       id: "cancelledAt",
-      header: "CANCELLED ON",
+      header: "Cancelled On",
       cell: (row: Entry) => cancelledAt(row),
     },
     {
       id: "entryNumber",
-      header: "SLIP NO",
+      header: "Slip No",
       cell: (row: Entry) => <strong>#{String(row.entryNumber || "-")}</strong>,
     },
     {
       id: "customer",
-      header: "CUSTOMER",
+      header: "Customer",
       cell: (row: Entry) => refField(row.customerId, "name"),
     },
     {
       id: "vehicle",
-      header: "VEHICLE NUMBER",
+      header: "Vehicle Number",
       cell: (row: Entry) => refField(row.vehicleId, "vehicleNumber"),
     },
     {
       id: "washType",
-      header: "SERVICE",
+      header: "Service",
       cell: (row: Entry) => refField(row.washTypeId, "name"),
     },
     {
       id: "reason",
-      header: "REASON / REMARK",
+      header: "Reason / Remark",
       cell: (row: Entry) => cancelReason(row),
     },
     {
       id: "amount",
-      header: "AMOUNT",
+      header: "Amount",
       align: "right" as const,
       cell: (row: Entry) => (
         <span className="erp-cell-number">
@@ -134,7 +141,7 @@ export default function ReturnsPage() {
     },
     {
       id: "status",
-      header: "STATUS",
+      header: "Status",
       cell: (row: Entry) => <ErpStatusBadge status={String(row.status || "—")} />,
     },
   ];
@@ -161,9 +168,9 @@ export default function ReturnsPage() {
     { id: "amount", header: "Amount (₹)", align: "right" },
   ];
 
-  function handleExportCsv() {
+  function handleExportCsv(format: "csv" | "excel" = "csv") {
     if (!filteredItems.length) return;
-    exportToCsv(
+    (format === "excel" ? exportToExcel : exportToCsv)(
       `cancelled_washes_${new Date().toISOString().slice(0, 10)}`,
       printColumns.map((c) => c.header),
       buildRows(),
@@ -200,22 +207,43 @@ export default function ReturnsPage() {
 
       <ErpStatsGrid stats={stats} />
 
-      <div className="erp-card">
-        <ErpToolbar
-          title="Cancellation Register"
-          count={filteredItems.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search slip no, customer or vehicle..."
-          onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredItems.length > 0 ? () => printRegister("pdf") : undefined}
-          onPrint={filteredItems.length > 0 ? () => printRegister("print") : undefined}
-        />
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search slip no, customer or vehicle..."
+        onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredItems.length > 0 ? () => printRegister("pdf") : undefined}
+        onExportExcel={filteredItems.length > 0 ? () => handleExportCsv("excel") : undefined}
+        activeFilterCount={paymentFilter === "all" ? 0 : 1}
+        onFilterOpen={() => setPaymentFilterDraft(paymentFilter)}
+        onClearFilters={() => setPaymentFilterDraft("all")}
+        onApplyFilters={() => setPaymentFilter(paymentFilterDraft)}
+        extraFilters={
+          <div className="erp-toolbar-filter-control">
+            <label htmlFor="returns-payment-filter">Payment type</label>
+            <ErpSelect
+              id="returns-payment-filter"
+              value={paymentFilterDraft}
+              onChange={setPaymentFilterDraft}
+              options={[
+                { value: "all", label: "All payment types" },
+                { value: "immediate", label: "Immediate payment" },
+                { value: "credit", label: "Credit / ledger" },
+              ]}
+            />
+          </div>
+        }
+        dateRange={dateRange}
+        onDateRangeChange={setDateRange}
+      />
 
+      <div className="erp-card">
         <div className="erp-table-container">
           <DataTable
             caption="Cancellation Register"
             columns={columns}
+            loading={loading}
+            dateRange={dateRange}
             emptyMessage={loading ? "Loading records..." : "No cancelled wash entries."}
             getRowKey={(row) => String(row._id)}
             rows={filteredItems}

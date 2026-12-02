@@ -663,31 +663,6 @@ main.app-layout {
   overflow: hidden;
 }
 
-.erp-table-toolbar {
-  padding: 14px 20px;
-  border-bottom: 1px solid #f1f5f9;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  background: #ffffff;
-}
-
-.erp-toolbar-title {
-  font-size: 13.5px;
-  color: #475569;
-}
-
-.erp-toolbar-title strong {
-  color: #0f172a;
-  font-weight: 700;
-}
-
-.erp-search-box {
-  position: relative;
-  width: 300px;
-}
-
 .erp-search-icon {
   position: absolute;
   left: 12px;
@@ -1541,32 +1516,78 @@ main.app-layout {
 
 .table-scroll-region {
   background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 12px;
   max-width: 100%;
   overflow-x: auto;
+  /* Soft corners on the table itself, so it looks right with or without a card. */
+  border-radius: 10px 10px 0 0;
 }
 
 .data-table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   min-width: 560px;
   width: 100%;
 }
 
+/* The header stays put while a long table scrolls under it. */
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* Brand teal - the same value as the sidebar's active item and the primary
+   buttons, so the whole app reads as one palette. */
 .data-table th {
-  background: #f8f9fc;
-  color: var(--muted);
-  font-size: 12px;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  padding: 13px 16px;
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.data-table th:last-child {
+  border-right: 0;
+}
+
+.data-table thead th:first-child {
+  border-top-left-radius: 10px;
+}
+
+.data-table thead th:last-child {
+  border-top-right-radius: 10px;
 }
 
 .data-table__cell {
-  border-bottom: 1px solid var(--border);
-  padding: 14px 16px;
+  padding: 13px 16px;
   text-align: left;
   vertical-align: middle;
+  font-size: 13px;
+  color: #0f172a;
+  border-bottom: 1px solid #d7e8e6;
+  border-right: 1px solid #e4f0ee;
+}
+
+.data-table__cell:last-child {
+  border-right: 0;
+}
+
+/* A faint wash of the same teal so the grid reads as one block. */
+.data-table tbody tr .data-table__cell {
+  background: #f1f9f8;
+  transition: background-color 0.12s ease;
+}
+
+.data-table tbody tr:hover .data-table__cell {
+  background: #e3f2f0;
+}
+
+.data-table__skeleton-row:hover .data-table__cell,
+.data-table__skeleton-row .data-table__cell {
+  background: #ffffff;
 }
 
 .data-table__cell--center {

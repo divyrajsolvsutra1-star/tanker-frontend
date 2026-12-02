@@ -6,6 +6,10 @@ import { useAuth } from "@/lib/auth-context";
 import ErpSelect, { type SelectOption } from "@/components/common/ErpSelect";
 import ErpDateRange from "@/components/common/ErpDateRange";
 import MonthlyTargets from "@/components/dashboard/MonthlyTargets";
+import ErpSkeleton, {
+  ErpCardSkeleton,
+  ErpChartSkeleton,
+} from "@/components/common/ErpSkeleton";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   AccountingIcon,
@@ -16,7 +20,7 @@ import {
   ExpensesIcon,
   LedgerIcon,
   PlusIcon,
-  SpinnerIcon,
+  ReturnsIcon,
   WashEntriesIcon,
 } from "@/components/common/Icons";
 
@@ -26,7 +30,6 @@ const DASHBOARD_PERIOD_OPTIONS: SelectOption[] = [
   { value: "month", label: "This Month" },
   { value: "year", label: "This Year" },
   { value: "all", label: "All Time" },
-  { value: "custom", label: "Custom Range" },
 ];
 
 function isPreset(value: string): value is Exclude<DashboardPeriod, "custom"> {
@@ -40,6 +43,38 @@ const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
   { id: "targets", label: "Monthly Targets & Achievement" },
 ];
 
+/** The dashboard's shape while it loads: filters, KPI tiles, panels, chart. */
+function DashboardLoadingSkeleton() {
+  return (
+    <div className="dashboard-skeleton" role="status" aria-label="Loading dashboard data">
+      <div className="erp-card dashboard-skeleton__filters">
+        <div style={{ display: "grid", gap: "8px" }}>
+          <ErpSkeleton height={16} width="42%" />
+          <ErpSkeleton height={12} width="76%" />
+        </div>
+        <ErpSkeleton height={38} radius={8} />
+      </div>
+
+      <ErpCardSkeleton count={6} />
+
+      <div className="dashboard-skeleton__panels">
+        {[0, 1].map((panel) => (
+          <div className="erp-card dashboard-skeleton__panel" key={panel}>
+            <ErpSkeleton height={16} width="42%" />
+            <ErpSkeleton height={12} width="76%" />
+            {Array.from({ length: 4 }, (_, line) => (
+              <ErpSkeleton key={line} height={34} radius={6} />
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="erp-card">
+        <ErpChartSkeleton bars={12} height={220} />
+      </div>
+    </div>
+  );
+}
 export default function Dashboard() {
   const { can, canSeePrices } = useAuth();
   // Targets expose revenue goals, so they follow the reports permission.
@@ -153,12 +188,7 @@ export default function Dashboard() {
   );
 
   if (loading && !metrics) {
-    return shell(
-      <div style={{ padding: "48px 0", textAlign: "center", color: "#64748b", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
-        <SpinnerIcon size={24} color="#0f766e" />
-        <span>Loading live terminal dashboard...</span>
-      </div>,
-    );
+    return shell(<DashboardLoadingSkeleton />);
   }
 
   if (!metrics) {
@@ -244,16 +274,6 @@ export default function Dashboard() {
               if (from && to) setPeriod("custom");
             }}
           />
-          <button
-            type="button"
-            className="erp-btn erp-btn--secondary"
-            style={{ height: "38px" }}
-            onClick={() => setRetryCount((c) => c + 1)}
-            disabled={loading}
-            title="Refresh now"
-          >
-            {loading ? "Syncing..." : "Refresh"}
-          </button>
           {!loading && lastSyncedAt && (
             <span style={{ fontSize: "11.5px", color: "#94a3b8", paddingBottom: "11px" }}>
               Synced {lastSyncedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
@@ -274,7 +294,7 @@ export default function Dashboard() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
           gap: "12px",
           marginBottom: 0,
         }}
@@ -285,6 +305,8 @@ export default function Dashboard() {
           subtitle="Entries created within the selected date range"
           icon={<WashEntriesIcon size={22} color="#0d9488" />}
           color="#0d9488"
+          href="/wash-entries"
+          linkHint="Open Wash Entries"
         />
         <KPICard
           title={`Finished - ${periodLabel}`}
@@ -292,6 +314,17 @@ export default function Dashboard() {
           subtitle="Completed or delivered wash entries in this period"
           icon={<CheckCircleIcon size={22} color="#10b981" />}
           color="#10b981"
+          href="/wash-entries"
+          linkHint="Open Wash Entries"
+        />
+        <KPICard
+          title={`Cancellations - ${periodLabel}`}
+          value={metrics.statuses?.cancelled || 0}
+          subtitle="Wash entries cancelled in this period"
+          icon={<ReturnsIcon size={22} color="#f97316" />}
+          color="#f97316"
+          href="/returns"
+          linkHint="Open Cancellations"
         />
         <KPICard
           title={`Collections - ${periodLabel}`}
@@ -299,6 +332,8 @@ export default function Dashboard() {
           subtitle="Customer payments received in this period"
           icon={<AccountingIcon size={22} color="#16a34a" />}
           color="#16a34a"
+          href="/daily-sales"
+          linkHint="Open Daily Sales"
         />
         <KPICard
           title="Monthly Collection"
@@ -306,6 +341,8 @@ export default function Dashboard() {
           subtitle="Collected so far this calendar month"
           icon={<LedgerIcon size={22} color="#0ea5e9" />}
           color="#0ea5e9"
+          href="/daily-sales"
+          linkHint="Open Daily Sales"
         />
         <KPICard
           title="Outstanding Balance"
@@ -313,6 +350,8 @@ export default function Dashboard() {
           subtitle="Current total customer dues (all time)"
           icon={<AlertTriangleIcon size={22} color="#d97706" />}
           color="#d97706"
+          href="/ledger"
+          linkHint="Open Customer Ledger"
         />
         <KPICard
           title={`Expenses - ${periodLabel}`}
@@ -320,6 +359,8 @@ export default function Dashboard() {
           subtitle="Operating spend posted in this period"
           icon={<ExpensesIcon size={22} color="#dc2626" />}
           color="#dc2626"
+          href="/expenses"
+          linkHint="Open Expenses"
         />
       </div>
 
@@ -573,7 +614,7 @@ function TopWashersCard({
               <p>Leaderboard not available from the server.</p>
               <span>
                 The backend is still running a build without the washer leaderboard. Restart or
-                redeploy it, then press Refresh.
+                redeploy it, then reload this page.
               </span>
             </>
           ) : (
@@ -763,22 +804,21 @@ function KPICard({
   subtitle,
   icon,
   color,
+  href,
+  linkHint,
 }: {
   title: string;
   value: string | number;
   subtitle: string;
   icon: ReactNode;
   color: string;
+  /** Screen this tile drills into. Omit for tiles with nowhere to go. */
+  href?: string;
+  /** Short "opens X" caption so the destination is obvious before clicking. */
+  linkHint?: string;
 }) {
-  return (
-    <div
-      className="erp-card"
-      style={{
-      padding: "14px 16px",
-        borderLeft: `4px solid ${color}`,
-        position: "relative",
-      }}
-    >
+  const body = (
+    <>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
         <div>
           <p
@@ -822,6 +862,32 @@ function KPICard({
           {icon}
         </div>
       </div>
+      {linkHint && (
+        <p className="erp-kpi-card__hint">
+          {linkHint}
+          <span aria-hidden="true"> &rsaquo;</span>
+        </p>
+      )}
+    </>
+  );
+
+  const cardStyle = {
+    padding: "14px 16px",
+    borderLeft: `4px solid ${color}`,
+    position: "relative" as const,
+  };
+
+  if (href) {
+    return (
+      <Link href={href} className="erp-card erp-kpi-card erp-kpi-card--link" style={cardStyle}>
+        {body}
+      </Link>
+    );
+  }
+
+  return (
+    <div className="erp-card erp-kpi-card" style={cardStyle}>
+      {body}
     </div>
   );
 }

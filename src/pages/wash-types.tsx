@@ -7,14 +7,21 @@ import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import ErpToolbar from "@/components/common/ErpToolbar";
 import DataTable from "@/components/common/DataTable";
 import Button from "@/components/common/Button";
-import IconActionButton from "@/components/common/IconActionButton";
+import ErpRowActions from "@/components/common/ErpRowActions";
 import ErpSelect from "@/components/common/ErpSelect";
-import { PlusIcon, RefreshIcon } from "@/components/common/Icons";
+import { PlusIcon } from "@/components/common/Icons";
 import { apiRequest, getBusinessResource } from "@/lib/api";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import {
+  exportToCsv,
+  exportToExcel,
+  printDataDocument,
+  printRecordDocument,
+  PrintColumn,
+} from "@/lib/export-utils";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
 import { toast } from "react-toastify";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 
 type WashType = {
   _id: string;
@@ -33,6 +40,14 @@ type Customer = {
 };
 
 const emptyWashTypeForm = { name: "", description: "", baseRate: "0", durationMinutes: "30", active: "active" };
+const DURATION_MINUTE_OPTIONS = Array.from({ length: 60 }, (_, minute) => ({
+  value: String(minute),
+  label: `${minute} min`,
+}));
+const BASE_DURATION_HOUR_OPTIONS = Array.from({ length: 25 }, (_, hour) => ({
+  value: String(hour),
+  label: `${hour} ${hour === 1 ? "hour" : "hours"}`,
+}));
 
 export default function WashTypesPage() {
   const { can } = useAuth();
@@ -47,6 +62,7 @@ export default function WashTypesPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
+  const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
 
   // Create / edit the wash service itself (not its company rates).
   const [showServiceModal, setShowServiceModal] = useState(false);
@@ -56,6 +72,13 @@ export default function WashTypesPage() {
   const [savingService, setSavingService] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<WashType | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const durationMinutesValue = Math.max(0, Math.floor(Number(serviceForm.durationMinutes) || 0));
+  const durationHours = Math.floor(durationMinutesValue / 60);
+  const durationMinutePart = durationMinutesValue % 60;
+  const durationHourOptions =
+    durationHours > 24
+      ? [...BASE_DURATION_HOUR_OPTIONS, { value: String(durationHours), label: `${durationHours} hours` }]
+      : BASE_DURATION_HOUR_OPTIONS;
 
   // Drawer Search & Filter States
   const [drawerCompanySearch, setDrawerCompanySearch] = useState("");
@@ -81,6 +104,10 @@ export default function WashTypesPage() {
   useEffect(() => {
     void loadData();
   }, []);
+
+  // No manual Refresh button: this screen re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(loadData, { intervalMs: 0 });
 
   function openRateConfig(wt: WashType) {
     setSelectedType(wt);
@@ -158,6 +185,11 @@ export default function WashTypesPage() {
     setEditingService(null);
     setServiceForm({ ...emptyWashTypeForm });
     setServiceErrors({});
+  }
+
+  function updateDurationParts(hours: number, minutes: number) {
+    setServiceForm((current) => ({ ...current, durationMinutes: String(hours * 60 + minutes) }));
+    setServiceErrors((current) => ({ ...current, durationMinutes: "" }));
   }
 
   async function saveService(e: FormEvent) {
@@ -265,19 +297,19 @@ export default function WashTypesPage() {
   const columns = [
     {
       id: "name",
-      header: "WASH SERVICE NAME",
+      header: "Wash Service Name",
       cell: (r: WashType) => <strong style={{ color: "#0f172a" }}>{r.name}</strong>,
     },
     {
       id: "description",
-      header: "DESCRIPTION",
+      header: "Description",
       cell: (r: WashType) => (
         <span style={{ color: "#475569" }}>{r.description || "—"}</span>
       ),
     },
     {
       id: "ratesCount",
-      header: "COMPANY-WISE RATES",
+      header: "Company-wise Rates",
       cell: (r: WashType) => {
         const count = Array.isArray(r.rates) ? r.rates.length : 0;
         return (
@@ -289,7 +321,7 @@ export default function WashTypesPage() {
     },
     {
       id: "baseRate",
-      header: "BASE RATE",
+      header: "Base Rate",
       align: "right" as const,
       cell: (r: WashType) => {
         const base = Number(r.baseRate ?? 0);
@@ -309,42 +341,26 @@ export default function WashTypesPage() {
     },
     {
       id: "status",
-      header: "STATUS",
+      header: "Status",
       cell: (r: WashType) => (
         <ErpStatusBadge status={r.active ? "active" : "inactive"} label={r.active ? "ACTIVE" : "INACTIVE"} />
       ),
     },
     {
       id: "actions",
-      header: "ACTIONS",
+      header: "Actions",
       align: "right" as const,
       cell: (r: WashType) => (
-        <div className="erp-table-actions">
-          {canUpdate && (
-            <button
-              type="button"
-              className="erp-action-btn"
-              title="Set a different rate for each company"
-              onClick={() => openRateConfig(r)}
-            >
-              Rates
-            </button>
-          )}
-          {canUpdate && (
-            <IconActionButton
-              action="edit"
-              title="Edit this wash service"
-              onClick={() => openEditService(r)}
-            />
-          )}
-          {canDelete && (
-            <IconActionButton
-              action="delete"
-              title="Delete this wash service"
-              onClick={() => setPendingDelete(r)}
-            />
-          )}
-        </div>
+        <ErpRowActions
+          items={
+            canUpdate
+              ? [{ label: "Company rates", onClick: () => openRateConfig(r) }]
+              : []
+          }
+          onEdit={canUpdate ? () => openEditService(r) : undefined}
+          onPrint={() => printService(r)}
+          onDelete={canDelete ? () => setPendingDelete(r) : undefined}
+        />
       ),
     },
   ];
@@ -359,7 +375,23 @@ export default function WashTypesPage() {
     );
   }, [washTypes, search]);
 
-  const handleExportCsv = () => {
+  /** Row menu Print: this one service, its rate and company overrides. */
+  function printService(service: WashType) {
+    const companyRates = Array.isArray(service.rates) ? service.rates : [];
+    printRecordDocument({
+      title: service.name,
+      subtitle: "Wash service details",
+      fields: [
+        { label: "Service Name", value: service.name },
+        { label: "Description", value: service.description || "-" },
+        { label: "Standard Base Rate", value: `₹ ${Number(service.baseRate || 0).toLocaleString("en-IN")}` },
+        { label: "Wash Duration", value: `${Number(service.durationMinutes || 30)} min` },
+        { label: "Company Rates Configured", value: companyRates.length },
+        { label: "Status", value: service.active ? "ACTIVE" : "INACTIVE" },
+      ],
+    });
+  }
+  const handleExportCsv = (format: "csv" | "excel" = "csv") => {
     if (filteredWashTypes.length === 0) return;
     const headers = ["Service Name", "Description", "Company Rates Configured", "Status"];
     const rows = filteredWashTypes.map((w) => [
@@ -368,7 +400,7 @@ export default function WashTypesPage() {
       Array.isArray(w.rates) ? w.rates.length : 0,
       w.active ? "ACTIVE" : "INACTIVE",
     ]);
-    exportToCsv(`wash_services_directory_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`wash_services_directory_${new Date().toISOString().slice(0, 10)}`, headers, rows);
   };
 
   const handleExportPdf = () => {
@@ -399,34 +431,6 @@ export default function WashTypesPage() {
     });
   };
 
-  const handlePrint = () => {
-    if (filteredWashTypes.length === 0) return;
-    const printCols: PrintColumn[] = [
-      { id: "name", header: "Service Name", align: "left" },
-      { id: "desc", header: "Description / Specs", align: "left" },
-      { id: "rates", header: "Company Rates Configured", align: "center" },
-      { id: "status", header: "Status", align: "center" },
-    ];
-    const printRows = filteredWashTypes.map((w) => [
-      w.name,
-      w.description || "-",
-      Array.isArray(w.rates) ? `${w.rates.length} Companies` : "0",
-      w.active ? "ACTIVE" : "INACTIVE",
-    ]);
-    printDataDocument({
-      title: "Wash Types & Service Directory",
-      subtitle: "Service Master & Company-Specific Tariff Catalog",
-      metadata: {
-        "Total Services": filteredWashTypes.length,
-        "Search Query": search || undefined,
-      },
-      columns: printCols,
-      rows: printRows,
-      summaryRows: [{ label: "Total Configured Services", value: filteredWashTypes.length }],
-      action: "print",
-    });
-  };
-
   return (
     <div className="erp-module">
       <ErpPageHeader
@@ -434,38 +438,35 @@ export default function WashTypesPage() {
         description="Add the wash services you offer, set a base rate for each, then override that rate per company where needed."
         backHref="/"
         backLabel="Dashboard"
-        actions={
-          <>
-            <button type="button" className="erp-btn erp-btn--secondary" onClick={() => void loadData()}>
-              <RefreshIcon size={14} /> Refresh
-            </button>
-            {canCreate && (
-              <button type="button" className="erp-btn erp-btn--primary" onClick={openCreateService}>
-                <PlusIcon size={14} /> Add Wash Service
-              </button>
-            )}
-          </>
-        }
       />
 
       <ErpStatsGrid stats={stats} />
 
-      <div className="erp-card">
-        <ErpToolbar
-          title="Wash Services Master"
-          count={filteredWashTypes.length}
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Search service name or description..."
-          onExportCsv={filteredWashTypes.length > 0 ? handleExportCsv : undefined}
-          onExportPdf={filteredWashTypes.length > 0 ? handleExportPdf : undefined}
-          onPrint={filteredWashTypes.length > 0 ? handlePrint : undefined}
-        />
+      <ErpToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search service name or description..."
+        onExportCsv={filteredWashTypes.length > 0 ? handleExportCsv : undefined}
+        onExportPdf={filteredWashTypes.length > 0 ? handleExportPdf : undefined}
+        onExportExcel={filteredWashTypes.length > 0 ? () => handleExportCsv("excel") : undefined}
+        primaryAction={
+          canCreate ? (
+            <button type="button" className="erp-btn erp-btn--primary" onClick={openCreateService}>
+              <PlusIcon size={14} /> Add Wash Service
+            </button>
+          ) : undefined
+        }
+        dateRange={tableDateRange}
+        onDateRangeChange={setTableDateRange}
+      />
 
+      <div className="erp-card">
         <div className="erp-table-container">
           <DataTable
             caption="Wash Types"
             columns={columns}
+            loading={loading}
+            dateRange={tableDateRange}
             emptyMessage={loading ? "Loading wash types..." : "No wash services configured."}
             getRowKey={(r) => r._id}
             rows={filteredWashTypes}
@@ -737,24 +738,34 @@ export default function WashTypesPage() {
                 </div>
 
                 <div className={`erp-field-group ${serviceErrors.durationMinutes ? "erp-field-group--error" : ""}`}>
-                  <label htmlFor="ws-duration">Wash Duration (minutes)</label>
-                  <input
-                    id="ws-duration"
-                    type="number"
-                    min="1"
-                    className={`erp-input ${serviceErrors.durationMinutes ? "erp-input--error" : ""}`}
-                    required
-                    placeholder="30"
-                    value={serviceForm.durationMinutes}
-                    onChange={(e) => {
-                      setServiceForm({ ...serviceForm, durationMinutes: e.target.value });
-                      setServiceErrors((current) => ({ ...current, durationMinutes: "" }));
-                    }}
-                  />
+                  <label>Wash Duration</label>
+                  <div className="erp-duration-selects">
+                    <div>
+                      <label htmlFor="ws-duration-hours">Hours</label>
+                      <ErpSelect
+                        id="ws-duration-hours"
+                        value={String(durationHours)}
+                        options={durationHourOptions}
+                        searchable={false}
+                        hasError={Boolean(serviceErrors.durationMinutes)}
+                        onChange={(value) => updateDurationParts(Number(value), durationMinutePart)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ws-duration-minutes">Minutes</label>
+                      <ErpSelect
+                        id="ws-duration-minutes"
+                        value={String(durationMinutePart)}
+                        options={DURATION_MINUTE_OPTIONS}
+                        searchable={false}
+                        hasError={Boolean(serviceErrors.durationMinutes)}
+                        onChange={(value) => updateDurationParts(durationHours, Number(value))}
+                      />
+                    </div>
+                  </div>
                   {serviceErrors.durationMinutes && <span className="erp-field-error-msg">{serviceErrors.durationMinutes}</span>}
                   <span style={{ fontSize: "11.5px", color: "#64748b" }}>
-                    How long one such wash takes. Used to estimate when the next tanker in the queue
-                    will start.
+                    Select hours and minutes. Used to estimate when the next tanker in the queue will start.
                   </span>
                 </div>
 

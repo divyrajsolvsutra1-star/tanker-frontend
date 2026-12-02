@@ -4,17 +4,17 @@ import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
 import ErpToolbar from "@/components/common/ErpToolbar";
-import ErpLoader from "@/components/common/ErpLoader";
+import { ErpTableSkeleton } from "@/components/common/ErpSkeleton";
 import DataTable from "@/components/common/DataTable";
 import Button from "@/components/common/Button";
 import ErpSelect from "@/components/common/ErpSelect";
-import ErpDateRange from "@/components/common/ErpDateRange";
 import IconActionButton from "@/components/common/IconActionButton";
-import { PlusIcon, RefreshIcon } from "@/components/common/Icons";
+import { PlusIcon } from "@/components/common/Icons";
 import { ApiError, apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 
 type AccountItem = {
   _id: string;
@@ -23,6 +23,7 @@ type AccountItem = {
   type: "asset" | "liability" | "equity" | "income" | "expense";
   openingBalance?: number;
   active: boolean;
+  createdAt?: string;
 };
 
 type JournalLine = {
@@ -71,8 +72,12 @@ export default function AccountingPage() {
   // Search & Filters
   const [accountsSearch, setAccountsSearch] = useState("");
   const [accountsTypeFilter, setAccountsTypeFilter] = useState("all");
+  const [accountsTypeFilterDraft, setAccountsTypeFilterDraft] = useState("all");
+  const [accountsFrom, setAccountsFrom] = useState("");
+  const [accountsTo, setAccountsTo] = useState("");
   const [journalsSearch, setJournalsSearch] = useState("");
   const [journalsTypeFilter, setJournalsTypeFilter] = useState("all");
+  const [journalsTypeFilterDraft, setJournalsTypeFilterDraft] = useState("all");
   const [journalsFrom, setJournalsFrom] = useState("");
   const [journalsTo, setJournalsTo] = useState("");
 
@@ -174,6 +179,10 @@ export default function AccountingPage() {
     void Promise.resolve().then(loadData);
   }, [loadData]);
 
+  // No manual Refresh button: this screen re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(loadData, { intervalMs: 0 });
+
   // Derived Account Lists & Statistics
   const accounts = useMemo(() => data?.accounts || [], [data?.accounts]);
   const journals = useMemo(() => data?.journals || [], [data?.journals]);
@@ -257,6 +266,16 @@ export default function AccountingPage() {
   // Filtered Accounts
   const filteredAccounts = useMemo(() => {
     return accounts.filter((a) => {
+      if (accountsFrom || accountsTo) {
+        const createdDate = String(a.createdAt || "").slice(0, 10);
+        if (
+          !createdDate ||
+          (accountsFrom && createdDate < accountsFrom) ||
+          (accountsTo && createdDate > accountsTo)
+        ) {
+          return false;
+        }
+      }
       const matchesType = accountsTypeFilter === "all" || a.type === accountsTypeFilter;
       if (!matchesType) return false;
       if (!accountsSearch.trim()) return true;
@@ -267,7 +286,7 @@ export default function AccountingPage() {
         a.type.toLowerCase().includes(q)
       );
     });
-  }, [accounts, accountsTypeFilter, accountsSearch]);
+  }, [accounts, accountsTypeFilter, accountsSearch, accountsFrom, accountsTo]);
 
   // Filtered Journals
   const filteredJournals = useMemo(() => {
@@ -497,7 +516,7 @@ export default function AccountingPage() {
   }
 
   // Export Accounts
-  const handleExportAccountsCsv = () => {
+  const handleExportAccountsCsv = (format: "csv" | "excel" = "csv") => {
     if (!filteredAccounts.length) return;
     const headers = ["Account Code", "Account Name", "Account Type", "Opening Balance (₹)", "Status"];
     const rows = filteredAccounts.map((a) => [
@@ -507,7 +526,7 @@ export default function AccountingPage() {
       `₹ ${Number(a.openingBalance || 0).toLocaleString("en-IN")}`,
       a.active ? "ACTIVE" : "INACTIVE",
     ]);
-    exportToCsv(`chart_of_accounts_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`chart_of_accounts_${new Date().toISOString().slice(0, 10)}`, headers, rows);
   };
 
   const handleExportAccountsPdf = (action: "pdf" | "print" = "pdf") => {
@@ -541,7 +560,7 @@ export default function AccountingPage() {
   };
 
   // Export Journals
-  const handleExportJournalsCsv = () => {
+  const handleExportJournalsCsv = (format: "csv" | "excel" = "csv") => {
     if (!filteredJournals.length) return;
     const headers = ["Voucher Number", "Voucher Type", "Date", "Narration", "Total Amount (₹)", "Status"];
     const rows = filteredJournals.map((j) => {
@@ -555,7 +574,7 @@ export default function AccountingPage() {
         j.status.toUpperCase(),
       ];
     });
-    exportToCsv(`posted_journal_daybook_${new Date().toISOString().slice(0, 10)}`, headers, rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`posted_journal_daybook_${new Date().toISOString().slice(0, 10)}`, headers, rows);
   };
 
   const handleExportJournalsPdf = (action: "pdf" | "print" = "pdf") => {
@@ -607,7 +626,7 @@ export default function AccountingPage() {
   const accountColumns = [
     {
       id: "code",
-      header: "CODE",
+      header: "Code",
       cell: (r: AccountItem) => (
         <span className="erp-pill erp-pill--company" style={{ fontWeight: 700, fontFamily: "monospace" }}>
           {r.code}
@@ -616,12 +635,12 @@ export default function AccountingPage() {
     },
     {
       id: "name",
-      header: "ACCOUNT NAME",
+      header: "Account Name",
       cell: (r: AccountItem) => <strong style={{ color: "#0f172a" }}>{r.name}</strong>,
     },
     {
       id: "type",
-      header: "TYPE",
+      header: "Type",
       cell: (r: AccountItem) => {
         const typeColors: Record<string, string> = {
           asset: "#0f766e",
@@ -650,7 +669,7 @@ export default function AccountingPage() {
     },
     {
       id: "opening",
-      header: "OPENING",
+      header: "Opening",
       align: "right" as const,
       cell: (r: AccountItem) => (
         <span className="erp-cell-number" style={{ color: "#64748b" }}>
@@ -660,7 +679,7 @@ export default function AccountingPage() {
     },
     {
       id: "movement",
-      header: "DEBIT / CREDIT",
+      header: "Debit / Credit",
       align: "right" as const,
       cell: (r: AccountItem) => {
         const m = balanceByAccount.get(r._id);
@@ -678,7 +697,7 @@ export default function AccountingPage() {
     },
     {
       id: "closing",
-      header: "CLOSING BALANCE",
+      header: "Closing Balance",
       align: "right" as const,
       cell: (r: AccountItem) => (
         <span className="erp-cell-number" style={{ fontWeight: 700, color: "#0f172a" }}>
@@ -688,7 +707,7 @@ export default function AccountingPage() {
     },
     {
       id: "status",
-      header: "STATUS",
+      header: "Status",
       cell: (r: AccountItem) => (
         <ErpStatusBadge status={r.active ? "ACTIVE" : "INACTIVE"} type="pill" />
       ),
@@ -696,7 +715,7 @@ export default function AccountingPage() {
     ...(canUpdateAccounting || canDeleteAccounting
       ? [{
           id: "actions",
-          header: "ACTIONS",
+          header: "Actions",
           align: "right" as const,
           cell: (r: AccountItem) => (
             <div className="erp-table-actions">
@@ -724,7 +743,7 @@ export default function AccountingPage() {
   const journalColumns = [
     {
       id: "voucherNumber",
-      header: "VOUCHER #",
+      header: "Voucher #",
       cell: (r: JournalItem) => (
         <strong style={{ color: "#0f766e", fontFamily: "monospace" }}>
           {r.voucherNumber}
@@ -733,7 +752,7 @@ export default function AccountingPage() {
     },
     {
       id: "voucherType",
-      header: "TYPE",
+      header: "Type",
       cell: (r: JournalItem) => (
         <span className="erp-pill erp-pill--vehicle" style={{ textTransform: "uppercase" }}>
           {r.voucherType}
@@ -742,12 +761,12 @@ export default function AccountingPage() {
     },
     {
       id: "date",
-      header: "DATE",
+      header: "Date",
       cell: (r: JournalItem) => (r.date ? new Date(r.date).toLocaleDateString("en-IN") : "-"),
     },
     {
       id: "narration",
-      header: "NARRATION / PARTICULARS",
+      header: "Narration / Particulars",
       cell: (r: JournalItem) => (
         <div>
           <div style={{ color: "#0f172a", fontSize: "13px" }}>{r.narration || "—"}</div>
@@ -775,7 +794,7 @@ export default function AccountingPage() {
     },
     {
       id: "amount",
-      header: "TOTAL AMOUNT",
+      header: "Total Amount",
       align: "right" as const,
       cell: (r: JournalItem) => {
         const totalAmt = r.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
@@ -788,7 +807,7 @@ export default function AccountingPage() {
     },
     {
       id: "status",
-      header: "STATUS",
+      header: "Status",
       cell: (r: JournalItem) => (
         <ErpStatusBadge status={r.status ? r.status.toUpperCase() : "POSTED"} type="pill" />
       ),
@@ -796,7 +815,7 @@ export default function AccountingPage() {
     ...(canUpdateAccounting
       ? [{
           id: "actions",
-          header: "ACTIONS",
+          header: "Actions",
           align: "right" as const,
           cell: (r: JournalItem) =>
             r.status === "cancelled" ? (
@@ -823,40 +842,6 @@ export default function AccountingPage() {
       <ErpPageHeader
         title="Accounting & General Ledger Suite"
         description="Double-entry chart of accounts, automated journal entries, voucher audit trails, and balanced books."
-        actions={
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={() => void loadData()}
-              title="Refresh Accounting Data"
-            >
-              <RefreshIcon size={14} /> Refresh
-            </button>
-            {canCreateAccounting && (
-              <Button
-                type="button"
-                className="erp-btn erp-btn--secondary"
-                onClick={() => {
-                  setEditingAccount(null);
-                  setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
-                  setShowAccountModal(true);
-                }}
-              >
-                <PlusIcon size={14} /> New Account
-              </Button>
-            )}
-            {canCreateAccounting && (
-              <Button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                onClick={() => setShowVoucherModal(true)}
-              >
-                <PlusIcon size={14} /> New Journal Voucher
-              </Button>
-            )}
-          </div>
-        }
       />
 
       <ErpStatsGrid stats={stats} />
@@ -927,53 +912,72 @@ export default function AccountingPage() {
       </div>
 
       {loading ? (
-        <ErpLoader message="Loading general ledger and chart of accounts..." />
-      ) : activeTab === "accounts" ? (
         <div className="erp-card">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "12px 16px", borderBottom: "1px solid #f1f5f9", gap: "10px" }}>
-            <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginRight: "4px" }}>Filter:</span>
-              {(["all", "asset", "liability", "income", "expense", "equity"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setAccountsTypeFilter(t)}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    border: "1px solid",
-                    backgroundColor: accountsTypeFilter === t ? "#0f766e" : "#ffffff",
-                    borderColor: accountsTypeFilter === t ? "#0f766e" : "#cbd5e1",
-                    color: accountsTypeFilter === t ? "#ffffff" : "#475569",
-                  }}
-                >
-                  {t.toUpperCase()}
-                </button>
-              ))}
+          <ErpTableSkeleton columns={6} rows={8} caption="Loading accounting records" />
+        </div>
+      ) : activeTab === "accounts" ? (
+        <>
+        <ErpToolbar
+          search={accountsSearch}
+          onSearchChange={setAccountsSearch}
+          searchPlaceholder="Search account code, name, or classification..."
+          onExportCsv={filteredAccounts.length > 0 ? handleExportAccountsCsv : undefined}
+          onExportPdf={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("pdf") : undefined}
+          onExportExcel={filteredAccounts.length > 0 ? () => handleExportAccountsCsv("excel") : undefined}
+          primaryAction={
+            canCreateAccounting ? (
+              <Button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={() => {
+                  setEditingAccount(null);
+                  setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+                  setShowAccountModal(true);
+                }}
+              >
+                <PlusIcon size={14} /> New Account
+              </Button>
+            ) : undefined
+          }
+          activeFilterCount={accountsTypeFilter === "all" ? 0 : 1}
+          onFilterOpen={() => setAccountsTypeFilterDraft(accountsTypeFilter)}
+          onClearFilters={() => setAccountsTypeFilterDraft("all")}
+          onApplyFilters={() => setAccountsTypeFilter(accountsTypeFilterDraft)}
+          dateRange={{ from: accountsFrom, to: accountsTo }}
+          onDateRangeChange={({ from, to }) => {
+            setAccountsFrom(from);
+            setAccountsTo(to);
+          }}
+          extraFilters={
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="account-type-filter">Account type</label>
+              <ErpSelect
+                id="account-type-filter"
+                value={accountsTypeFilterDraft}
+                onChange={setAccountsTypeFilterDraft}
+                options={[
+                  { value: "all", label: "All account types" },
+                  { value: "asset", label: "Asset" },
+                  { value: "liability", label: "Liability" },
+                  { value: "income", label: "Income" },
+                  { value: "expense", label: "Expense" },
+                  { value: "equity", label: "Equity" },
+                ]}
+              />
             </div>
-          </div>
+          }
+        />
 
-          <ErpToolbar
-            title="Chart of Accounts"
-            count={filteredAccounts.length}
-            search={accountsSearch}
-            onSearchChange={setAccountsSearch}
-            searchPlaceholder="Search account code, name, or classification..."
-            onExportCsv={filteredAccounts.length > 0 ? handleExportAccountsCsv : undefined}
-            onExportPdf={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("pdf") : undefined}
-            onPrint={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("print") : undefined}
-          />
-
+        <div className="erp-card">
           <div className="erp-table-container">
             <DataTable
               caption="Chart of Accounts"
               columns={accountColumns}
+              loading={loading}
+              dateRange={{ from: accountsFrom, to: accountsTo }}
               rows={filteredAccounts}
               emptyMessage={
-                accountsSearch || accountsTypeFilter !== "all"
+                accountsSearch || accountsTypeFilter !== "all" || accountsFrom || accountsTo
                   ? "No accounts match your filter query."
                   : "No accounts configured."
               }
@@ -981,72 +985,63 @@ export default function AccountingPage() {
             />
           </div>
         </div>
+        </>
       ) : (
-        <div className="erp-card">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "12px 16px", borderBottom: "1px solid #f1f5f9", gap: "10px" }}>
-            <div style={{ display: "flex", gap: "6px", alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ fontSize: "12px", fontWeight: 600, color: "#64748b", marginRight: "4px" }}>Voucher:</span>
-              {(["all", "receipt", "payment", "contra", "journal", "expense", "adjustment"] as const).map((vt) => (
-                <button
-                  key={vt}
-                  type="button"
-                  onClick={() => setJournalsTypeFilter(vt)}
-                  style={{
-                    padding: "4px 10px",
-                    borderRadius: "6px",
-                    fontSize: "12px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    border: "1px solid",
-                    backgroundColor: journalsTypeFilter === vt ? "#0f766e" : "#ffffff",
-                    borderColor: journalsTypeFilter === vt ? "#0f766e" : "#cbd5e1",
-                    color: journalsTypeFilter === vt ? "#ffffff" : "#475569",
-                  }}
-                >
-                  {vt.toUpperCase()}
-                </button>
-              ))}
-            </div>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: "8px", flexWrap: "wrap" }}>
-              <ErpDateRange
-                from={journalsFrom}
-                to={journalsTo}
-                onChange={({ from, to }) => {
-                  setJournalsFrom(from);
-                  setJournalsTo(to);
-                }}
+        <>
+        <ErpToolbar
+          search={journalsSearch}
+          onSearchChange={setJournalsSearch}
+          searchPlaceholder="Search voucher #, narration, or date..."
+          onExportCsv={filteredJournals.length > 0 ? handleExportJournalsCsv : undefined}
+          onExportPdf={filteredJournals.length > 0 ? () => handleExportJournalsPdf("pdf") : undefined}
+          onExportExcel={filteredJournals.length > 0 ? () => handleExportJournalsCsv("excel") : undefined}
+          primaryAction={
+            canCreateAccounting ? (
+              <Button
+                type="button"
+                className="erp-btn erp-btn--primary"
+                onClick={() => setShowVoucherModal(true)}
+              >
+                <PlusIcon size={14} /> New Journal Voucher
+              </Button>
+            ) : undefined
+          }
+          activeFilterCount={journalsTypeFilter === "all" ? 0 : 1}
+          onFilterOpen={() => setJournalsTypeFilterDraft(journalsTypeFilter)}
+          onClearFilters={() => setJournalsTypeFilterDraft("all")}
+          onApplyFilters={() => setJournalsTypeFilter(journalsTypeFilterDraft)}
+          dateRange={{ from: journalsFrom, to: journalsTo }}
+          onDateRangeChange={({ from, to }) => {
+            setJournalsFrom(from);
+            setJournalsTo(to);
+          }}
+          extraFilters={
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="voucher-type-filter">Voucher type</label>
+              <ErpSelect
+                id="voucher-type-filter"
+                value={journalsTypeFilterDraft}
+                onChange={setJournalsTypeFilterDraft}
+                options={[
+                  { value: "all", label: "All voucher types" },
+                  { value: "receipt", label: "Receipt" },
+                  { value: "payment", label: "Payment" },
+                  { value: "contra", label: "Contra" },
+                  { value: "journal", label: "Journal" },
+                  { value: "expense", label: "Expense" },
+                  { value: "adjustment", label: "Adjustment" },
+                ]}
               />
-              {(journalsFrom || journalsTo) && (
-                <button
-                  type="button"
-                  className="erp-btn erp-btn--secondary"
-                  style={{ height: "38px" }}
-                  onClick={() => {
-                    setJournalsFrom("");
-                    setJournalsTo("");
-                  }}
-                >
-                  Clear dates
-                </button>
-              )}
             </div>
-          </div>
+          }
+        />
 
-          <ErpToolbar
-            title="Posted Journal Vouchers"
-            count={filteredJournals.length}
-            search={journalsSearch}
-            onSearchChange={setJournalsSearch}
-            searchPlaceholder="Search voucher #, narration, or date..."
-            onExportCsv={filteredJournals.length > 0 ? handleExportJournalsCsv : undefined}
-            onExportPdf={filteredJournals.length > 0 ? () => handleExportJournalsPdf("pdf") : undefined}
-            onPrint={filteredJournals.length > 0 ? () => handleExportJournalsPdf("print") : undefined}
-          />
-
+        <div className="erp-card">
           <div className="erp-table-container">
             <DataTable
               caption="Journal Day Book"
               columns={journalColumns}
+              loading={loading}
               rows={filteredJournals}
               emptyMessage={
                 journalsSearch || journalsTypeFilter !== "all"
@@ -1057,6 +1052,7 @@ export default function AccountingPage() {
             />
           </div>
         </div>
+        </>
       )}
 
       {/* New Account Modal */}

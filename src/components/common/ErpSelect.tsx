@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CheckIcon, ChevronDownIcon, SearchIcon, PlusIcon } from "@/components/common/Icons";
 
 export interface SelectOption {
@@ -40,8 +41,15 @@ export default function ErpSelect({
   const [isOpen, setIsOpen] = useState(false);
   const [filterQuery, setFilterQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [dropdownPosition, setDropdownPosition] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const showSearch = searchable ?? (options.length > 3 || Boolean(onAddNew));
+  const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
   const selectedOption = options.find((opt) => opt.value === value);
   const cleanLabel = useMemo(() => {
     return (addNewLabel || "Add New").replace(/^[+\s]+/, "").trim();
@@ -49,7 +57,12 @@ export default function ErpSelect({
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        !dropdownRef.current?.contains(target)
+      ) {
         setIsOpen(false);
       }
     }
@@ -60,6 +73,45 @@ export default function ErpSelect({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setDropdownPosition(null);
+      return;
+    }
+
+    function updateDropdownPosition() {
+      const anchor = containerRef.current?.getBoundingClientRect();
+      const dropdown = dropdownRef.current?.getBoundingClientRect();
+      if (!anchor || !dropdown) return;
+
+      const margin = 8;
+      const below = anchor.bottom + 4;
+      const above = anchor.top - dropdown.height - 4;
+      const maxTop = window.innerHeight - dropdown.height - margin;
+      const top = dropUp && above >= margin
+        ? above
+        : below <= maxTop
+          ? below
+          : above >= margin
+            ? above
+            : Math.max(margin, maxTop);
+      const width = Math.min(anchor.width, window.innerWidth - margin * 2);
+      const left = Math.max(
+        margin,
+        Math.min(anchor.left, window.innerWidth - width - margin),
+      );
+      setDropdownPosition({ top, left, width });
+    }
+
+    updateDropdownPosition();
+    window.addEventListener("resize", updateDropdownPosition);
+    document.addEventListener("scroll", updateDropdownPosition, true);
+    return () => {
+      window.removeEventListener("resize", updateDropdownPosition);
+      document.removeEventListener("scroll", updateDropdownPosition, true);
+    };
+  }, [isOpen, dropUp, filterQuery, options.length, showSearch, hasQuickButton]);
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -96,7 +148,6 @@ const filteredOptions = useMemo(() => {
   );
 }, [options, filterQuery]);
 
-const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
     return (
     <div
       ref={containerRef}
@@ -152,8 +203,24 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
           </button>
         )}
       </div>
-      {isOpen && (
-        <div className="erp-select-dropdown" role="listbox">
+      {isOpen && typeof document !== "undefined" && createPortal(
+        <div
+          ref={dropdownRef}
+          className={`erp-select-dropdown ${
+            dropUp ? "erp-select-dropdown--drop-up" : ""
+          } ${
+            className.split(/\s+/).includes("dashboard-period-select")
+              ? "dashboard-period-select"
+              : ""
+          }`}
+          role="listbox"
+          style={{
+            top: dropdownPosition?.top ?? 0,
+            left: dropdownPosition?.left ?? 0,
+            width: dropdownPosition?.width ?? containerRef.current?.getBoundingClientRect().width ?? 240,
+            visibility: dropdownPosition ? "visible" : "hidden",
+          }}
+        >
           {showSearch && (
             <div className="erp-select-search-box">
               <SearchIcon size={14} className="erp-select-search-icon" />
@@ -161,7 +228,7 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
                 ref={searchInputRef}
                 type="text"
                 className="erp-select-search-input"
-                placeholder="Search or filter options..."
+                placeholder="Search..."
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
                 onClick={(e) => e.stopPropagation()}
@@ -240,7 +307,8 @@ const hasQuickButton = Boolean(onAddNew && showQuickAddButton);
               </button>
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
       );

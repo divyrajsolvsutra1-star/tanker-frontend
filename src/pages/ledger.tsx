@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import type { FormEvent } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
-import ErpLoader from "@/components/common/ErpLoader";
+import { ErpTableSkeleton } from "@/components/common/ErpSkeleton";
 import Button from "@/components/common/Button";
 import ErpSelect from "@/components/common/ErpSelect";
 import DataTable from "@/components/common/DataTable";
-import { DownloadIcon, PdfIcon, PrintIcon, RefreshIcon } from "@/components/common/Icons";
+import { DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
 import { ApiError, apiRequest, getBusinessResource } from "@/lib/api";
 import { QuickCustomerModal, QuickBankAccountModal } from "@/components/quick-masters";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 
 type Ledger = {
   customer?: Record<string, unknown>;
@@ -27,6 +28,7 @@ export default function LedgerPage() {
   const [customers, setCustomers] = useState<Record<string, unknown>[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Record<string, unknown>[]>([]);
   const [customerId, setCustomerId] = useState("");
+  const hasAutoSelectedCustomer = useRef(false);
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [payment, setPayment] = useState<Record<string, string>>({
     paymentMethod: "cash",
@@ -39,6 +41,7 @@ export default function LedgerPage() {
 
   const [loading, setLoading] = useState(false);
   const [statementSearch, setStatementSearch] = useState("");
+  const [statementDateRange, setStatementDateRange] = useState({ from: "", to: "" });
 
   // Quick Master States
   const [showCustomerModal, setShowCustomerModal] = useState(false);
@@ -88,6 +91,29 @@ export default function LedgerPage() {
       setLoading(false);
     }
   }, [customerId]);
+
+  useEffect(() => {
+    if (hasAutoSelectedCustomer.current) return;
+    if (customerId) {
+      hasAutoSelectedCustomer.current = true;
+      return;
+    }
+
+    const firstCustomer = customers[0];
+    if (!firstCustomer) return;
+    const firstCustomerId = String(
+      firstCustomer._id || (firstCustomer as { id?: string }).id || "",
+    );
+    if (!firstCustomerId) return;
+
+    hasAutoSelectedCustomer.current = true;
+    setCustomerId(firstCustomerId);
+    void load(firstCustomerId);
+  }, [customers, customerId, load]);
+
+  // No manual Refresh button: the statement re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(load, { intervalMs: 0, enabled: Boolean(customerId) });
 
   async function receive(e: FormEvent) {
     e.preventDefault();
@@ -183,11 +209,11 @@ export default function LedgerPage() {
     return { customerName, columns, rows, metadata, summaryRows };
   }
 
-  function exportCsv() {
+  function exportCsv(format: "csv" | "excel" = "csv") {
     const data = prepareLedgerData();
     if (!data) return;
     const headers = data.columns.map((c) => c.header);
-    exportToCsv(`customer_ledger_${data.customerName.replace(/\s+/g, "_")}`, headers, data.rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(`customer_ledger_${data.customerName.replace(/\s+/g, "_")}`, headers, data.rows);
   }
 
   function exportPdf() {
@@ -272,22 +298,22 @@ export default function LedgerPage() {
   const statementCols = [
     {
       id: "date",
-      header: "DATE",
+      header: "Date",
       cell: (r: { date: string }) => r.date ? new Date(r.date).toLocaleDateString("en-IN") : "-",
     },
     {
       id: "type",
-      header: "TRANSACTION TYPE",
+      header: "Transaction Type",
       cell: (r: { type: string }) => <strong>{r.type}</strong>,
     },
     {
       id: "reference",
-      header: "REFERENCE",
+      header: "Reference",
       cell: (r: { reference: string }) => <span className="erp-cell-number">{r.reference}</span>,
     },
     {
       id: "debit",
-      header: "CHARGE / DEBIT",
+      header: "Charge / Debit",
       align: "right" as const,
       cell: (r: { debit: number }) => r.debit > 0 ? (
         <span style={{ color: "#b91c1c", fontWeight: 600 }}>
@@ -297,7 +323,7 @@ export default function LedgerPage() {
     },
     {
       id: "credit",
-      header: "PAYMENT / CREDIT",
+      header: "Payment / Credit",
       align: "right" as const,
       cell: (r: { credit: number }) => r.credit > 0 ? (
         <span style={{ color: "#0f766e", fontWeight: 600 }}>
@@ -307,7 +333,7 @@ export default function LedgerPage() {
     },
     {
       id: "balance",
-      header: "RUNNING BALANCE",
+      header: "Running Balance",
       align: "right" as const,
       cell: (r: { balance: number }) => (
         <span className="erp-cell-number" style={{ fontWeight: 700 }}>
@@ -328,7 +354,7 @@ export default function LedgerPage() {
               <button
                 type="button"
                 className="erp-btn erp-btn--secondary"
-                onClick={exportCsv}
+                onClick={() => exportCsv()}
                 title="Download CSV / Excel"
               >
                 <DownloadIcon size={14} /> CSV
@@ -388,21 +414,13 @@ export default function LedgerPage() {
                   }}
                 />
               </div>
-
-              <button
-                type="button"
-                className="erp-btn erp-btn--secondary"
-                onClick={() => void load()}
-                disabled={!customerId || loading}
-                title="Refresh Customer Statement"
-              >
-                <RefreshIcon size={14} /> Refresh
-              </button>
             </div>
           </div>
 
           {loading && (
-            <ErpLoader message="Loading customer account statement and ledger records..." />
+            <div className="erp-card" style={{ marginTop: "20px" }}>
+              <ErpTableSkeleton columns={6} rows={7} caption="Loading ledger statement" />
+            </div>
           )}
 
           {/* Payment Collection & Outstanding Washes Allocation Form */}
@@ -575,21 +593,25 @@ export default function LedgerPage() {
 
           {/* Customer Ledger Statement Table */}
           {ledger && !loading && (
+            <>
+            <ErpToolbar
+              search={statementSearch}
+              onSearchChange={setStatementSearch}
+              searchPlaceholder="Search statement reference, type, amount..."
+              onExportCsv={filteredLines.length > 0 ? () => exportCsv() : undefined}
+              onExportPdf={filteredLines.length > 0 ? exportPdf : undefined}
+              onExportExcel={filteredLines.length > 0 ? () => exportCsv("excel") : undefined}
+              dateRange={statementDateRange}
+              onDateRangeChange={setStatementDateRange}
+            />
+
             <div className="erp-card" style={{ marginTop: "20px" }}>
-              <ErpToolbar
-                title={`Ledger Statement - ${String(ledger.customer?.name || "")}`}
-                count={filteredLines.length}
-                search={statementSearch}
-                onSearchChange={setStatementSearch}
-                searchPlaceholder="Search statement reference, type, amount..."
-                onExportCsv={filteredLines.length > 0 ? exportCsv : undefined}
-                onExportPdf={filteredLines.length > 0 ? exportPdf : undefined}
-                onPrint={filteredLines.length > 0 ? printStatement : undefined}
-              />
               <div className="erp-table-container">
                 <DataTable
                   caption="Ledger Statement"
                   columns={statementCols}
+                  loading={loading}
+                  dateRange={statementDateRange}
                   rows={filteredLines}
                   emptyMessage={
                     statementSearch
@@ -600,6 +622,7 @@ export default function LedgerPage() {
                 />
               </div>
             </div>
+            </>
           )}
 
           <QuickCustomerModal

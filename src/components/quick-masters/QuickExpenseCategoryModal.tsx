@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, ApiError } from "@/lib/api";
 import { CheckIcon, XIcon } from "@/components/common/Icons";
+import ErpSelect from "@/components/common/ErpSelect";
 import { toast } from "react-toastify";
 
 interface Props {
@@ -11,6 +12,11 @@ interface Props {
   initialName?: string;
 }
 
+const statusOptions = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
+
 export default function QuickExpenseCategoryModal({
   isOpen,
   onClose,
@@ -19,6 +25,7 @@ export default function QuickExpenseCategoryModal({
 }: Props) {
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState("");
+  const [status, setStatus] = useState("active");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -26,6 +33,7 @@ export default function QuickExpenseCategoryModal({
     if (isOpen) {
       setName(initialName);
       setDescription("");
+      setStatus("active");
       setFieldErrors({});
     }
   }, [isOpen, initialName]);
@@ -71,7 +79,7 @@ export default function QuickExpenseCategoryModal({
       const payload: Record<string, unknown> = {
         name: cleanName,
         description: description.trim() || undefined,
-        status: "active",
+        status,
       };
 
       const res = await createBusinessResource<Record<string, unknown>>("expense-categories", payload);
@@ -144,6 +152,16 @@ export default function QuickExpenseCategoryModal({
                   placeholder="e.g. Tanker washing chemicals, soaps, consumables"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
+                />
+              </div>
+
+              <div className="erp-field-group">
+                <label>Status</label>
+                <ErpSelect
+                  value={status}
+                  options={statusOptions}
+                  onChange={setStatus}
+                  showQuickAddButton={false}
                 />
               </div>
             </div>

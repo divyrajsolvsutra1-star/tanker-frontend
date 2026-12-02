@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { createBusinessResource, getBusinessResource, ApiError } from "@/lib/api";
-import { CheckIcon, PlusIcon, XIcon } from "@/components/common/Icons";
+import { CheckIcon, XIcon } from "@/components/common/Icons";
 import ErpSelect from "@/components/common/ErpSelect";
 import QuickCustomerModal from "./QuickCustomerModal";
 import { toast } from "react-toastify";
@@ -15,6 +15,11 @@ interface Props {
   customers?: Record<string, unknown>[];
 }
 
+const statusOptions = [
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
+
 export default function QuickVehicleModal({
   isOpen,
   onClose,
@@ -26,8 +31,10 @@ export default function QuickVehicleModal({
   const [customerList, setCustomerList] = useState<Record<string, unknown>[]>(initialCustomers);
   const [vehicleNumber, setVehicleNumber] = useState(initialVehicleNumber);
   const [customerId, setCustomerId] = useState(initialCustomerId);
+  const [make, setMake] = useState("");
   const [driverName, setDriverName] = useState("");
   const [driverMobileNumber, setDriverMobileNumber] = useState("");
+  const [status, setStatus] = useState("active");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
@@ -36,6 +43,10 @@ export default function QuickVehicleModal({
     if (isOpen) {
       setVehicleNumber(initialVehicleNumber);
       setCustomerId(initialCustomerId);
+      setMake("");
+      setDriverName("");
+      setDriverMobileNumber("");
+      setStatus("active");
       setFieldErrors({});
 
       getBusinessResource<Record<string, unknown>>("customers", { limit: 100 })
@@ -120,9 +131,10 @@ export default function QuickVehicleModal({
       const payload: Record<string, unknown> = {
         vehicleNumber: veh,
         customerId,
+        make: make.trim() || undefined,
         driverName: driverName.trim() || undefined,
         driverMobileNumber: mob || undefined,
-        status: "active",
+        status,
       };
 
       const res = await createBusinessResource<Record<string, unknown>>("vehicles", payload);
@@ -215,6 +227,18 @@ export default function QuickVehicleModal({
                 </div>
 
                 <div className="erp-field-group">
+                  <label>Truck Make / Brand</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    maxLength={60}
+                    placeholder="e.g. Tata, Ashok Leyland, Eicher"
+                    value={make}
+                    onChange={(e) => setMake(e.target.value)}
+                  />
+                </div>
+
+                <div className="erp-field-group">
                   <label>Default Driver Name</label>
                   <input
                     type="text"
@@ -243,6 +267,16 @@ export default function QuickVehicleModal({
                   {fieldErrors.driverMobileNumber && (
                     <span className="erp-field-error-msg">{fieldErrors.driverMobileNumber}</span>
                   )}
+                </div>
+
+                <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                  <label>Status</label>
+                  <ErpSelect
+                    value={status}
+                    options={statusOptions}
+                    onChange={setStatus}
+                    showQuickAddButton={false}
+                  />
                 </div>
               </div>
             </div>

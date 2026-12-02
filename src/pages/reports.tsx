@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
-import ErpLoader from "@/components/common/ErpLoader";
+import { ErpTableSkeleton } from "@/components/common/ErpSkeleton";
 import ErpDatePicker from "@/components/common/ErpDatePicker";
 import ErpSelect from "@/components/common/ErpSelect";
-import { DownloadIcon, PdfIcon, PrintIcon, RefreshIcon } from "@/components/common/Icons";
+import { DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
 import { apiRequest } from "@/lib/api";
-import { exportToCsv, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 
 type ReportCategory = "operations" | "customers" | "books" | "accounting";
 
@@ -197,6 +198,10 @@ export default function ReportsPage() {
     void Promise.resolve().then(loadReport);
   }, [loadReport]);
 
+  // No manual Refresh button: this screen re-reads itself when another screen
+  // writes data and when this tab regains focus.
+  useAutoRefresh(loadReport, { intervalMs: 0 });
+
   const currentDef = useMemo(() => {
     return REPORT_DEFINITIONS.find((r) => r.value === selectedReport) || REPORT_DEFINITIONS[0];
   }, [selectedReport]);
@@ -323,11 +328,11 @@ export default function ReportsPage() {
     return { title, subtitle, columns, rows, summaryRows };
   }
 
-  function exportCSV() {
+  function exportCSV(format: "csv" | "excel" = "csv") {
     const prepared = prepareReportExport();
     if (!prepared || prepared.columns.length === 0) return;
     const filename = `${selectedReport.replace(/\//g, "_")}_${new Date().toISOString().slice(0, 10)}`;
-    exportToCsv(filename, prepared.columns.map((c) => c.header), prepared.rows);
+    (format === "excel" ? exportToExcel : exportToCsv)(filename, prepared.columns.map((c) => c.header), prepared.rows);
   }
 
   function exportPDF() {
@@ -418,16 +423,7 @@ export default function ReportsPage() {
             <button
               type="button"
               className="erp-btn erp-btn--secondary"
-              onClick={() => void loadReport()}
-              disabled={loading}
-              title="Refresh Current Report"
-            >
-              <RefreshIcon size={14} /> Refresh
-            </button>
-            <button
-              type="button"
-              className="erp-btn erp-btn--secondary"
-              onClick={exportCSV}
+              onClick={() => exportCSV()}
               disabled={!data || loading || displayItems.length === 0}
               title="Download Excel / CSV"
             >
@@ -580,26 +576,27 @@ export default function ReportsPage() {
         </div>
       </div>
 
+      {!loading && data && (
+        <ErpToolbar
+          search={reportSearch}
+          onSearchChange={setReportSearch}
+          searchPlaceholder="Search in report (vehicle #, slip, customer, description)..."
+          onExportCsv={displayItems.length > 0 ? () => exportCSV() : undefined}
+          onExportPdf={displayItems.length > 0 ? exportPDF : undefined}
+          onExportExcel={displayItems.length > 0 ? () => exportCSV("excel") : undefined}
+        />
+      )}
+
       {/* Report Data Display Card */}
       <div className="erp-card" style={{ marginTop: "20px" }}>
         {loading ? (
-          <ErpLoader message="Compiling and generating enterprise report statement..." />
+          <ErpTableSkeleton columns={6} rows={8} caption="Compiling report" />
         ) : !data ? (
           <div style={{ padding: "40px 20px", textAlign: "center", color: "#64748b" }}>
             No records found for the selected period. Try selecting &quot;All Time&quot; to see all historical entries.
           </div>
         ) : (
           <div>
-            <ErpToolbar
-              title={currentDef.label}
-              count={displayItems.length}
-              search={reportSearch}
-              onSearchChange={setReportSearch}
-              searchPlaceholder="Search in report (vehicle #, slip, customer, description)..."
-              onExportCsv={displayItems.length > 0 ? exportCSV : undefined}
-              onExportPdf={displayItems.length > 0 ? exportPDF : undefined}
-              onPrint={displayItems.length > 0 ? printReport : undefined}
-            />
 
             {/* Wash Items / Log Display */}
             {Array.isArray(data.items) && (
