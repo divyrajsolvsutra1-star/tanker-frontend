@@ -201,11 +201,11 @@ export default function RolesPage() {
       setSettings((current) =>
         current
           ? {
-              ...current,
-              roles: current.roles.map((item) =>
-                item.role === role.role ? saved : item,
-              ),
-            }
+            ...current,
+            roles: current.roles.map((item) =>
+              item.role === role.role ? saved : item,
+            ),
+          }
           : current,
       );
       toast.success(`${role.name} permissions saved successfully.`);
@@ -477,156 +477,156 @@ export default function RolesPage() {
               </div>
 
               {/* OPERATIONAL & MASTER MODULES */}
-              <div style={{ marginBottom: "10px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  Operational & Master Modules Authorization (CRUD)
-                </span>
-                <span style={{ fontSize: "12px", color: "#64748b" }}>
-                  Active/Inactive status and PDF/CSV export are accessible automatically with View permissions.
-                </span>
-              </div>
+                <div style={{ marginBottom: "10px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "6px" }}>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    Operational & Master Modules Authorization (CRUD)
+                  </span>
+                  <span style={{ fontSize: "12px", color: "#64748b" }}>
+                    Active/Inactive status and PDF/CSV export are accessible automatically with View permissions.
+                  </span>
+                </div>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-                  gap: "14px",
-                }}
-              >
-                {settings.modules
-                  .filter((m) => m !== "dashboard")
-                  .map((moduleName) => {
-                    const moduleActions = permissionsDraft?.[moduleName] ?? [];
-                    const isOwnerAdmin = selectedRole.role === "owner_admin";
-                    const hasViewAccess =
-                      moduleActions.includes("view_global") || moduleActions.includes("view_own");
-                    const allCrudChecked = isOwnerAdmin || (
-                      hasViewAccess &&
-                      ["create", "update", "delete"].every((action) => moduleActions.includes(action))
-                    );
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
+                    gap: "14px",
+                  }}
+                >
+                  {settings.modules
+                    .filter((m) => m !== "dashboard")
+                    .map((moduleName) => {
+                      const moduleActions = permissionsDraft?.[moduleName] ?? [];
+                      const isOwnerAdmin = selectedRole.role === "owner_admin";
+                      const hasViewAccess =
+                        moduleActions.includes("view_global") || moduleActions.includes("view_own");
+                      const allCrudChecked = isOwnerAdmin || (
+                        hasViewAccess &&
+                        ["create", "update", "delete"].every((action) => moduleActions.includes(action))
+                      );
 
-                    return (
-                      <fieldset
-                        key={moduleName}
-                        style={{
-                          minWidth: 0,
-                          border: "1px solid #e2e8f0",
-                          borderRadius: "8px",
-                          padding: "12px 14px",
-                          background: "#ffffff",
-                        }}
-                      >
-                        <legend
+                      return (
+                        <fieldset
+                          key={moduleName}
                           style={{
-                            padding: "0 6px",
-                            fontSize: "13px",
-                            fontWeight: 700,
-                            color: "#0f172a",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
+                            minWidth: 0,
+                            border: "1px solid #e2e8f0",
+                            borderRadius: "8px",
+                            padding: "12px 14px",
+                            background: "#ffffff",
                           }}
                         >
-                          <span>{moduleLabels[moduleName] ?? moduleName}</span>
-                          {!isOwnerAdmin && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                toggleModuleAll(selectedRole.role, moduleName, !allCrudChecked)
-                              }
-                              style={{
-                                border: "none",
-                                background: "none",
-                                color: allCrudChecked ? "#dc2626" : "#0f766e",
-                                fontSize: "11px",
-                                cursor: "pointer",
-                                fontWeight: 600,
-                                padding: "0 4px",
-                              }}
-                            >
-                              {allCrudChecked ? "Clear" : "All"}
-                            </button>
-                          )}
-                        </legend>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
-                          {CRUD_ACTIONS.map((action) => {
-                            const isChecked = isOwnerAdmin || moduleActions.includes(action.key);
-                            return (
-                              <label
-                                key={action.key}
+                          <legend
+                            style={{
+                              padding: "0 6px",
+                              fontSize: "13px",
+                              fontWeight: 700,
+                              color: "#0f172a",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "8px",
+                            }}
+                          >
+                            <span>{moduleLabels[moduleName] ?? moduleName}</span>
+                            {!isOwnerAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  toggleModuleAll(selectedRole.role, moduleName, !allCrudChecked)
+                                }
                                 style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "6px",
-                                  fontSize: "12px",
-                                  color: isChecked ? "#0f766e" : "#64748b",
-                                  background: isChecked ? "#f0fdfa" : "#f8fafc",
-                                  border: `1.5px solid ${isChecked ? "#0f766e" : "#e2e8f0"}`,
-                                  padding: "5px 10px",
-                                  borderRadius: "6px",
-                                  cursor: isOwnerAdmin ? "not-allowed" : "pointer",
-                                  userSelect: "none",
-                                  fontWeight: isChecked ? 700 : 500,
-                                  transition: "all 0.15s ease",
-                                  opacity: isOwnerAdmin ? 0.85 : 1,
+                                  border: "none",
+                                  background: "none",
+                                  color: allCrudChecked ? "#dc2626" : "#0f766e",
+                                  fontSize: "11px",
+                                  cursor: "pointer",
+                                  fontWeight: 600,
+                                  padding: "0 4px",
                                 }}
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  disabled={isOwnerAdmin}
-                                  onChange={(event) =>
-                                    togglePermission(
-                                      selectedRole.role,
-                                      moduleName,
-                                      action.key,
-                                      event.target.checked,
-                                    )
-                                  }
-                                  style={{ accentColor: "#0f766e", width: "14px", height: "14px" }}
-                                />
-                                {action.label}
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-                    );
-                  })}
+                                {allCrudChecked ? "Clear" : "All"}
+                              </button>
+                            )}
+                          </legend>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "4px" }}>
+                            {CRUD_ACTIONS.map((action) => {
+                              const isChecked = isOwnerAdmin || moduleActions.includes(action.key);
+                              return (
+                                <label
+                                  key={action.key}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    fontSize: "12px",
+                                    color: isChecked ? "#0f766e" : "#64748b",
+                                    background: isChecked ? "#f0fdfa" : "#f8fafc",
+                                    border: `1.5px solid ${isChecked ? "#0f766e" : "#e2e8f0"}`,
+                                    padding: "5px 10px",
+                                    borderRadius: "6px",
+                                    cursor: isOwnerAdmin ? "not-allowed" : "pointer",
+                                    userSelect: "none",
+                                    fontWeight: isChecked ? 700 : 500,
+                                    transition: "all 0.15s ease",
+                                    opacity: isOwnerAdmin ? 0.85 : 1,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    disabled={isOwnerAdmin}
+                                    onChange={(event) =>
+                                      togglePermission(
+                                        selectedRole.role,
+                                        moduleName,
+                                        action.key,
+                                        event.target.checked,
+                                      )
+                                    }
+                                    style={{ accentColor: "#0f766e", width: "14px", height: "14px" }}
+                                  />
+                                  {action.label}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                      );
+                    })}
+                </div>
               </div>
-            </div>
 
-            <footer className="modal-footer">
-              <button
-                type="button"
-                className="erp-btn erp-btn--secondary"
-                onClick={closePermissions}
-                disabled={savingRole !== null}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                disabled={
-                  selectedRole.role === "owner_admin" ||
-                  savingRole !== null
-                }
-                onClick={() =>
-                  void savePermissions({
-                    role: selectedRole.role,
-                    name: selectedRole.name,
-                    permissions: permissionsDraft ?? selectedRole.permissions,
-                  })
-                }
-              >
-                {selectedRole.role === "owner_admin"
-                  ? "Permissions Locked (Full Access)"
-                  : savingRole === selectedRole.role
-                  ? "Saving..."
-                  : "Save permissions"}
-              </button>
-            </footer>
+              <footer className="modal-footer">
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  onClick={closePermissions}
+                  disabled={savingRole !== null}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--primary"
+                  disabled={
+                    selectedRole.role === "owner_admin" ||
+                    savingRole !== null
+                  }
+                  onClick={() =>
+                    void savePermissions({
+                      role: selectedRole.role,
+                      name: selectedRole.name,
+                      permissions: permissionsDraft ?? selectedRole.permissions,
+                    })
+                  }
+                >
+                  {selectedRole.role === "owner_admin"
+                    ? "Permissions Locked (Full Access)"
+                    : savingRole === selectedRole.role
+                      ? "Saving..."
+                      : "Save permissions"}
+                </button>
+              </footer>
           </section>
         </div>
       )}

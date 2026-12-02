@@ -383,261 +383,261 @@ export default function LedgerPage() {
       <ErpStatsGrid stats={stats} />
 
       {isOverLimit && (
-          <div className="erp-alert erp-alert--error" role="alert" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <strong>Credit Limit Alert:</strong> This customer has exceeded their configured credit limit of ₹{Number(ledger?.creditLimit).toLocaleString("en-IN")}. Current outstanding is ₹{Number(ledger?.outstanding).toLocaleString("en-IN")}. New credit washes will require manager authorization.
-          </div>
+        <div className="erp-alert erp-alert--error" role="alert" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <strong>Credit Limit Alert:</strong> This customer has exceeded their configured credit limit of ₹{Number(ledger?.creditLimit).toLocaleString("en-IN")}. Current outstanding is ₹{Number(ledger?.outstanding).toLocaleString("en-IN")}. New credit washes will require manager authorization.
+        </div>
       )}
 
-          {/* Select Customer Box */}
-          <div className="erp-card" style={{ padding: "20px" }}>
-            <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 12px", color: "#0f172a" }}>
-              Select Customer Account
-            </h3>
-            <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
-              <div style={{ minWidth: "320px", flex: "1 1 360px" }}>
-                <ErpSelect
-                  value={customerId}
-                  options={customerOptions}
-                  placeholder="Select Customer Account..."
-                  onAddNew={(query) => {
-                    setCustomerSearch(query || "");
-                    setShowCustomerModal(true);
-                  }}
-                  addNewLabel="Add New Customer"
-                  onChange={(val) => {
-                    setCustomerId(val);
-                    if (val) {
-                      void load(val);
-                    } else {
-                      setLedger(null);
-                    }
-                  }}
-                />
-              </div>
+      {/* Select Customer Box */}
+      <div className="erp-card" style={{ padding: "20px" }}>
+        <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 12px", color: "#0f172a" }}>
+          Select Customer Account
+        </h3>
+        <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
+            <div style={{ minWidth: 0, width: "100%", flex: "1 1 240px" }}>
+              <ErpSelect
+                value={customerId}
+                options={customerOptions}
+                placeholder="Select Customer Account..."
+                onAddNew={(query) => {
+                  setCustomerSearch(query || "");
+                  setShowCustomerModal(true);
+                }}
+                addNewLabel="Add New Customer"
+                onChange={(val) => {
+                  setCustomerId(val);
+                  if (val) {
+                    void load(val);
+                  } else {
+                    setLedger(null);
+                  }
+                }}
+              />
             </div>
           </div>
+        </div>
 
-          {loading && (
-            <div className="erp-card" style={{ marginTop: "20px" }}>
-              <ErpTableSkeleton columns={6} rows={7} caption="Loading ledger statement" />
-            </div>
-          )}
+        {loading && (
+          <div className="erp-card" style={{ marginTop: "20px" }}>
+            <ErpTableSkeleton columns={6} rows={7} caption="Loading ledger statement" />
+          </div>
+        )}
 
-          {/* Payment Collection & Outstanding Washes Allocation Form */}
-          {ledger && !loading ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: "20px" }}>
+        {/* Payment Collection & Outstanding Washes Allocation Form */}
+        {ledger && !loading ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: "20px" }}>
               {/* Payment Collection Form */}
               <div className="erp-card" style={{ padding: "24px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-                  <h3 style={{ fontSize: "17px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
-                    Record Payment Collection
-                  </h3>
-                  {Number(ledger.outstanding || 0) > 0 && (
-                    <button
-                      type="button"
-                      className="erp-btn erp-btn--secondary"
-                      style={{ fontSize: "12px", padding: "4px 8px" }}
-                      onClick={() => setPayment((prev) => ({ ...prev, amount: String(ledger.outstanding || 0) }))}
-                    >
-                      Autofill Full Due (₹{Number(ledger.outstanding || 0).toLocaleString("en-IN")})
-                    </button>
-                  )}
-                </div>
-                <form onSubmit={receive} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                  <div className={`erp-field-group ${paymentErrors.amount ? "erp-field-group--error" : ""}`}>
-                    <label>Received Amount (₹)*</label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      className={`erp-input ${paymentErrors.amount ? "erp-input--error" : ""}`}
-                      placeholder="Enter payment amount"
-                      value={payment.amount}
-                      onChange={(e) => {
-                        setPayment({ ...payment, amount: e.target.value });
-                        setPaymentErrors((current) => ({ ...current, amount: "" }));
-                      }}
-                    />
-                    {paymentErrors.amount && <span className="erp-field-error-msg">{paymentErrors.amount}</span>}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
+                    <h3 style={{ fontSize: "17px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
+                      Record Payment Collection
+                    </h3>
+                    {Number(ledger.outstanding || 0) > 0 && (
+                      <button
+                        type="button"
+                        className="erp-btn erp-btn--secondary"
+                        style={{ fontSize: "12px", padding: "4px 8px" }}
+                        onClick={() => setPayment((prev) => ({ ...prev, amount: String(ledger.outstanding || 0) }))}
+                      >
+                        Autofill Full Due (₹{Number(ledger.outstanding || 0).toLocaleString("en-IN")})
+                      </button>
+                    )}
                   </div>
-
-                  <div className={`erp-field-group ${paymentErrors.paymentMethod ? "erp-field-group--error" : ""}`}>
-                    <label>Payment Mode*</label>
-                    <ErpSelect
-                      value={payment.paymentMethod}
-                      hasError={Boolean(paymentErrors.paymentMethod)}
-                      options={paymentMethodOptions}
-                      onChange={(val) => {
-                        setPayment({
-                          ...payment,
-                          paymentMethod: val,
-                          // Cash never lands in a bank account, so drop any
-                          // account picked before switching.
-                          bankAccountId: val === "cash" ? "" : payment.bankAccountId,
-                        });
-                        setPaymentErrors((current) => ({
-                          ...current,
-                          paymentMethod: "",
-                          ...(val === "cash" ? { bankAccountId: "" } : {}),
-                        }));
-                      }}
-                    />
-                    {paymentErrors.paymentMethod && <span className="erp-field-error-msg">{paymentErrors.paymentMethod}</span>}
-                  </div>
-
-                  {/* UPI settles into a bank account too, so both need one. */}
-                  {payment.paymentMethod !== "cash" && (
-                    <div className={`erp-field-group ${paymentErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
-                      <label>
-                        {payment.paymentMethod === "upi" ? "UPI Settles Into*" : "Receiving Bank Account*"}
-                      </label>
-                      <ErpSelect
+                  <form onSubmit={receive} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                    <div className={`erp-field-group ${paymentErrors.amount ? "erp-field-group--error" : ""}`}>
+                      <label>Received Amount (₹)*</label>
+                      <input
+                        type="number"
+                        min="1"
                         required
-                        hasError={Boolean(paymentErrors.bankAccountId)}
-                        value={payment.bankAccountId}
-                        options={bankOptions}
-                        placeholder="Select Bank Account..."
-                        onAddNew={(query) => {
-                          setBankSearch(query || "");
-                          setShowBankModal(true);
-                        }}
-                        addNewLabel="Add Bank Account"
-                        onChange={(val) => {
-                          setPayment({ ...payment, bankAccountId: val });
-                          setPaymentErrors((current) => ({ ...current, bankAccountId: "" }));
+                        className={`erp-input ${paymentErrors.amount ? "erp-input--error" : ""}`}
+                        placeholder="Enter payment amount"
+                        value={payment.amount}
+                        onChange={(e) => {
+                          setPayment({ ...payment, amount: e.target.value });
+                          setPaymentErrors((current) => ({ ...current, amount: "" }));
                         }}
                       />
-                      {paymentErrors.bankAccountId && <span className="erp-field-error-msg">{paymentErrors.bankAccountId}</span>}
+                      {paymentErrors.amount && <span className="erp-field-error-msg">{paymentErrors.amount}</span>}
                     </div>
-                  )}
 
-                  <Button type="submit" className="erp-btn erp-btn--primary" style={{ marginTop: "8px" }}>
-                    Save Payment & Post Journal
-                  </Button>
-                </form>
-              </div>
+                    <div className={`erp-field-group ${paymentErrors.paymentMethod ? "erp-field-group--error" : ""}`}>
+                      <label>Payment Mode*</label>
+                      <ErpSelect
+                        value={payment.paymentMethod}
+                        hasError={Boolean(paymentErrors.paymentMethod)}
+                        options={paymentMethodOptions}
+                        onChange={(val) => {
+                          setPayment({
+                            ...payment,
+                            paymentMethod: val,
+                            // Cash never lands in a bank account, so drop any
+                            // account picked before switching.
+                            bankAccountId: val === "cash" ? "" : payment.bankAccountId,
+                          });
+                          setPaymentErrors((current) => ({
+                            ...current,
+                            paymentMethod: "",
+                            ...(val === "cash" ? { bankAccountId: "" } : {}),
+                          }));
+                        }}
+                      />
+                      {paymentErrors.paymentMethod && <span className="erp-field-error-msg">{paymentErrors.paymentMethod}</span>}
+                    </div>
 
-              {/* Pending Washes for Allocation */}
-              <div className="erp-card" style={{ padding: "24px" }}>
-                <h3 style={{ fontSize: "17px", fontWeight: 700, margin: "0 0 8px", color: "#0f172a" }}>
-                  Allocate to Outstanding Washes
-                </h3>
-                <p style={{ color: "#64748b", fontSize: "13px", margin: "0 0 16px" }}>
-                  Allocate against specific washes or leave blank to record as advance balance.
-                </p>
-
-                {(!ledger.pendingEntries || ledger.pendingEntries.length === 0) ? (
-                  <p style={{ color: "#059669", fontSize: "13px", fontWeight: 600 }}>
-                    No unpaid credit wash entries for this customer.
-                  </p>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "260px", overflowY: "auto" }}>
-                    {ledger.pendingEntries.map((pe) => {
-                      const currentAlloc = allocationsMap[pe._id] || 0;
-                      return (
-                        <div
-                          key={pe._id}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            padding: "10px 14px",
-                            background: "#f8fafc",
-                            border: "1px solid #e2e8f0",
-                            borderRadius: "6px",
+                    {/* UPI settles into a bank account too, so both need one. */}
+                    {payment.paymentMethod !== "cash" && (
+                      <div className={`erp-field-group ${paymentErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
+                        <label>
+                          {payment.paymentMethod === "upi" ? "UPI Settles Into*" : "Receiving Bank Account*"}
+                        </label>
+                        <ErpSelect
+                          required
+                          hasError={Boolean(paymentErrors.bankAccountId)}
+                          value={payment.bankAccountId}
+                          options={bankOptions}
+                          placeholder="Select Bank Account..."
+                          onAddNew={(query) => {
+                            setBankSearch(query || "");
+                            setShowBankModal(true);
                           }}
-                        >
-                          <div>
-                            <strong>#{pe.entryNumber}</strong>
-                            <div style={{ color: "#64748b", fontSize: "12px" }}>
-                              Total: ₹{pe.savedRate} | Due: <span style={{ color: "#b91c1c" }}>₹{pe.outstanding}</span>
+                          addNewLabel="Add Bank Account"
+                          onChange={(val) => {
+                            setPayment({ ...payment, bankAccountId: val });
+                            setPaymentErrors((current) => ({ ...current, bankAccountId: "" }));
+                          }}
+                        />
+                        {paymentErrors.bankAccountId && <span className="erp-field-error-msg">{paymentErrors.bankAccountId}</span>}
+                      </div>
+                    )}
+
+                    <Button type="submit" className="erp-btn erp-btn--primary" style={{ marginTop: "8px" }}>
+                      Save Payment & Post Journal
+                    </Button>
+                  </form>
+                </div>
+
+                {/* Pending Washes for Allocation */}
+                <div className="erp-card" style={{ padding: "24px" }}>
+                  <h3 style={{ fontSize: "17px", fontWeight: 700, margin: "0 0 8px", color: "#0f172a" }}>
+                    Allocate to Outstanding Washes
+                  </h3>
+                  <p style={{ color: "#64748b", fontSize: "13px", margin: "0 0 16px" }}>
+                    Allocate against specific washes or leave blank to record as advance balance.
+                  </p>
+
+                  {(!ledger.pendingEntries || ledger.pendingEntries.length === 0) ? (
+                    <p style={{ color: "#059669", fontSize: "13px", fontWeight: 600 }}>
+                      No unpaid credit wash entries for this customer.
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "260px", overflowY: "auto" }}>
+                      {ledger.pendingEntries.map((pe) => {
+                        const currentAlloc = allocationsMap[pe._id] || 0;
+                        return (
+                          <div
+                            key={pe._id}
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              padding: "10px 14px",
+                              background: "#f8fafc",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: "6px",
+                            }}
+                          >
+                            <div>
+                              <strong>#{pe.entryNumber}</strong>
+                              <div style={{ color: "#64748b", fontSize: "12px" }}>
+                                Total: ₹{pe.savedRate} | Due: <span style={{ color: "#b91c1c" }}>₹{pe.outstanding}</span>
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                              <input
+                                type="number"
+                                min="0"
+                                max={pe.outstanding}
+                                className="erp-input"
+                                style={{ width: "90px", padding: "4px 8px" }}
+                                placeholder="₹ Amt"
+                                value={currentAlloc || ""}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  setAllocationsMap((prev) => ({ ...prev, [pe._id]: val }));
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="erp-btn erp-btn--secondary"
+                                style={{ padding: "4px 8px", fontSize: "11px" }}
+                                onClick={() => {
+                                  setAllocationsMap((prev) => ({ ...prev, [pe._id]: pe.outstanding }));
+                                  setPayment((prev) => ({
+                                    ...prev,
+                                    amount: String(Math.max(Number(prev.amount || 0), pe.outstanding)),
+                                  }));
+                                }}
+                              >
+                                Full
+                              </button>
                             </div>
                           </div>
-                          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              max={pe.outstanding}
-                              className="erp-input"
-                              style={{ width: "90px", padding: "4px 8px" }}
-                              placeholder="₹ Amt"
-                              value={currentAlloc || ""}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                setAllocationsMap((prev) => ({ ...prev, [pe._id]: val }));
-                              }}
-                            />
-                            <button
-                              type="button"
-                              className="erp-btn erp-btn--secondary"
-                              style={{ padding: "4px 8px", fontSize: "11px" }}
-                              onClick={() => {
-                                setAllocationsMap((prev) => ({ ...prev, [pe._id]: pe.outstanding }));
-                                setPayment((prev) => ({
-                                  ...prev,
-                                  amount: String(Math.max(Number(prev.amount || 0), pe.outstanding)),
-                                }));
-                              }}
-                            >
-                              Full
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
           ) : null}
 
-          {/* Customer Ledger Statement Table */}
-          {ledger && !loading && (
-            <>
-            <ErpToolbar
-              search={statementSearch}
-              onSearchChange={setStatementSearch}
-              searchPlaceholder="Search statement reference, type, amount..."
-              onExportCsv={filteredLines.length > 0 ? () => exportCsv() : undefined}
-              onExportPdf={filteredLines.length > 0 ? exportPdf : undefined}
-              onExportExcel={filteredLines.length > 0 ? () => exportCsv("excel") : undefined}
-              dateRange={statementDateRange}
-              onDateRangeChange={setStatementDateRange}
-            />
+              {/* Customer Ledger Statement Table */}
+              {ledger && !loading && (
+                <>
+                  <ErpToolbar
+                    search={statementSearch}
+                    onSearchChange={setStatementSearch}
+                    searchPlaceholder="Search statement reference, type, amount..."
+                    onExportCsv={filteredLines.length > 0 ? () => exportCsv() : undefined}
+                    onExportPdf={filteredLines.length > 0 ? exportPdf : undefined}
+                    onExportExcel={filteredLines.length > 0 ? () => exportCsv("excel") : undefined}
+                    dateRange={statementDateRange}
+                    onDateRangeChange={setStatementDateRange}
+                  />
 
-            <div className="erp-card" style={{ marginTop: "20px" }}>
-              <div className="erp-table-container">
-                <DataTable
-                  caption="Ledger Statement"
-                  columns={statementCols}
-                  loading={loading}
-                  dateRange={statementDateRange}
-                  rows={filteredLines}
-                  emptyMessage={
-                    statementSearch
-                      ? "No ledger transactions match your search filter."
-                      : "No ledger transactions recorded for this customer yet."
-                  }
-                  getRowKey={(r) => `${r.date}-${r.reference}-${r.type}`}
-                />
-              </div>
+                  <div className="erp-card" style={{ marginTop: "20px" }}>
+                    <div className="erp-table-container">
+                      <DataTable
+                        caption="Ledger Statement"
+                        columns={statementCols}
+                        loading={loading}
+                        dateRange={statementDateRange}
+                        rows={filteredLines}
+                        emptyMessage={
+                          statementSearch
+                            ? "No ledger transactions match your search filter."
+                            : "No ledger transactions recorded for this customer yet."
+                        }
+                        getRowKey={(r) => `${r.date}-${r.reference}-${r.type}`}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <QuickCustomerModal
+                isOpen={showCustomerModal}
+                onClose={() => setShowCustomerModal(false)}
+                onSuccess={handleCustomerCreated}
+                initialName={customerSearch}
+              />
+
+              <QuickBankAccountModal
+                isOpen={showBankModal}
+                onClose={() => setShowBankModal(false)}
+                onSuccess={handleBankCreated}
+                initialName={bankSearch}
+              />
             </div>
-            </>
-          )}
-
-          <QuickCustomerModal
-            isOpen={showCustomerModal}
-            onClose={() => setShowCustomerModal(false)}
-            onSuccess={handleCustomerCreated}
-            initialName={customerSearch}
-          />
-
-          <QuickBankAccountModal
-            isOpen={showBankModal}
-            onClose={() => setShowBankModal(false)}
-            onSuccess={handleBankCreated}
-            initialName={bankSearch}
-          />
-        </div>
-      );
+            );
 }

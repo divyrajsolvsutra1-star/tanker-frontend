@@ -141,9 +141,14 @@ export default function Layout({ children, title }: LayoutProps) {
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
 
-  // Sidebar starts collapsed (icons only) and remembers the user's choice.
+  // Sidebar starts collapsed (icons only on desktop, off-canvas drawer on mobile/tablet).
   const [sidebarOpen, setSidebarOpen] = useState(false);
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.innerWidth <= 900) {
+      setSidebarOpen(false);
+      return;
+    }
     try {
       const saved = window.localStorage.getItem("tanker.sidebarOpen");
       if (saved === "true") setSidebarOpen(true);
@@ -151,11 +156,32 @@ export default function Layout({ children, title }: LayoutProps) {
       /* storage unavailable - keep default collapsed */
     }
   }, []);
+
+  // Auto-close mobile drawer on route change or Escape key
+  useEffect(() => {
+    const closeOnMobile = () => {
+      if (typeof window !== "undefined" && window.innerWidth <= 900) {
+        setSidebarOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeOnMobile();
+    };
+    router.events.on("routeChangeStart", closeOnMobile);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      router.events.off("routeChangeStart", closeOnMobile);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [router.events]);
+
   const toggleSidebar = () => {
     setSidebarOpen((prev) => {
       const next = !prev;
       try {
-        window.localStorage.setItem("tanker.sidebarOpen", String(next));
+        if (typeof window === "undefined" || window.innerWidth > 900) {
+          window.localStorage.setItem("tanker.sidebarOpen", String(next));
+        }
       } catch {
         /* ignore */
       }
@@ -261,6 +287,13 @@ export default function Layout({ children, title }: LayoutProps) {
 
   return (
     <main className={`app-layout ${sidebarOpen ? "" : "app-layout--sidebar-collapsed"}`}>
+      {sidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       {/* Collapsible sidebar: icons only when collapsed, full labels when open */}
       <aside className={`sidebar ${sidebarOpen ? "" : "sidebar--collapsed"}`}>
         <button
@@ -292,9 +325,8 @@ export default function Layout({ children, title }: LayoutProps) {
                 void router.prefetch(featuredMenuItem.href);
               }}
               aria-current={router.pathname === featuredMenuItem.href ? "page" : undefined}
-              className={`sidebar-link sidebar-link--highlight ${
-                router.pathname === featuredMenuItem.href ? "active" : ""
-              }`}
+              className={`sidebar-link sidebar-link--highlight ${router.pathname === featuredMenuItem.href ? "active" : ""
+                }`}
             >
               <span className="sidebar-icon">{featuredMenuItem.icon}</span>
               <span className="sidebar-text">{featuredMenuItem.label}</span>
@@ -324,9 +356,8 @@ export default function Layout({ children, title }: LayoutProps) {
                           void router.prefetch(item.href);
                         }}
                         aria-current={isActive ? "page" : undefined}
-                        className={`sidebar-link ${isActive ? "active" : ""} ${
-                          item.highlight && isActive ? "sidebar-link--highlight" : ""
-                        }`}
+                        className={`sidebar-link ${isActive ? "active" : ""} ${item.highlight && isActive ? "sidebar-link--highlight" : ""
+                          }`}
                       >
                         <span className="sidebar-icon">{item.icon}</span>
                         <span className="sidebar-text">{item.label}</span>

@@ -188,7 +188,7 @@ export default function Dashboard() {
                     if (from && to) setPeriod("custom");
                   }}
                 />
-                    {(customFrom || customTo || period !== "today") && (
+                {(customFrom || customTo || period !== "today") && (
                   <button
                     type="button"
                     className="erp-btn erp-btn--secondary dashboard-hero__clear"
@@ -343,7 +343,7 @@ export default function Dashboard() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
           gap: "16px",
           marginBottom: 0,
         }}

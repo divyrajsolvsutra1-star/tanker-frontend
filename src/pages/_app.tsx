@@ -1,9 +1,11 @@
 import "@/styles/globals.css";
 import "@/styles/erp.css";
 import "@/styles/tanker-hero.css";
+import "@/styles/responsive.css";
 import "react-toastify/dist/ReactToastify.css";
 import { useEffect } from "react";
 import type { AppProps } from "next/app";
+import Head from "next/head";
 import { Montserrat } from "next/font/google";
 import { useRouter } from "next/router";
 import Link from "next/link";
@@ -46,6 +48,9 @@ const routeModules: Record<string, string> = {
 export default function App({ Component, pageProps }: AppProps) {
   return (
     <div className={`${montserrat.variable} app-font-root`}>
+      <Head>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+      </Head>
       {/* Dropdowns and row menus portal onto document.body, outside this
           wrapper - :root keeps them on the same font. */}
       <style

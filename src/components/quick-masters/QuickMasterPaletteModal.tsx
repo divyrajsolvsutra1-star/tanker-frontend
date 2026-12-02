@@ -159,98 +159,98 @@ export default function QuickMasterPaletteModal({
           <p style={{ margin: "0 0 14px 4px", fontSize: "13px", color: "#334155", fontWeight: 500 }}>
             Select an action or use keyboard shortcuts anytime to open quick masters without leaving your screen:
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-            {actions.map((act) => (
-              <button
-                key={act.title}
-                type="button"
-                onClick={act.onClick}
-                className="quick-palette-btn"
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "12px",
-                  padding: "12px 14px",
-                  borderRadius: "8px",
-                  border: "1.5px solid #cbd5e1",
-                  background: "#ffffff",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  transition: "all 0.15s ease",
-                }}
-              >
-                <div
+            <div className="quick-palette-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              {actions.map((act) => (
+                <button
+                  key={act.title}
+                  type="button"
+                  onClick={act.onClick}
+                  className="quick-palette-btn"
                   style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "8px",
-                    background: `${act.color}15`,
-                    color: act.color,
                     display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
+                    alignItems: "flex-start",
+                    gap: "12px",
+                    padding: "12px 14px",
+                    borderRadius: "8px",
+                    border: "1.5px solid #cbd5e1",
+                    background: "#ffffff",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
                   }}
                 >
-                  {act.icon}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: "14px", fontWeight: 600, color: "#0f172a" }}>
-                      {act.title}
-                    </span>
-                    {act.shortcut && (
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          fontWeight: 700,
-                          padding: "2px 6px",
-                          background: "#f1f5f9",
-                          borderRadius: "4px",
-                          color: "#334155",
-                          border: "1px solid #cbd5e1",
-                          fontFamily: "monospace",
-                        }}
-                      >
-                        {act.shortcut}
-                      </span>
-                    )}
-                  </div>
-                  <span
+                  <div
                     style={{
-                      display: "block",
-                      fontSize: "12px",
-                      color: "#475569",
-                      marginTop: "3px",
-                      lineHeight: "1.35",
-                      fontWeight: 500,
+                      width: "36px",
+                      height: "36px",
+                      borderRadius: "8px",
+                      background: `${act.color}15`,
+                      color: act.color,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
                     }}
                   >
-                    {act.description}
-                  </span>
-                </div>
-              </button>
-            ))}
+                    {act.icon}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: "14px", fontWeight: 600, color: "#0f172a" }}>
+                        {act.title}
+                      </span>
+                      {act.shortcut && (
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: 700,
+                            padding: "2px 6px",
+                            background: "#f1f5f9",
+                            borderRadius: "4px",
+                            color: "#334155",
+                            border: "1px solid #cbd5e1",
+                            fontFamily: "monospace",
+                          }}
+                        >
+                          {act.shortcut}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: "12px",
+                        color: "#475569",
+                        marginTop: "3px",
+                        lineHeight: "1.35",
+                        fontWeight: 500,
+                      }}
+                    >
+                      {act.description}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            className="modal-footer quick-master-footer"
+            style={{ padding: "12px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}
+          >
+            <span className="quick-modal-esc">
+              <kbd>ESC</kbd> to close
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={onClose}
+              style={{ padding: "6px 14px", fontSize: "12.5px" }}
+            >
+              Close
+            </button>
           </div>
         </div>
-
-        <div
-          className="modal-footer quick-master-footer"
-          style={{ padding: "12px 20px", display: "flex", justifyContent: "space-between", alignItems: "center" }}
-        >
-          <span className="quick-modal-esc">
-            <kbd>ESC</kbd> to close
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={onClose}
-            style={{ padding: "6px 14px", fontSize: "12.5px" }}
-          >
-            Close
-          </button>
-        </div>
       </div>
-    </div>
-  );
+      );
 }

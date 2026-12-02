@@ -714,28 +714,28 @@ export default function AccountingPage() {
     },
     ...(canUpdateAccounting || canDeleteAccounting
       ? [{
-          id: "actions",
-          header: "Actions",
-          align: "right" as const,
-          cell: (r: AccountItem) => (
-            <div className="erp-table-actions">
-              {canUpdateAccounting && (
-                <IconActionButton
-                  action="edit"
-                  title="Edit account"
-                  onClick={() => openEditAccount(r)}
-                />
-              )}
-              {canDeleteAccounting && (
-                <IconActionButton
-                  action="delete"
-                  title="Delete account"
-                  onClick={() => setPendingDeleteAccount(r)}
-                />
-              )}
-            </div>
-          ),
-        }]
+        id: "actions",
+        header: "Actions",
+        align: "right" as const,
+        cell: (r: AccountItem) => (
+          <div className="erp-table-actions">
+            {canUpdateAccounting && (
+              <IconActionButton
+                action="edit"
+                title="Edit account"
+                onClick={() => openEditAccount(r)}
+              />
+            )}
+            {canDeleteAccounting && (
+              <IconActionButton
+                action="delete"
+                title="Delete account"
+                onClick={() => setPendingDeleteAccount(r)}
+              />
+            )}
+          </div>
+        ),
+      }]
       : []),
   ];
 
@@ -814,26 +814,26 @@ export default function AccountingPage() {
     },
     ...(canUpdateAccounting
       ? [{
-          id: "actions",
-          header: "Actions",
-          align: "right" as const,
-          cell: (r: JournalItem) =>
-            r.status === "cancelled" ? (
-              <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
-            ) : (
-              <button
-                type="button"
-                className="erp-action-btn"
-                title="Post a reversing voucher that cancels this one"
-                onClick={() => {
-                  setReverseReason("");
-                  setPendingReverse(r);
-                }}
-              >
-                Reverse
-              </button>
-            ),
-        }]
+        id: "actions",
+        header: "Actions",
+        align: "right" as const,
+        cell: (r: JournalItem) =>
+          r.status === "cancelled" ? (
+            <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
+          ) : (
+            <button
+              type="button"
+              className="erp-action-btn"
+              title="Post a reversing voucher that cancels this one"
+              onClick={() => {
+                setReverseReason("");
+                setPendingReverse(r);
+              }}
+            >
+              Reverse
+            </button>
+          ),
+      }]
       : []),
   ];
 
@@ -917,141 +917,141 @@ export default function AccountingPage() {
         </div>
       ) : activeTab === "accounts" ? (
         <>
-        <ErpToolbar
-          search={accountsSearch}
-          onSearchChange={setAccountsSearch}
-          searchPlaceholder="Search account code, name, or classification..."
-          onExportCsv={filteredAccounts.length > 0 ? handleExportAccountsCsv : undefined}
-          onExportPdf={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("pdf") : undefined}
-          onExportExcel={filteredAccounts.length > 0 ? () => handleExportAccountsCsv("excel") : undefined}
-          primaryAction={
-            canCreateAccounting ? (
-              <Button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                onClick={() => {
-                  setEditingAccount(null);
-                  setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
-                  setShowAccountModal(true);
-                }}
-              >
-                <PlusIcon size={14} /> New Account
-              </Button>
-            ) : undefined
-          }
-          activeFilterCount={accountsTypeFilter === "all" ? 0 : 1}
-          onFilterOpen={() => setAccountsTypeFilterDraft(accountsTypeFilter)}
-          onClearFilters={() => setAccountsTypeFilterDraft("all")}
-          onApplyFilters={() => setAccountsTypeFilter(accountsTypeFilterDraft)}
-          dateRange={{ from: accountsFrom, to: accountsTo }}
-          onDateRangeChange={({ from, to }) => {
-            setAccountsFrom(from);
-            setAccountsTo(to);
-          }}
-          extraFilters={
-            <div className="erp-toolbar-filter-control">
-              <label htmlFor="account-type-filter">Account type</label>
-              <ErpSelect
-                id="account-type-filter"
-                value={accountsTypeFilterDraft}
-                onChange={setAccountsTypeFilterDraft}
-                options={[
-                  { value: "all", label: "All account types" },
-                  { value: "asset", label: "Asset" },
-                  { value: "liability", label: "Liability" },
-                  { value: "income", label: "Income" },
-                  { value: "expense", label: "Expense" },
-                  { value: "equity", label: "Equity" },
-                ]}
+          <ErpToolbar
+            search={accountsSearch}
+            onSearchChange={setAccountsSearch}
+            searchPlaceholder="Search account code, name, or classification..."
+            onExportCsv={filteredAccounts.length > 0 ? handleExportAccountsCsv : undefined}
+            onExportPdf={filteredAccounts.length > 0 ? () => handleExportAccountsPdf("pdf") : undefined}
+            onExportExcel={filteredAccounts.length > 0 ? () => handleExportAccountsCsv("excel") : undefined}
+            primaryAction={
+              canCreateAccounting ? (
+                <Button
+                  type="button"
+                  className="erp-btn erp-btn--primary"
+                  onClick={() => {
+                    setEditingAccount(null);
+                    setNewAccount({ code: "", name: "", type: "asset", openingBalance: "0" });
+                    setShowAccountModal(true);
+                  }}
+                >
+                  <PlusIcon size={14} /> New Account
+                </Button>
+              ) : undefined
+            }
+            activeFilterCount={accountsTypeFilter === "all" ? 0 : 1}
+            onFilterOpen={() => setAccountsTypeFilterDraft(accountsTypeFilter)}
+            onClearFilters={() => setAccountsTypeFilterDraft("all")}
+            onApplyFilters={() => setAccountsTypeFilter(accountsTypeFilterDraft)}
+            dateRange={{ from: accountsFrom, to: accountsTo }}
+            onDateRangeChange={({ from, to }) => {
+              setAccountsFrom(from);
+              setAccountsTo(to);
+            }}
+            extraFilters={
+              <div className="erp-toolbar-filter-control">
+                <label htmlFor="account-type-filter">Account type</label>
+                <ErpSelect
+                  id="account-type-filter"
+                  value={accountsTypeFilterDraft}
+                  onChange={setAccountsTypeFilterDraft}
+                  options={[
+                    { value: "all", label: "All account types" },
+                    { value: "asset", label: "Asset" },
+                    { value: "liability", label: "Liability" },
+                    { value: "income", label: "Income" },
+                    { value: "expense", label: "Expense" },
+                    { value: "equity", label: "Equity" },
+                  ]}
+                />
+              </div>
+            }
+          />
+
+          <div className="erp-card">
+            <div className="erp-table-container">
+              <DataTable
+                caption="Chart of Accounts"
+                columns={accountColumns}
+                loading={loading}
+                dateRange={{ from: accountsFrom, to: accountsTo }}
+                rows={filteredAccounts}
+                emptyMessage={
+                  accountsSearch || accountsTypeFilter !== "all" || accountsFrom || accountsTo
+                    ? "No accounts match your filter query."
+                    : "No accounts configured."
+                }
+                getRowKey={(r) => r._id}
               />
             </div>
-          }
-        />
-
-        <div className="erp-card">
-          <div className="erp-table-container">
-            <DataTable
-              caption="Chart of Accounts"
-              columns={accountColumns}
-              loading={loading}
-              dateRange={{ from: accountsFrom, to: accountsTo }}
-              rows={filteredAccounts}
-              emptyMessage={
-                accountsSearch || accountsTypeFilter !== "all" || accountsFrom || accountsTo
-                  ? "No accounts match your filter query."
-                  : "No accounts configured."
-              }
-              getRowKey={(r) => r._id}
-            />
           </div>
-        </div>
         </>
       ) : (
         <>
-        <ErpToolbar
-          search={journalsSearch}
-          onSearchChange={setJournalsSearch}
-          searchPlaceholder="Search voucher #, narration, or date..."
-          onExportCsv={filteredJournals.length > 0 ? handleExportJournalsCsv : undefined}
-          onExportPdf={filteredJournals.length > 0 ? () => handleExportJournalsPdf("pdf") : undefined}
-          onExportExcel={filteredJournals.length > 0 ? () => handleExportJournalsCsv("excel") : undefined}
-          primaryAction={
-            canCreateAccounting ? (
-              <Button
-                type="button"
-                className="erp-btn erp-btn--primary"
-                onClick={() => setShowVoucherModal(true)}
-              >
-                <PlusIcon size={14} /> New Journal Voucher
-              </Button>
-            ) : undefined
-          }
-          activeFilterCount={journalsTypeFilter === "all" ? 0 : 1}
-          onFilterOpen={() => setJournalsTypeFilterDraft(journalsTypeFilter)}
-          onClearFilters={() => setJournalsTypeFilterDraft("all")}
-          onApplyFilters={() => setJournalsTypeFilter(journalsTypeFilterDraft)}
-          dateRange={{ from: journalsFrom, to: journalsTo }}
-          onDateRangeChange={({ from, to }) => {
-            setJournalsFrom(from);
-            setJournalsTo(to);
-          }}
-          extraFilters={
-            <div className="erp-toolbar-filter-control">
-              <label htmlFor="voucher-type-filter">Voucher type</label>
-              <ErpSelect
-                id="voucher-type-filter"
-                value={journalsTypeFilterDraft}
-                onChange={setJournalsTypeFilterDraft}
-                options={[
-                  { value: "all", label: "All voucher types" },
-                  { value: "receipt", label: "Receipt" },
-                  { value: "payment", label: "Payment" },
-                  { value: "contra", label: "Contra" },
-                  { value: "journal", label: "Journal" },
-                  { value: "expense", label: "Expense" },
-                  { value: "adjustment", label: "Adjustment" },
-                ]}
+          <ErpToolbar
+            search={journalsSearch}
+            onSearchChange={setJournalsSearch}
+            searchPlaceholder="Search voucher #, narration, or date..."
+            onExportCsv={filteredJournals.length > 0 ? handleExportJournalsCsv : undefined}
+            onExportPdf={filteredJournals.length > 0 ? () => handleExportJournalsPdf("pdf") : undefined}
+            onExportExcel={filteredJournals.length > 0 ? () => handleExportJournalsCsv("excel") : undefined}
+            primaryAction={
+              canCreateAccounting ? (
+                <Button
+                  type="button"
+                  className="erp-btn erp-btn--primary"
+                  onClick={() => setShowVoucherModal(true)}
+                >
+                  <PlusIcon size={14} /> New Journal Voucher
+                </Button>
+              ) : undefined
+            }
+            activeFilterCount={journalsTypeFilter === "all" ? 0 : 1}
+            onFilterOpen={() => setJournalsTypeFilterDraft(journalsTypeFilter)}
+            onClearFilters={() => setJournalsTypeFilterDraft("all")}
+            onApplyFilters={() => setJournalsTypeFilter(journalsTypeFilterDraft)}
+            dateRange={{ from: journalsFrom, to: journalsTo }}
+            onDateRangeChange={({ from, to }) => {
+              setJournalsFrom(from);
+              setJournalsTo(to);
+            }}
+            extraFilters={
+              <div className="erp-toolbar-filter-control">
+                <label htmlFor="voucher-type-filter">Voucher type</label>
+                <ErpSelect
+                  id="voucher-type-filter"
+                  value={journalsTypeFilterDraft}
+                  onChange={setJournalsTypeFilterDraft}
+                  options={[
+                    { value: "all", label: "All voucher types" },
+                    { value: "receipt", label: "Receipt" },
+                    { value: "payment", label: "Payment" },
+                    { value: "contra", label: "Contra" },
+                    { value: "journal", label: "Journal" },
+                    { value: "expense", label: "Expense" },
+                    { value: "adjustment", label: "Adjustment" },
+                  ]}
+                />
+              </div>
+            }
+          />
+
+          <div className="erp-card">
+            <div className="erp-table-container">
+              <DataTable
+                caption="Journal Day Book"
+                columns={journalColumns}
+                loading={loading}
+                rows={filteredJournals}
+                emptyMessage={
+                  journalsSearch || journalsTypeFilter !== "all"
+                    ? "No journal vouchers match your filter query."
+                    : "No balanced journal vouchers have been posted yet."
+                }
+                getRowKey={(r) => r._id}
               />
             </div>
-          }
-        />
-
-        <div className="erp-card">
-          <div className="erp-table-container">
-            <DataTable
-              caption="Journal Day Book"
-              columns={journalColumns}
-              loading={loading}
-              rows={filteredJournals}
-              emptyMessage={
-                journalsSearch || journalsTypeFilter !== "all"
-                  ? "No journal vouchers match your filter query."
-                  : "No balanced journal vouchers have been posted yet."
-              }
-              getRowKey={(r) => r._id}
-            />
           </div>
-        </div>
         </>
       )}
 
@@ -1078,12 +1078,12 @@ export default function AccountingPage() {
             </div>
             <form onSubmit={editingAccount ? handleUpdateAccount : handleCreateAccount} className="modal-body" noValidate>
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div className={`erp-field-group ${accountErrors.code ? "erp-field-group--error" : ""}`}>
+                <div className={`erp-field-group ${accountErrors.code ? "erp-field-group--error" : ""}`}>
                   <label>Account Code*</label>
                   <input
                     type="text"
                     required
-                  className={`erp-input ${accountErrors.code ? "erp-input--error" : ""}`}
+                    className={`erp-input ${accountErrors.code ? "erp-input--error" : ""}`}
                     placeholder="e.g. 1010, 2020, 5010"
                     value={newAccount.code}
                     disabled={Boolean(editingAccount)}
@@ -1186,155 +1186,155 @@ export default function AccountingPage() {
             </div>
             <form onSubmit={handleCreateVoucher} className="modal-body" noValidate>
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                  <div className="erp-two-col-grid">
+                    <div className="erp-field-group">
+                      <label>Voucher Type*</label>
+                      <ErpSelect
+                        value={voucherType}
+                        options={[
+                          { value: "journal", label: "Journal Voucher (JV)" },
+                          { value: "receipt", label: "Receipt Voucher (RCV)" },
+                          { value: "payment", label: "Payment Voucher (PAY)" },
+                          { value: "contra", label: "Contra Entry (Cash/Bank)" },
+                          { value: "expense", label: "Expense Booking (EXP)" },
+                          { value: "adjustment", label: "Adjustment (ADJ)" },
+                        ]}
+                        onChange={setVoucherType}
+                      />
+                    </div>
+                    <div className={`erp-field-group ${voucherDateError ? "erp-field-group--error" : ""}`}>
+                      <label>Voucher Date*</label>
+                      <input
+                        type="date"
+                        required
+                        className={`erp-input ${voucherDateError ? "erp-input--error" : ""}`}
+                        value={voucherDate}
+                        onChange={(e) => {
+                          setVoucherDate(e.target.value);
+                          setVoucherDateError("");
+                        }}
+                      />
+                      {voucherDateError && <span className="erp-field-error-msg">{voucherDateError}</span>}
+                    </div>
+                  </div>
+
                   <div className="erp-field-group">
-                    <label>Voucher Type*</label>
-                    <ErpSelect
-                      value={voucherType}
-                      options={[
-                        { value: "journal", label: "Journal Voucher (JV)" },
-                        { value: "receipt", label: "Receipt Voucher (RCV)" },
-                        { value: "payment", label: "Payment Voucher (PAY)" },
-                        { value: "contra", label: "Contra Entry (Cash/Bank)" },
-                        { value: "expense", label: "Expense Booking (EXP)" },
-                        { value: "adjustment", label: "Adjustment (ADJ)" },
-                      ]}
-                      onChange={setVoucherType}
-                    />
-                  </div>
-                  <div className={`erp-field-group ${voucherDateError ? "erp-field-group--error" : ""}`}>
-                    <label>Voucher Date*</label>
-                    <input
-                      type="date"
-                      required
-                      className={`erp-input ${voucherDateError ? "erp-input--error" : ""}`}
-                      value={voucherDate}
-                      onChange={(e) => {
-                        setVoucherDate(e.target.value);
-                        setVoucherDateError("");
-                      }}
-                    />
-                    {voucherDateError && <span className="erp-field-error-msg">{voucherDateError}</span>}
-                  </div>
-                </div>
+                    <label>Voucher Lines*</label>
+                    <span style={{ fontSize: "11.5px", color: "#64748b", marginBottom: "6px" }}>
+                      Enter either a debit or a credit on each line. Total debits must equal total
+                      credits before the voucher can be posted.
+                    </span>
 
-                <div className="erp-field-group">
-                  <label>Voucher Lines*</label>
-                  <span style={{ fontSize: "11.5px", color: "#64748b", marginBottom: "6px" }}>
-                    Enter either a debit or a credit on each line. Total debits must equal total
-                    credits before the voucher can be posted.
-                  </span>
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                    {voucherLines.map((line, index) => (
-                      <div
-                        key={index}
-                        style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 110px 110px 32px", gap: "8px", alignItems: "start" }}
-                      >
-                        <div className="erp-field-group">
-                          <ErpSelect
-                            value={line.accountId}
-                            hasError={Boolean(voucherLineErrors[index]?.accountId)}
-                            options={accountSelectOptions}
-                            placeholder="Select account..."
-                            onChange={(val) => updateVoucherLine(index, { accountId: val })}
+                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                      {voucherLines.map((line, index) => (
+                        <div
+                          key={index}
+                          className="accounting-voucher-line"
+                        >
+                          <div className="erp-field-group">
+                            <ErpSelect
+                              value={line.accountId}
+                              hasError={Boolean(voucherLineErrors[index]?.accountId)}
+                              options={accountSelectOptions}
+                              placeholder="Select account..."
+                              onChange={(val) => updateVoucherLine(index, { accountId: val })}
+                            />
+                            {voucherLineErrors[index]?.accountId && (
+                              <span className="erp-field-error-msg">{voucherLineErrors[index].accountId}</span>
+                            )}
+                          </div>
+                          <input
+                            type="number"
+                            min="0"
+                            className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
+                            placeholder="Debit"
+                            value={line.debit}
+                            onChange={(e) => updateVoucherLine(index, { debit: e.target.value, credit: "" })}
                           />
-                          {voucherLineErrors[index]?.accountId && (
-                            <span className="erp-field-error-msg">{voucherLineErrors[index].accountId}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
+                            placeholder="Credit"
+                            value={line.credit}
+                            onChange={(e) => updateVoucherLine(index, { credit: e.target.value, debit: "" })}
+                          />
+                          <button
+                            type="button"
+                            className="erp-action-btn"
+                            title="Remove line"
+                            disabled={voucherLines.length <= 2}
+                            onClick={() => removeVoucherLine(index)}
+                            style={{ height: "38px" }}
+                          >
+                            ×
+                          </button>
+                          {voucherLineErrors[index]?.amount && (
+                            <span className="erp-field-error-msg" style={{ gridColumn: "2 / 4" }}>
+                              {voucherLineErrors[index].amount}
+                            </span>
                           )}
                         </div>
-                        <input
-                          type="number"
-                          min="0"
-                          className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
-                          placeholder="Debit"
-                          value={line.debit}
-                          onChange={(e) => updateVoucherLine(index, { debit: e.target.value, credit: "" })}
-                        />
-                        <input
-                          type="number"
-                          min="0"
-                          className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
-                          placeholder="Credit"
-                          value={line.credit}
-                          onChange={(e) => updateVoucherLine(index, { credit: e.target.value, debit: "" })}
-                        />
-                        <button
-                          type="button"
-                          className="erp-action-btn"
-                          title="Remove line"
-                          disabled={voucherLines.length <= 2}
-                          onClick={() => removeVoucherLine(index)}
-                          style={{ height: "38px" }}
-                        >
-                          ×
-                        </button>
-                        {voucherLineErrors[index]?.amount && (
-                          <span className="erp-field-error-msg" style={{ gridColumn: "2 / 4" }}>
-                            {voucherLineErrors[index].amount}
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="erp-btn erp-btn--secondary"
+                      style={{ marginTop: "8px", alignSelf: "flex-start" }}
+                      onClick={addVoucherLine}
+                    >
+                      <PlusIcon size={13} /> Add line
+                    </button>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        marginTop: "10px",
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        background: isVoucherBalanced ? "#f0fdf4" : "#fef2f2",
+                        color: isVoucherBalanced ? "#15803d" : "#b91c1c",
+                        fontSize: "12.5px",
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span>Total Debit: ₹ {voucherTotals.debit.toLocaleString("en-IN")}</span>
+                      <span>Total Credit: ₹ {voucherTotals.credit.toLocaleString("en-IN")}</span>
+                      <span>
+                        {isVoucherBalanced
+                          ? "Balanced"
+                          : `Difference ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
+                      </span>
+                    </div>
+                    {voucherBalanceError && <span className="erp-field-error-msg">{voucherBalanceError}</span>}
                   </div>
 
+                  <div className="erp-field-group">
+                    <label>Narration / Particulars</label>
+                    <input
+                      type="text"
+                      className="erp-input"
+                      placeholder="e.g. Being payment made for water tanker supply..."
+                      value={voucherNarration}
+                      onChange={(e) => setVoucherNarration(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="modal-footer">
                   <button
                     type="button"
                     className="erp-btn erp-btn--secondary"
-                    style={{ marginTop: "8px", alignSelf: "flex-start" }}
-                    onClick={addVoucherLine}
+                    onClick={() => { setShowVoucherModal(false); resetVoucherForm(); }}
+                    disabled={savingVoucher}
                   >
-                    <PlusIcon size={13} /> Add line
+                    Cancel
                   </button>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      marginTop: "10px",
-                      padding: "8px 12px",
-                      borderRadius: "6px",
-                      background: isVoucherBalanced ? "#f0fdf4" : "#fef2f2",
-                      color: isVoucherBalanced ? "#15803d" : "#b91c1c",
-                      fontSize: "12.5px",
-                      fontWeight: 600,
-                    }}
-                  >
-                    <span>Total Debit: ₹ {voucherTotals.debit.toLocaleString("en-IN")}</span>
-                    <span>Total Credit: ₹ {voucherTotals.credit.toLocaleString("en-IN")}</span>
-                    <span>
-                      {isVoucherBalanced
-                        ? "Balanced"
-                        : `Difference ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
-                    </span>
-                  </div>
-                  {voucherBalanceError && <span className="erp-field-error-msg">{voucherBalanceError}</span>}
+                  <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher}>
+                    {savingVoucher ? "Posting..." : "Post Balanced Voucher"}
+                  </Button>
                 </div>
-
-                <div className="erp-field-group">
-                  <label>Narration / Particulars</label>
-                  <input
-                    type="text"
-                    className="erp-input"
-                    placeholder="e.g. Being payment made for water tanker supply..."
-                    value={voucherNarration}
-                    onChange={(e) => setVoucherNarration(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="erp-btn erp-btn--secondary"
-                  onClick={() => { setShowVoucherModal(false); resetVoucherForm(); }}
-                  disabled={savingVoucher}
-                >
-                  Cancel
-                </button>
-                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher}>
-                  {savingVoucher ? "Posting..." : "Post Balanced Voucher"}
-                </Button>
-              </div>
             </form>
           </div>
         </div>
