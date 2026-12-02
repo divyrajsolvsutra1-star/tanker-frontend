@@ -65,7 +65,7 @@ export default function WashTypesPage() {
   const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
 
   // Create / edit the wash service itself (not its company rates).
-  const [showServiceModal, setShowServiceModal] = useState(false);
+  const [isServiceDrawerOpen, setIsServiceDrawerOpen] = useState(false);
   const [editingService, setEditingService] = useState<WashType | null>(null);
   const [serviceForm, setServiceForm] = useState({ ...emptyWashTypeForm });
   const [serviceErrors, setServiceErrors] = useState<Record<string, string>>({});
@@ -164,7 +164,7 @@ export default function WashTypesPage() {
     setEditingService(null);
     setServiceForm({ ...emptyWashTypeForm });
     setServiceErrors({});
-    setShowServiceModal(true);
+    setIsServiceDrawerOpen(true);
   }
 
   function openEditService(wt: WashType) {
@@ -177,11 +177,11 @@ export default function WashTypesPage() {
       active: wt.active ? "active" : "inactive",
     });
     setServiceErrors({});
-    setShowServiceModal(true);
+    setIsServiceDrawerOpen(true);
   }
 
   function closeServiceModal() {
-    setShowServiceModal(false);
+    setIsServiceDrawerOpen(false);
     setEditingService(null);
     setServiceForm({ ...emptyWashTypeForm });
     setServiceErrors({});
@@ -480,8 +480,9 @@ export default function WashTypesPage() {
         onClose={() => setSelectedType(null)}
         title={`Configure Rates: ${selectedType?.name || ""}`}
         subtitle="Set different washing charges for each customer company as required by the business."
+        className="wash-rates-drawer"
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        <div className="wash-rates-drawer__content">
           <p style={{ color: "#64748b", fontSize: "13px", margin: 0 }}>
             Enter the pre-agreed washing charge (₹) for each company. During check-in, the system will automatically fetch this rate.
           </p>
@@ -572,7 +573,7 @@ export default function WashTypesPage() {
                 type="number"
                 min="0"
                 className="erp-input"
-                style={{ width: "90px", height: "32px", padding: "4px 8px", fontSize: "12px" }}
+                style={{ width: "120px", height: "32px", padding: "4px 8px", fontSize: "12px" }}
                 placeholder="₹ Base Rate"
                 value={quickFillRate}
                 onChange={(e) => setQuickFillRate(e.target.value)}
@@ -649,7 +650,7 @@ export default function WashTypesPage() {
             )}
           </div>
 
-          <div className="erp-drawer-footer" style={{ marginTop: "16px" }}>
+          <div className="erp-drawer-footer">
             <button
               type="button"
               className="erp-btn erp-btn--secondary"
@@ -670,134 +671,137 @@ export default function WashTypesPage() {
         </div>
       </ErpDrawer>
 
-      {/* Add / edit the wash service itself */}
-      {showServiceModal && (
-        <div className="modal-overlay" onClick={() => !savingService && closeServiceModal()}>
-          <section
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="wash-service-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2 id="wash-service-title">
-                {editingService ? `Edit ${editingService.name}` : "Add Wash Service"}
-              </h2>
+      <ErpDrawer
+        isOpen={isServiceDrawerOpen}
+        onClose={() => !savingService && closeServiceModal()}
+        title={editingService ? `Edit ${editingService.name}` : "Add Wash Service"}
+        subtitle="Set the service details, base charge, duration, and check-in availability."
+        className="wash-service-drawer"
+        footer={
+          <>
+            <button
+              type="button"
+              className="erp-btn erp-btn--secondary"
+              disabled={savingService}
+              onClick={closeServiceModal}
+            >
+              Cancel
+            </button>
+            <Button
+              type="submit"
+              form="wash-service-form"
+              className="erp-btn erp-btn--primary"
+              disabled={savingService}
+            >
+              {savingService ? "Saving..." : editingService ? "Save Changes" : "Add Service"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="wash-service-form"
+          className="erp-drawer-form wash-service-drawer__form"
+          onSubmit={saveService}
+          noValidate
+        >
+          <div className="wash-service-drawer__fields">
+            <div className={`erp-field-group ${serviceErrors.name ? "erp-field-group--error" : ""}`}>
+              <label htmlFor="ws-name">
+                Service Name <span className="erp-required-star">*</span>
+              </label>
+              <input
+                id="ws-name"
+                className={`erp-input ${serviceErrors.name ? "erp-input--error" : ""}`}
+                required
+                placeholder="e.g. Normal Wash, Detergent Wash, Uria Wash"
+                value={serviceForm.name}
+                onChange={(e) => {
+                  setServiceForm({ ...serviceForm, name: e.target.value });
+                  setServiceErrors((current) => ({ ...current, name: "" }));
+                }}
+              />
+              {serviceErrors.name && <span className="erp-field-error-msg">{serviceErrors.name}</span>}
             </div>
-            <form onSubmit={saveService} noValidate>
-              <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                <div className={`erp-field-group ${serviceErrors.name ? "erp-field-group--error" : ""}`}>
-                  <label htmlFor="ws-name">
-                    Service Name <span className="erp-required-star">*</span>
-                  </label>
-                  <input
-                    id="ws-name"
-                    className={`erp-input ${serviceErrors.name ? "erp-input--error" : ""}`}
-                    required
-                    placeholder="e.g. Normal Wash, Detergent Wash, Uria Wash"
-                    value={serviceForm.name}
-                    onChange={(e) => {
-                      setServiceForm({ ...serviceForm, name: e.target.value });
-                      setServiceErrors((current) => ({ ...current, name: "" }));
-                    }}
-                  />
-                  {serviceErrors.name && <span className="erp-field-error-msg">{serviceErrors.name}</span>}
-                </div>
 
-                <div className={`erp-field-group ${serviceErrors.baseRate ? "erp-field-group--error" : ""}`}>
-                  <label htmlFor="ws-desc">Description</label>
-                  <input
-                    id="ws-desc"
-                    className={`erp-input ${serviceErrors.baseRate ? "erp-input--error" : ""}`}
-                    placeholder="What this service covers"
-                    value={serviceForm.description}
-                    onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
-                  />
-                </div>
+            <div className="erp-field-group">
+              <label htmlFor="ws-desc">Description</label>
+              <input
+                id="ws-desc"
+                className="erp-input"
+                placeholder="What this service covers"
+                value={serviceForm.description}
+                onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
+              />
+            </div>
 
-                <div className="erp-field-group">
-                  <label htmlFor="ws-base">Base Rate (₹)</label>
-                  <input
-                    id="ws-base"
-                    type="number"
-                    min="0"
-                    className="erp-input"
-                    placeholder="0"
-                    value={serviceForm.baseRate}
-                    onChange={(e) => {
-                      setServiceForm({ ...serviceForm, baseRate: e.target.value });
-                      setServiceErrors((current) => ({ ...current, baseRate: "" }));
-                    }}
-                  />
-                  {serviceErrors.baseRate && <span className="erp-field-error-msg">{serviceErrors.baseRate}</span>}
-                  <span style={{ fontSize: "11.5px", color: "#64748b" }}>
-                    Charged to any customer who has no company-specific rate. Leave at 0 only if
-                    every customer will have their own rate.
-                  </span>
-                </div>
+            <div className="erp-field-group">
+              <label htmlFor="ws-base">Base Rate (₹)</label>
+              <input
+                id="ws-base"
+                type="number"
+                min="0"
+                className="erp-input"
+                placeholder="0"
+                value={serviceForm.baseRate}
+                onChange={(e) => {
+                  setServiceForm({ ...serviceForm, baseRate: e.target.value });
+                  setServiceErrors((current) => ({ ...current, baseRate: "" }));
+                }}
+              />
+              {serviceErrors.baseRate && <span className="erp-field-error-msg">{serviceErrors.baseRate}</span>}
+              <span className="erp-field-hint">
+                Charged to any customer who has no company-specific rate. Leave at 0 only if every
+                customer will have their own rate.
+              </span>
+            </div>
 
-                <div className={`erp-field-group ${serviceErrors.durationMinutes ? "erp-field-group--error" : ""}`}>
-                  <label>Wash Duration</label>
-                  <div className="erp-duration-selects">
-                    <div>
-                      <label htmlFor="ws-duration-hours">Hours</label>
-                      <ErpSelect
-                        id="ws-duration-hours"
-                        value={String(durationHours)}
-                        options={durationHourOptions}
-                        searchable={false}
-                        hasError={Boolean(serviceErrors.durationMinutes)}
-                        onChange={(value) => updateDurationParts(Number(value), durationMinutePart)}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="ws-duration-minutes">Minutes</label>
-                      <ErpSelect
-                        id="ws-duration-minutes"
-                        value={String(durationMinutePart)}
-                        options={DURATION_MINUTE_OPTIONS}
-                        searchable={false}
-                        hasError={Boolean(serviceErrors.durationMinutes)}
-                        onChange={(value) => updateDurationParts(durationHours, Number(value))}
-                      />
-                    </div>
-                  </div>
-                  {serviceErrors.durationMinutes && <span className="erp-field-error-msg">{serviceErrors.durationMinutes}</span>}
-                  <span style={{ fontSize: "11.5px", color: "#64748b" }}>
-                    Select hours and minutes. Used to estimate when the next tanker in the queue will start.
-                  </span>
-                </div>
-
-                <div className="erp-field-group">
-                  <label>Status</label>
+            <div className={`erp-field-group ${serviceErrors.durationMinutes ? "erp-field-group--error" : ""}`}>
+              <label>Wash Duration</label>
+              <div className="erp-duration-selects">
+                <div>
+                  <label htmlFor="ws-duration-hours">Hours</label>
                   <ErpSelect
-                    value={serviceForm.active}
-                    options={[
-                      { value: "active", label: "Active — available at check-in" },
-                      { value: "inactive", label: "Inactive — hidden from new wash entries" },
-                    ]}
-                    onChange={(val) => setServiceForm({ ...serviceForm, active: val })}
+                    id="ws-duration-hours"
+                    value={String(durationHours)}
+                    options={durationHourOptions}
+                    searchable={false}
+                    hasError={Boolean(serviceErrors.durationMinutes)}
+                    onChange={(value) => updateDurationParts(Number(value), durationMinutePart)}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ws-duration-minutes">Minutes</label>
+                  <ErpSelect
+                    id="ws-duration-minutes"
+                    value={String(durationMinutePart)}
+                    options={DURATION_MINUTE_OPTIONS}
+                    searchable={false}
+                    hasError={Boolean(serviceErrors.durationMinutes)}
+                    onChange={(value) => updateDurationParts(durationHours, Number(value))}
                   />
                 </div>
               </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={savingService}
-                  onClick={closeServiceModal}
-                >
-                  Cancel
-                </button>
-                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingService}>
-                  {savingService ? "Saving..." : editingService ? "Save Changes" : "Add Service"}
-                </Button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+              {serviceErrors.durationMinutes && <span className="erp-field-error-msg">{serviceErrors.durationMinutes}</span>}
+              <span className="erp-field-hint">
+                Select hours and minutes. Used to estimate when the next tanker in the queue will
+                start.
+              </span>
+            </div>
+
+            <div className="erp-field-group">
+              <label>Status</label>
+              <ErpSelect
+                value={serviceForm.active}
+                options={[
+                  { value: "active", label: "Active — available at check-in" },
+                  { value: "inactive", label: "Inactive — hidden from new wash entries" },
+                ]}
+                onChange={(val) => setServiceForm({ ...serviceForm, active: val })}
+              />
+            </div>
+          </div>
+        </form>
+      </ErpDrawer>
 
       {pendingDelete && (
         <div className="modal-overlay" onClick={() => !isDeleting && setPendingDelete(null)}>

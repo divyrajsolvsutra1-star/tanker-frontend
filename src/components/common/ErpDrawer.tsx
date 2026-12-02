@@ -1,4 +1,5 @@
-import { ReactNode } from "react";
+import { useId } from "react";
+import type { ReactNode } from "react";
 
 interface ErpDrawerProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ export default function ErpDrawer({
   footer,
   children,
 }: ErpDrawerProps) {
+  const titleId = useId();
   if (!isOpen) return null;
   const panelStyle = maxWidth
     ? { maxWidth: typeof maxWidth === "number" ? `${maxWidth}px` : maxWidth }
@@ -30,10 +32,13 @@ export default function ErpDrawer({
         className={`erp-drawer-panel ${className || ""}`}
         style={panelStyle}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
       >
         <div className="erp-drawer-header">
           <div>
-            <h2>{title}</h2>
+            <h2 id={titleId}>{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
           <button

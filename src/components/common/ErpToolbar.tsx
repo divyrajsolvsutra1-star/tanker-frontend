@@ -48,6 +48,7 @@ interface ErpToolbarProps {
   extraFilters?: ReactNode;
   primaryAction?: ReactNode;
   activeFilterCount?: number;
+  showDatePresets?: boolean;
   /** Fired when the filter panel opens - reset any draft filter state here. */
   onFilterOpen?: () => void;
   onApplyFilters?: () => void;
@@ -74,6 +75,7 @@ export default function ErpToolbar({
   extraFilters,
   primaryAction,
   activeFilterCount = 0,
+  showDatePresets = true,
   onFilterOpen,
   onApplyFilters,
   onClearFilters,
@@ -263,17 +265,19 @@ export default function ErpToolbar({
                     to={draftDateRange.to}
                     onChange={setDraftDateRange}
                   />
-                  <div className="erp-filter-modal__presets">
-                    {DATE_PRESETS.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => setDraftDateRange(preset.range())}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
+                  {showDatePresets && (
+                    <div className="erp-filter-modal__presets">
+                      {DATE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => setDraftDateRange(preset.range())}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {invalidDateRange && (
                     <span className="erp-filter-modal__error" role="alert">
                       The start date must be on or before the end date.

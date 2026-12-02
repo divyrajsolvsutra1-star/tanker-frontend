@@ -29,6 +29,7 @@ import {
   MenuIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronDownIcon,
 } from "@/components/common/Icons";
 import {
   QuickCustomerModal,
@@ -297,6 +298,11 @@ export default function Layout({ children, title }: LayoutProps) {
             >
               <span className="sidebar-icon">{featuredMenuItem.icon}</span>
               <span className="sidebar-text">{featuredMenuItem.label}</span>
+              {sidebarOpen && (
+                <span className="sidebar-featured-chevron" aria-hidden="true">
+                  <ChevronRightIcon size={16} />
+                </span>
+              )}
             </Link>
           </div>
         )}
@@ -324,6 +330,11 @@ export default function Layout({ children, title }: LayoutProps) {
                       >
                         <span className="sidebar-icon">{item.icon}</span>
                         <span className="sidebar-text">{item.label}</span>
+                        {isActive && sidebarOpen && (
+                          <span className="sidebar-link__chevron" aria-hidden="true">
+                            <ChevronRightIcon size={15} />
+                          </span>
+                        )}
                       </Link>
                     </li>
                   );
@@ -350,19 +361,20 @@ export default function Layout({ children, title }: LayoutProps) {
         {/* Modern Topbar matching Drixo ERP */}
         <header className="topbar">
           <div className="topbar-left">
-            {!sidebarOpen && (
-              <button
-                type="button"
-                className="topbar-menu-btn"
-                onClick={toggleSidebar}
-                title="Open menu"
-                aria-label="Open menu"
-                aria-expanded={false}
-              >
-                <MenuIcon size={18} />
-              </button>
-            )}
+            <button
+              type="button"
+              className="topbar-menu-btn"
+              onClick={toggleSidebar}
+              title={sidebarOpen ? "Collapse menu" : "Open menu"}
+              aria-label={sidebarOpen ? "Collapse menu" : "Open menu"}
+              aria-expanded={sidebarOpen}
+            >
+              <MenuIcon size={18} />
+            </button>
             <div className="topbar-breadcrumb">
+              <span className="topbar-crumb-home" aria-hidden="true">
+                <DashboardIcon size={15} />
+              </span>
               <span className="topbar-section-pill">{displaySection}</span>
               <span className="topbar-sep">&rsaquo;</span>
               <span className="topbar-page-name">{displayTitle}</span>
@@ -403,6 +415,9 @@ export default function Layout({ children, title }: LayoutProps) {
                 </span>
                 <span className="topbar-user-role">{formatRoleName(user.role)}</span>
               </div>
+              <span className="topbar-user-chevron" aria-hidden="true">
+                <ChevronDownIcon size={15} />
+              </span>
             </div>
 
             {can("auditLogs", "view") && (

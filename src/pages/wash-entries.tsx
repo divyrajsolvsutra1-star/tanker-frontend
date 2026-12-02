@@ -27,6 +27,15 @@ import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { toast } from "react-toastify";
 
 type Item = Record<string, unknown>;
+type WashStatus = "all" | "booked" | "washing" | "completed" | "delivered" | "cancelled";
+
+const PAYMENT_FILTER_OPTIONS = [
+  { value: "all", label: "All payment methods" },
+  { value: "cash", label: "Cash" },
+  { value: "upi", label: "UPI / Online" },
+  { value: "bank", label: "Bank Card / Transfer" },
+  { value: "credit", label: "Credit / Ledger" },
+];
 
 /** Id of the bay an entry runs in; entries with no area share one queue. */
 function washAreaKeyOf(entry: Item): string {
@@ -72,7 +81,12 @@ export default function WashEntriesPage() {
   const [employees, setEmployees] = useState<Item[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Item[]>([]);
   const [washAreas, setWashAreas] = useState<Item[]>([]);
-  const [activeTab, setActiveTab] = useState<"all" | "booked" | "washing" | "completed" | "delivered" | "cancelled">("all");
+  const [activeTab, setActiveTab] = useState<WashStatus>("all");
+  const [washTypeFilter, setWashTypeFilter] = useState("all");
+  const [paymentFilter, setPaymentFilter] = useState("all");
+  const [draftWashStatusFilter, setDraftWashStatusFilter] = useState<WashStatus>("all");
+  const [draftWashTypeFilter, setDraftWashTypeFilter] = useState("all");
+  const [draftPaymentFilter, setDraftPaymentFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -291,6 +305,11 @@ export default function WashEntriesPage() {
     if (!eid) return;
     setEmployees((prev) => [newEmp, ...prev.filter((e) => String(e._id || e.id) !== eid)]);
     setForm((prev) => ({ ...prev, employeeId: eid }));
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.employeeId;
+      return next;
+    });
   }
 
   function handleBankAccountCreated(newBank: Item) {
@@ -319,6 +338,9 @@ export default function WashEntriesPage() {
     }
     if (!form.washTypeId) {
       errors.washTypeId = "Wash service type is required. Please choose a service.";
+    }
+    if (!form.employeeId) {
+      errors.employeeId = "Assign at least one washer before registering this wash entry.";
     }
     if (form.savedRate === undefined || form.savedRate === null || form.savedRate === "" || Number(form.savedRate) < 0) {
       errors.savedRate = "Wash charge rate is required (minimum ₹ 0).";
@@ -790,12 +812,19 @@ export default function WashEntriesPage() {
     [washTypes]
   );
 
+  const washServiceFilterOptions = useMemo(
+    () => [{ value: "all", label: "All wash services" }, ...washTypeOptions],
+    [washTypeOptions],
+  );
+
   const employeeOptions = useMemo(
     () =>
-      employees.map((e) => ({
-        value: String(e._id),
-        label: String(e.name),
-      })),
+      employees
+        .filter((employee) => employee.status === "active")
+        .map((employee) => ({
+          value: String(employee._id),
+          label: String(employee.name),
+        })),
     [employees]
   );
 
@@ -825,6 +854,25 @@ export default function WashEntriesPage() {
     return items.filter((row) => {
       const st = String(row.status || "").toLowerCase();
       if (activeTab !== "all" && st !== activeTab) return false;
+      if (washTypeFilter !== "all") {
+        const rowWashType = row.washTypeId;
+        const rowWashTypeId =
+          rowWashType && typeof rowWashType === "object"
+            ? String((rowWashType as { _id?: string })._id || "")
+            : String(rowWashType || "");
+        if (rowWashTypeId !== washTypeFilter) return false;
+      }
+      if (paymentFilter !== "all") {
+        const paymentType = String(row.paymentType || "immediate").toLowerCase();
+        if (paymentFilter === "credit") {
+          if (paymentType !== "credit") return false;
+        } else if (
+          paymentType === "credit" ||
+          String(row.paymentMethod || "").toLowerCase() !== paymentFilter
+        ) {
+          return false;
+        }
+      }
       if (!search) return true;
       const q = search.toLowerCase();
       const num = String(row.entryNumber || "");
@@ -832,7 +880,7 @@ export default function WashEntriesPage() {
       const veh = String((row.vehicleId as { vehicleNumber?: string })?.vehicleNumber || row.vehicleId || "").toLowerCase();
       return num.includes(q) || cust.includes(q) || veh.includes(q);
     });
-  }, [items, activeTab, search]);
+  }, [items, activeTab, washTypeFilter, paymentFilter, search]);
 
   const activeWashCount = useMemo(
     () => items.filter((r) => String(r.status).toLowerCase() === "washing").length,
@@ -854,7 +902,7 @@ export default function WashEntriesPage() {
     () => items.filter((r) => String(r.status).toLowerCase() === "cancelled").length,
     [items]
   );
-  const washStatusTabs = [
+  const washStatusTabs: { id: WashStatus; label: string; count: number }[] = [
     { id: "all", label: "All Washes", count: items.length },
     { id: "booked", label: "Booked Queue", count: bookedCount },
     { id: "washing", label: "Washing Bay", count: activeWashCount },
@@ -1225,6 +1273,7 @@ export default function WashEntriesPage() {
       cell: (r: Item) => {
         const id = String(r._id);
         const st = String(r.status || "");
+        const hasAssignedWasher = Array.isArray(r.employeeIds) && r.employeeIds.length > 0;
         const actionItems: RowActionItem[] = [];
         if (canUpdateStatus && st === "washing") {
           actionItems.push({
@@ -1253,8 +1302,10 @@ export default function WashEntriesPage() {
         }
         if (canEditEntry && st !== "cancelled") {
           actionItems.push({
-            label: "Edit",
-            title: "Edit vehicle, driver or assigned washers",
+            label: st === "booked" && !hasAssignedWasher ? "Assign Washer" : "Edit",
+            title: hasAssignedWasher
+              ? "Edit vehicle, driver or assigned washers"
+              : "Assign a washer before starting this wash",
             onClick: () => openEditDrawer(r),
           });
         }
@@ -1298,8 +1349,18 @@ export default function WashEntriesPage() {
               <button
                 type="button"
                 className="erp-action-btn erp-action-btn--edit"
-                title="Move this vehicle into the washing bay"
-                onClick={() => void updateStatus(id, "washing")}
+                title={
+                  hasAssignedWasher
+                    ? "Move this vehicle into the washing bay"
+                    : "Assign a washer before starting this wash"
+                }
+                onClick={() => {
+                  if (!hasAssignedWasher) {
+                    toast.error("Assign at least one washer before starting this wash.");
+                    return;
+                  }
+                  void updateStatus(id, "washing");
+                }}
               >
                 Start Wash
               </button>
@@ -1419,6 +1480,61 @@ export default function WashEntriesPage() {
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search entry number, customer, or vehicle number..."
+        showDatePresets={false}
+        activeFilterCount={
+          (activeTab === "all" ? 0 : 1) +
+          (washTypeFilter === "all" ? 0 : 1) +
+          (paymentFilter === "all" ? 0 : 1)
+        }
+        onFilterOpen={() => {
+          setDraftWashStatusFilter(activeTab);
+          setDraftWashTypeFilter(washTypeFilter);
+          setDraftPaymentFilter(paymentFilter);
+        }}
+        onClearFilters={() => {
+          setDraftWashStatusFilter("all");
+          setDraftWashTypeFilter("all");
+          setDraftPaymentFilter("all");
+        }}
+        onApplyFilters={() => {
+          setActiveTab(draftWashStatusFilter);
+          setWashTypeFilter(draftWashTypeFilter);
+          setPaymentFilter(draftPaymentFilter);
+        }}
+        extraFilters={
+          <>
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="wash-entry-status-filter">Wash status</label>
+              <ErpSelect
+                id="wash-entry-status-filter"
+                value={draftWashStatusFilter}
+                onChange={(value) => setDraftWashStatusFilter(value as WashStatus)}
+                options={washStatusTabs.map(({ id, label }) => ({
+                  value: id,
+                  label: id === "all" ? "All wash statuses" : label,
+                }))}
+              />
+            </div>
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="wash-entry-service-filter">Wash service</label>
+              <ErpSelect
+                id="wash-entry-service-filter"
+                value={draftWashTypeFilter}
+                onChange={setDraftWashTypeFilter}
+                options={washServiceFilterOptions}
+              />
+            </div>
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="wash-entry-payment-filter">Payment</label>
+              <ErpSelect
+                id="wash-entry-payment-filter"
+                value={draftPaymentFilter}
+                onChange={setDraftPaymentFilter}
+                options={PAYMENT_FILTER_OPTIONS}
+              />
+            </div>
+          </>
+        }
         onExportCsv={filteredItems.length > 0 ? handleExportCsv : undefined}
         onExportPdf={filteredItems.length > 0 ? handleExportPdf : undefined}
         onExportExcel={filteredItems.length > 0 ? () => handleExportCsv("excel") : undefined}
@@ -1445,7 +1561,7 @@ export default function WashEntriesPage() {
             columns={canSeePrices ? cols : cols.filter((c) => c.id !== "charge")}
             loading={loading}
             dateRange={tableDateRange}
-            emptyMessage={loading ? "Loading wash entries..." : "No wash entries in this status."}
+            emptyMessage={loading ? "Loading wash entries..." : "No wash entries match these filters."}
             getRowKey={(r) => String(r._id || Math.random())}
             rows={filteredItems}
           />
@@ -1804,20 +1920,35 @@ export default function WashEntriesPage() {
               </div>
             )}
 
-            <div className="erp-field-group">
-              <label>Assign Washer / Employee</label>
+            <div className={`erp-field-group ${fieldErrors.employeeId ? "erp-field-group--error" : ""}`}>
+              <label>
+                Assign Washer / Employee <span className="erp-required-star">*</span>
+              </label>
               <ErpSelect
+                required
                 value={String(form.employeeId || "")}
+                hasError={Boolean(fieldErrors.employeeId)}
                 options={employeeOptions}
-                placeholder="Assign Washer (Optional)..."
+                placeholder="Assign Washer..."
                 onAddNew={(query) => {
                   setEmployeeSearch(query || "");
                   setShowEmployeeModal(true);
                 }}
                 addNewLabel="Add Washer / Employee"
-                onChange={(val) => setForm({ ...form, employeeId: val })}
+                onChange={(val) => {
+                  setForm((prev) => ({ ...prev, employeeId: val }));
+                  if (fieldErrors.employeeId) {
+                    setFieldErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.employeeId;
+                      return next;
+                    });
+                  }
+                }}
               />
-
+              {fieldErrors.employeeId && (
+                <span className="erp-field-error-msg">{fieldErrors.employeeId}</span>
+              )}
             </div>
 
             <div className={`erp-field-group ${fieldErrors.paymentType ? "erp-field-group--error" : ""}`}>

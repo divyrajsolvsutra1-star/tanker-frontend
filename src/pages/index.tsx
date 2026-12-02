@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { getDashboardSummary, type DashboardSummary, type DashboardPeriod } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { useAuth } from "@/lib/auth-context";
@@ -133,9 +134,19 @@ export default function Dashboard() {
           with the section tabs directly beneath it. */}
       <div className="erp-card dashboard-hero">
         <div className="dashboard-hero__top">
-          <div className="dashboard-hero__copy">
-            <strong>Tanker Wash Terminal</strong>
-            <span>Live operations, collections and monthly targets in one place.</span>
+          <div className="dashboard-hero__identity">
+            <Image
+              className="dashboard-hero__illustration"
+              src="/tanker-wash-hero.svg"
+              alt="Tanker truck being washed with water jets"
+              width={240}
+              height={98}
+              priority
+            />
+            <div className="dashboard-hero__copy">
+              <strong>Tanker Wash Terminal</strong>
+              <span>Live operations, collections and monthly targets in one place.</span>
+            </div>
           </div>
           <Link
             href="/wash-entries?action=new"
@@ -222,7 +233,6 @@ export default function Dashboard() {
 
   return shell(
     <>
-      {/* Period filter: presets plus a date-to-date range */}
       <div
         className="erp-card dashboard-filter-card"
       >
@@ -244,7 +254,6 @@ export default function Dashboard() {
               options={DASHBOARD_PERIOD_OPTIONS}
               searchable={false}
               onChange={(value) => {
-                // Picking a preset clears any typed custom range.
                 if (value === "custom") setPeriod("custom");
                 else if (isPreset(value)) {
                   setPeriod(value);
@@ -841,10 +850,11 @@ function KPICard({
         </div>
         <div
           style={{
-            background: "#f8fafc",
-            padding: "8px",
-            borderRadius: "8px",
-            border: "1px solid #f1f5f9",
+            // 14 / 29 are hex alpha: a soft tint of the metric's own colour.
+            background: `${color}14`,
+            padding: "9px",
+            borderRadius: "10px",
+            border: `1px solid ${color}29`,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -854,7 +864,7 @@ function KPICard({
         </div>
       </div>
       {linkHint && (
-        <p className="erp-kpi-card__hint">
+        <p className="erp-kpi-card__hint" style={{ color }}>
           {linkHint}
           <span aria-hidden="true"> &rsaquo;</span>
         </p>
@@ -863,8 +873,8 @@ function KPICard({
   );
 
   const cardStyle = {
-    padding: "14px 16px",
-    borderLeft: `4px solid ${color}`,
+    padding: "15px 16px 14px",
+    borderTop: `3px solid ${color}`,
     position: "relative" as const,
   };
 
