@@ -76,6 +76,10 @@ main.app-layout {
   padding-right: 0;
 }
 
+.sidebar--collapsed .sidebar-featured-entry {
+  padding-top: 16px;
+}
+
 /* The brand row doubles as the expand/collapse toggle. */
 .sidebar-toggle {
   width: 100%;
@@ -299,11 +303,11 @@ main.app-layout {
 .sidebar-edge-toggle {
   position: fixed;
   top: 60px;
-  left: 239px;
+  left: 240px;
   z-index: 110;
   display: inline-flex;
-  width: 22px;
-  height: 26px;
+  width: 20px;
+  height: 24px;
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -319,7 +323,7 @@ main.app-layout {
 }
 
 .sidebar-edge-toggle--collapsed {
-  left: 55px;
+  left: 56px;
 }
 
 .sidebar-edge-toggle:hover {
@@ -328,8 +332,8 @@ main.app-layout {
 }
 
 .sidebar-edge-toggle:focus-visible {
-  outline: 2px solid #14b8a6;
-  outline-offset: 2px;
+  outline: 1px solid #14b8a6;
+  outline-offset: 1px;
 }
 
 @media (max-width: 768px) {
