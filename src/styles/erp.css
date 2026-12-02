@@ -30,7 +30,7 @@ main.app-layout {
 }
 
 .sidebar::-webkit-scrollbar {
-  width: 2px;
+  width: 1px;
 }
 
 .sidebar::-webkit-scrollbar-track {
@@ -38,9 +38,9 @@ main.app-layout {
 }
 
 .sidebar::-webkit-scrollbar-thumb {
-  border: 1px solid #0b1722;
+  border: 0;
   border-radius: 999px;
-  background: #0f766e;
+  background: rgba(20, 184, 166, 0.72);
 }
 
 .sidebar::-webkit-scrollbar-thumb:hover {

@@ -532,6 +532,14 @@ export default function WashEntriesPage() {
       typeof r.vehicleId === "object" && r.vehicleId
         ? String((r.vehicleId as { make?: string }).make || "")
         : "";
+    const vehicleOwner =
+      typeof r.vehicleId === "object" && r.vehicleId
+        ? (r.vehicleId as { customerId?: { name?: string } | string }).customerId
+        : undefined;
+    const vehicleCompany =
+      vehicleOwner && typeof vehicleOwner === "object"
+        ? String(vehicleOwner.name || "")
+        : "";
     const washType =
       typeof r.washTypeId === "object" && r.washTypeId
         ? (r.washTypeId as { name: string }).name
@@ -614,6 +622,7 @@ export default function WashEntriesPage() {
         <div class="divider"></div>
         <div class="row"><span>Customer:</span><strong>${customer}</strong></div>
         <div class="row"><span>Vehicle No:</span><strong>${vehicle}</strong></div>
+        ${vehicleCompany ? `<div class="row"><span>Truck Company:</span><strong>${vehicleCompany}</strong></div>` : ""}
         ${vehicleMake ? `<div class="row"><span>Truck Make:</span><span>${vehicleMake}</span></div>` : ""}
         <div class="row"><span>Driver:</span><span>${String(r.driverName || "-")} (${String(r.driverMobileNumber || "-")})</span></div>
         <div class="row"><span>Service:</span><span>${washType}</span></div>
@@ -664,6 +673,7 @@ export default function WashEntriesPage() {
           <div class="box">
             <strong>Tanker & Driver Details</strong>
             <div style="font-size: 15px; font-weight: bold; color: #0f172a;">Vehicle: ${vehicle}${vehicleMake ? ` (${vehicleMake})` : ""}</div>
+            ${vehicleCompany ? `<div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Truck Company: ${vehicleCompany}</div>` : ""}
             <div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Driver: ${String(r.driverName || "-")} | Mob: ${String(r.driverMobileNumber || "-")}</div>
           </div>
         </div>
