@@ -436,24 +436,9 @@ export function shareReceiptOnWhatsApp(
   );
 }
 
-export interface WhatsAppSettings {
-  enabled: boolean;
-  apiUrl: string;
-  apiKeyPreview: string;
-  hasApiKey: boolean;
-  deviceId: string;
-  companyNumber: string;
-  /** "link" when the API is publicly reachable, "inline" when it is not. */
-  deliveryMode: "link" | "inline";
-}
-
-export function getWhatsAppSettings() {
-  return apiRequest<{ settings: WhatsAppSettings }>("whatsapp/settings");
-}
-
 export interface WhatsAppStatus {
   enabled: boolean;
-  /** Both a gateway key and a sending device are saved. */
+  /** A gateway key is saved; the sending device resolves on its own. */
   configured: boolean;
   companyNumber: string;
 }
@@ -464,34 +449,4 @@ export interface WhatsAppStatus {
  */
 export function getWhatsAppStatus() {
   return apiRequest<{ status: WhatsAppStatus }>("whatsapp/status");
-}
-
-export function saveWhatsAppSettings(input: {
-  enabled: boolean;
-  apiUrl: string;
-  /** Left blank to keep the stored key, which is never sent to the browser. */
-  apiKey?: string;
-  deviceId: string;
-  companyNumber: string;
-}) {
-  return apiRequest<{ settings: WhatsAppSettings }>("whatsapp/settings", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
-
-export interface WhatsAppDevice {
-  deviceId: string;
-  name: string;
-  phoneNumber: string;
-  status: string;
-}
-
-/** Checks the saved key and lists the devices that can send messages. */
-export function testWhatsAppConnection() {
-  return apiRequest<{ ok: true; devices: WhatsAppDevice[]; credits: number | null }>(
-    "whatsapp/test",
-    { method: "POST" },
-  );
 }

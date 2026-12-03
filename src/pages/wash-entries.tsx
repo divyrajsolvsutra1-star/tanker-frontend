@@ -648,9 +648,13 @@ export default function WashEntriesPage() {
     }
   }
 
-  /** Opens the print / WhatsApp chooser for one entry in the given layout. */
+  /**
+   * Opens the print / WhatsApp chooser for one entry in the given layout.
+   * Nothing starts ticked: only what the operator picks happens, so choosing
+   * "download" or "WhatsApp" never also spits out a printed slip.
+   */
   function openShareDialog(row: Item, format: ReceiptFormat) {
-    setShareActions({ print: true, download: false, whatsapp: false });
+    setShareActions({ print: false, download: false, whatsapp: false });
     setShareNumbers({ company: true, driver: Boolean(String(row.driverMobileNumber || "").trim()) });
     setShareTarget({ row, format });
   }
@@ -694,25 +698,39 @@ export default function WashEntriesPage() {
     try {
       const pdf = await buildReceiptPdf(data, format);
       if (shareActions.download) downloadReceiptPdf(pdf);
-
-      if (shareActions.whatsapp) {
-        const result = await shareReceiptOnWhatsApp(String(row._id), {
-          pdfBase64: pdf.base64,
-          filename: pdf.filename,
-          caption: receiptCaption(data),
-          targets: [...targets],
-        });
-        const delivered = result.recipients.filter((r) => r.sent);
-        if (delivered.length) {
-          toast.success(`Slip sent on WhatsApp to ${delivered.map((r) => r.to).join(", ")}.`);
-        }
-        // Reported one by one: reaching the driver but not the company is a
-        // partial success the operator needs to see, not a silent half-send.
-        result.recipients
-          .filter((r) => !r.sent)
-          .forEach((r) => toast.error(`${r.label}: ${r.error || "WhatsApp send failed."}`));
+      if (!shareActions.whatsapp) {
+        setShareTarget(null);
+        return;
       }
+
+      // Each message is a round trip to the WhatsApp gateway and takes a few
+      // seconds. The dialog closes as soon as the slip is on its way and the
+      // outcome lands as a toast, so the desk is free for the next tanker
+      // instead of waiting on a spinner.
+      const pending = shareReceiptOnWhatsApp(String(row._id), {
+        pdfBase64: pdf.base64,
+        filename: pdf.filename,
+        caption: receiptCaption(data),
+        targets: [...targets],
+      });
       setShareTarget(null);
+      toast.info(`Sending slip #${data.entryNumber} on WhatsApp...`);
+
+      void pending
+        .then((result) => {
+          const delivered = result.recipients.filter((r) => r.sent);
+          if (delivered.length) {
+            toast.success(`Slip sent on WhatsApp to ${delivered.map((r) => r.to).join(", ")}.`);
+          }
+          // Reported one by one: reaching the driver but not the company is a
+          // partial success the operator needs to see, not a silent half-send.
+          result.recipients
+            .filter((r) => !r.sent)
+            .forEach((r) => toast.error(`${r.label}: ${r.error || "WhatsApp send failed."}`));
+        })
+        .catch((e) => {
+          toast.error(e instanceof ApiError ? e.message : "Could not send this slip on WhatsApp.");
+        });
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Could not share this slip.");
     } finally {
