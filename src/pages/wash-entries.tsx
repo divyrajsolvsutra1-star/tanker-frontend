@@ -120,11 +120,15 @@ export default function WashEntriesPage() {
   // Holds the entry it was opened for and which layout that action asks for.
   const [shareTarget, setShareTarget] = useState<{ row: Item; format: ReceiptFormat } | null>(null);
   const [shareActions, setShareActions] = useState({ print: true, download: false, whatsapp: false });
-  const [shareNumbers, setShareNumbers] = useState({ company: true, driver: true });
+  const [shareNumbers, setShareNumbers] = useState({ driver: true, customer: true });
   const [isSharing, setIsSharing] = useState(false);
   // Null until it loads, and whenever the request is refused; the chooser
   // then simply offers WhatsApp without previewing what it would reach.
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus | null>(null);
+  const shareCustomer = shareTarget?.row.customerId as
+    | { name?: string; customerType?: string; mobileNumber?: string }
+    | undefined;
+  const shareCustomerMobile = String(shareCustomer?.mobileNumber || "").trim();
 
   // Quick Master Modals State
   const router = useRouter();
@@ -655,19 +659,26 @@ export default function WashEntriesPage() {
    */
   function openShareDialog(row: Item, format: ReceiptFormat) {
     setShareActions({ print: false, download: false, whatsapp: false });
-    setShareNumbers({ company: true, driver: Boolean(String(row.driverMobileNumber || "").trim()) });
+    setShareNumbers({
+      driver: Boolean(String(row.driverMobileNumber || "").trim()),
+      customer: Boolean(
+        String(
+          (row.customerId as { mobileNumber?: string } | undefined)?.mobileNumber || "",
+        ).trim(),
+      ),
+    });
     setShareTarget({ row, format });
   }
 
   /**
    * Runs whatever the chooser was left ticked: the print dialog, a PDF
-   * download, and a WhatsApp send to the company and/or the driver. All three
-   * are built from one `ReceiptData`, so they are the same slip.
+   * download, and a WhatsApp send to selected recipients. All three are built
+   * from one `ReceiptData`, so they are the same slip.
    */
   async function confirmShare() {
     if (!shareTarget) return;
     const { row, format } = shareTarget;
-    const targets = (["company", "driver"] as const).filter((t) => shareNumbers[t]);
+    const targets = (["driver", "customer"] as const).filter((t) => shareNumbers[t]);
 
     if (!shareActions.print && !shareActions.download && !shareActions.whatsapp) {
       toast.error("Choose at least one of print, download or WhatsApp.");
@@ -1726,19 +1737,24 @@ export default function WashEntriesPage() {
                     <label className="slip-share-option slip-share-option--nested">
                       <input
                         type="checkbox"
-                        checked={shareNumbers.company}
+                        checked={shareNumbers.customer}
+                        disabled={!shareCustomerMobile}
                         onChange={(e) =>
-                          setShareNumbers((n) => ({ ...n, company: e.target.checked }))
+                          setShareNumbers((n) => ({ ...n, customer: e.target.checked }))
                         }
                       />
                       <span>
-                        <strong>Company number</strong>
+                        <strong>
+                          {shareCustomer?.customerType === "company"
+                            ? "Company customer number"
+                            : shareCustomer?.customerType === "individual"
+                              ? "Individual customer number"
+                              : "Customer number"}
+                        </strong>
                         <small>
-                          {whatsapp?.companyNumber
-                            ? whatsapp.companyNumber
-                            : whatsapp
-                              ? "Not set — add it under Settings → WhatsApp."
-                              : "Taken from Settings → WhatsApp."}
+                          {shareCustomerMobile
+                            ? `${String(shareCustomer?.name || "Customer")} — ${shareCustomerMobile}`
+                            : "No customer mobile number is recorded."}
                         </small>
                       </span>
                     </label>
