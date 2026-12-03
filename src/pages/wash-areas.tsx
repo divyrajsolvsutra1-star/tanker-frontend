@@ -20,6 +20,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
+import { filterWashAreaServices, isWashAreaService } from "@/lib/wash-area-services";
 import {
   exportToCsv,
   exportToExcel,
@@ -119,7 +120,7 @@ export default function WashAreasPage() {
         getBusinessResource<Entry>("wash-entries", { limit: 100 }),
       ]);
       setAreas("items" in areaRes ? areaRes.items : []);
-      setWashTypes("items" in typeRes ? typeRes.items : []);
+      setWashTypes(filterWashAreaServices("items" in typeRes ? typeRes.items : []));
       setPendingEntries("items" in entryRes ? entryRes.items : []);
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Could not load wash areas.");
@@ -133,18 +134,6 @@ export default function WashAreasPage() {
   }, [load]);
 
   useAutoRefresh(load, { intervalMs: 0 });
-
-  /** Service id -> the other bay that already runs it. */
-  const claimedElsewhere = useMemo(() => {
-    const map: Record<string, string> = {};
-    areas.forEach((area) => {
-      if (editing && area._id === editing._id) return;
-      (area.washTypeIds || []).forEach((type) => {
-        map[String(type._id)] = area.name;
-      });
-    });
-    return map;
-  }, [areas, editing]);
 
   const filteredAreas = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -190,7 +179,11 @@ export default function WashAreasPage() {
       description: area.description ?? "",
       status: area.status ?? "active",
     });
-    setSelectedWashTypeIds((area.washTypeIds || []).map((type) => String(type._id)));
+    setSelectedWashTypeIds(
+      (area.washTypeIds || [])
+        .filter(isWashAreaService)
+        .map((type) => String(type._id)),
+    );
     setFieldErrors({});
     setIsDrawerOpen(true);
   }
@@ -217,7 +210,9 @@ export default function WashAreasPage() {
         name: form.name.trim(),
         code: form.code.trim().toUpperCase(),
         description: form.description.trim(),
-        washTypeIds: selectedWashTypeIds,
+        washTypeIds: selectedWashTypeIds.filter((id) =>
+          washTypes.some((type) => String(type._id) === id),
+        ),
         status: form.status,
       };
       if (editing) {
@@ -453,7 +448,7 @@ export default function WashAreasPage() {
         isOpen={isDrawerOpen}
         onClose={closeDrawer}
         title={editing ? `Edit ${editing.name}` : "Add Wash Area"}
-        subtitle="Each area runs its own queue, and a wash service belongs to one area."
+        subtitle="Each area runs its own queue. A service can run in multiple areas."
       >
         <form className="erp-drawer-form" onSubmit={save} noValidate>
           <div className="erp-form-grid">
@@ -521,21 +516,15 @@ export default function WashAreasPage() {
                 value={selectedWashTypeIds}
                 onChange={setSelectedWashTypeIds}
                 placeholder="Select the services this bay runs..."
-                options={washTypes.map((type) => {
-                  const takenBy = claimedElsewhere[String(type._id)];
-                  return {
-                    value: String(type._id),
-                    label: type.durationMinutes
-                      ? `${type.name} · ${type.durationMinutes} min`
-                      : type.name,
-                    disabled: Boolean(takenBy),
-                    note: takenBy ? `Already in ${takenBy}` : undefined,
-                  };
-                })}
+                options={washTypes.map((type) => ({
+                  value: String(type._id),
+                  label: type.durationMinutes
+                    ? `${type.name} · ${type.durationMinutes} min`
+                    : type.name,
+                }))}
               />
               <span className="erp-field-hint">
-                A service belongs to one bay only — one already taken by another bay is
-                greyed out, so remove it there first.
+                The same service can run in multiple bays. Choose the bay for each wash entry.
               </span>
             </div>
           </div>

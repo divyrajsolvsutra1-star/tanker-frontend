@@ -5,6 +5,7 @@ import { CheckIcon, XIcon } from "@/components/common/Icons";
 import ErpMultiSelect from "@/components/common/ErpMultiSelect";
 import ErpSelect from "@/components/common/ErpSelect";
 import { toast } from "react-toastify";
+import { filterWashAreaServices } from "@/lib/wash-area-services";
 
 interface Props {
   isOpen: boolean;
@@ -32,8 +33,6 @@ export default function QuickWashAreaModal({
   const [status, setStatus] = useState("active");
   const [washTypeIds, setWashTypeIds] = useState<string[]>(initialWashTypeIds);
   const [washTypes, setWashTypes] = useState<{ _id: string; name: string; durationMinutes?: number }[]>([]);
-  /** Service id -> the bay that already runs it; those cannot be ticked. */
-  const [claimedElsewhere, setClaimedElsewhere] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -48,23 +47,14 @@ export default function QuickWashAreaModal({
     getBusinessResource<{ _id: string; name: string; durationMinutes?: number }>("wash-types", {
       limit: 100,
     })
-      .then((res) => setWashTypes("items" in res ? res.items : []))
-      .catch(() => {});
-
-    getBusinessResource<{ name: string; washTypeIds?: { _id: string }[] }>("wash-areas", {
-      limit: 100,
-    })
       .then((res) => {
-        const list = "items" in res ? res.items : [];
-        const map: Record<string, string> = {};
-        list.forEach((area) => {
-          (area.washTypeIds || []).forEach((type) => {
-            map[String(type._id)] = area.name;
-          });
-        });
-        setClaimedElsewhere(map);
+        const services = filterWashAreaServices("items" in res ? res.items : []);
+        setWashTypes(services);
+        const serviceIds = new Set(services.map((type) => String(type._id)));
+        setWashTypeIds(initialWashTypeIds.filter((id) => serviceIds.has(String(id))));
       })
       .catch(() => {});
+
     // initialWashTypeIds is a fresh array each render, so it is compared by content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialName, initialWashTypeIds.join(",")]);
@@ -98,7 +88,9 @@ export default function QuickWashAreaModal({
       const res = await createBusinessResource<Record<string, unknown>>("wash-areas", {
         name: name.trim(),
         code: code.trim().toUpperCase(),
-        washTypeIds,
+        washTypeIds: washTypeIds.filter((id) =>
+          washTypes.some((type) => String(type._id) === id),
+        ),
         status,
       });
       const created =
@@ -180,17 +172,12 @@ export default function QuickWashAreaModal({
                   value={washTypeIds}
                   onChange={setWashTypeIds}
                   placeholder="Select the services this bay runs..."
-                  options={washTypes.map((type) => {
-                    const takenBy = claimedElsewhere[String(type._id)];
-                    return {
-                      value: String(type._id),
-                      label: type.durationMinutes
-                        ? `${type.name} · ${type.durationMinutes} min`
-                        : type.name,
-                      disabled: Boolean(takenBy),
-                      note: takenBy ? `Already in ${takenBy}` : undefined,
-                    };
-                  })}
+                  options={washTypes.map((type) => ({
+                    value: String(type._id),
+                    label: type.durationMinutes
+                      ? `${type.name} · ${type.durationMinutes} min`
+                      : type.name,
+                  }))}
                 />
                 {fieldErrors.washTypeIds && (
                   <span className="erp-field-error-msg">{fieldErrors.washTypeIds}</span>

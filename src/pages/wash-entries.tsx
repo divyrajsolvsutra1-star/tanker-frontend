@@ -1811,7 +1811,7 @@ export default function WashEntriesPage() {
                 />
                 <span className="erp-field-hint">
                   {selectedAreaPreview.mapped
-                    ? `Auto-picked the bay that frees up first${
+                    ? `Choose a bay for this wash. Defaults to the one that frees up first${
                         selectedAreaPreview.alternatives > 1
                           ? ` of ${selectedAreaPreview.alternatives} running this service`
                           : ""
