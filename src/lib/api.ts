@@ -392,3 +392,106 @@ export function saveMonthlyTarget(payload: {
 export function deleteMonthlyTarget(month: string) {
   return apiRequest<void>(`targets/monthly/${month}`, { method: "DELETE" });
 }
+
+/** One number a receipt was sent to, and whether the gateway accepted it. */
+export interface WhatsAppRecipient {
+  target: "company" | "driver" | "customer" | "extra";
+  label: string;
+  to: string;
+  sent: boolean;
+  error?: string;
+  messageId?: string;
+  remainingCredits?: number | null;
+}
+
+export interface WhatsAppShareResult {
+  sent: number;
+  attempted: number;
+  deliveryMode: "link" | "inline";
+  recipients: WhatsAppRecipient[];
+  error?: string;
+}
+
+/**
+ * Sends an already-rendered receipt PDF over WhatsApp. The gateway key stays
+ * on the server, so the browser hands the API the PDF and the list of people
+ * to reach rather than calling the gateway itself.
+ */
+export function shareReceiptOnWhatsApp(
+  washEntryId: string,
+  payload: {
+    pdfBase64: string;
+    filename: string;
+    caption?: string;
+    targets: ("company" | "driver" | "customer")[];
+  },
+) {
+  return apiRequest<WhatsAppShareResult>(
+    `wash-entries/${encodeURIComponent(washEntryId)}/whatsapp`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export interface WhatsAppSettings {
+  enabled: boolean;
+  apiUrl: string;
+  apiKeyPreview: string;
+  hasApiKey: boolean;
+  deviceId: string;
+  companyNumber: string;
+  /** "link" when the API is publicly reachable, "inline" when it is not. */
+  deliveryMode: "link" | "inline";
+}
+
+export function getWhatsAppSettings() {
+  return apiRequest<{ settings: WhatsAppSettings }>("whatsapp/settings");
+}
+
+export interface WhatsAppStatus {
+  enabled: boolean;
+  /** Both a gateway key and a sending device are saved. */
+  configured: boolean;
+  companyNumber: string;
+}
+
+/**
+ * The non-secret half of the WhatsApp config, readable by anyone who may
+ * print a receipt - enough for the slip chooser to show what it would reach.
+ */
+export function getWhatsAppStatus() {
+  return apiRequest<{ status: WhatsAppStatus }>("whatsapp/status");
+}
+
+export function saveWhatsAppSettings(input: {
+  enabled: boolean;
+  apiUrl: string;
+  /** Left blank to keep the stored key, which is never sent to the browser. */
+  apiKey?: string;
+  deviceId: string;
+  companyNumber: string;
+}) {
+  return apiRequest<{ settings: WhatsAppSettings }>("whatsapp/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export interface WhatsAppDevice {
+  deviceId: string;
+  name: string;
+  phoneNumber: string;
+  status: string;
+}
+
+/** Checks the saved key and lists the devices that can send messages. */
+export function testWhatsAppConnection() {
+  return apiRequest<{ ok: true; devices: WhatsAppDevice[]; credits: number | null }>(
+    "whatsapp/test",
+    { method: "POST" },
+  );
+}

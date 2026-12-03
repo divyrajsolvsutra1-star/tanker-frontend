@@ -12,7 +12,24 @@ import ErpSelect from "@/components/common/ErpSelect";
 import ErpRowActions, { type RowActionItem } from "@/components/common/ErpRowActions";
 import ErpTabs from "@/components/common/ErpTabs";
 import { PlusIcon, PrintIcon } from "@/components/common/Icons";
-import { ApiError, apiRequest, deleteBusinessResource, getBusinessResource } from "@/lib/api";
+import {
+  ApiError,
+  apiRequest,
+  deleteBusinessResource,
+  getBusinessResource,
+  getWhatsAppStatus,
+  shareReceiptOnWhatsApp,
+  type WhatsAppStatus,
+} from "@/lib/api";
+import {
+  buildReceiptPdf,
+  downloadReceiptPdf,
+  openSlipWindow,
+  printReceiptWindow,
+  receiptCaption,
+  type ReceiptData,
+  type ReceiptFormat,
+} from "@/lib/receipt-slip";
 import {
   QuickCustomerModal,
   QuickVehicleModal,
@@ -99,6 +116,15 @@ export default function WashEntriesPage() {
   const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [isCancelling, setIsCancelling] = useState(false);
+  // The slip chooser, opened by both the thermal icon and the A4 row action.
+  // Holds the entry it was opened for and which layout that action asks for.
+  const [shareTarget, setShareTarget] = useState<{ row: Item; format: ReceiptFormat } | null>(null);
+  const [shareActions, setShareActions] = useState({ print: true, download: false, whatsapp: false });
+  const [shareNumbers, setShareNumbers] = useState({ company: true, driver: true });
+  const [isSharing, setIsSharing] = useState(false);
+  // Null until it loads, and whenever the request is refused; the chooser
+  // then simply offers WhatsApp without previewing what it would reach.
+  const [whatsapp, setWhatsapp] = useState<WhatsAppStatus | null>(null);
 
   // Quick Master Modals State
   const router = useRouter();
@@ -221,6 +247,9 @@ export default function WashEntriesPage() {
         const profile = res.items?.find((s) => s.key === "business")?.value;
         if (profile) setBusiness(profile);
       })
+      .catch(() => { });
+    getWhatsAppStatus()
+      .then((res) => setWhatsapp(res.status))
       .catch(() => { });
   }, []);
 
@@ -459,15 +488,6 @@ export default function WashEntriesPage() {
     setFieldErrors({});
   }
 
-  /** Opens the slip window synchronously, inside the click that asked for it. */
-  function openSlipWindow(format: "thermal" | "a4") {
-    return window.open(
-      "",
-      "",
-      format === "thermal" ? "width=420,height=600" : "width=850,height=800",
-    );
-  }
-
   async function updateStatus(id: string, newStatus: string, note?: string) {
     try {
       const res = await apiRequest<{ item: Item }>(`wash-entries/${id}/status`, {
@@ -533,15 +553,11 @@ export default function WashEntriesPage() {
   }
 
   /**
-   * Browsers only allow window.open from inside a click. When the slip is
-   * printed after an await (delivery), the caller opens the window first and
-   * passes it in here - otherwise the popup is blocked and nothing prints.
+   * Flattens an entry's populated refs, its live queue position and the
+   * business profile into the one shape every rendering of the slip is built
+   * from - the printed sheet, the downloaded PDF and the WhatsApp attachment.
    */
-  function printReceipt(
-    r: Item,
-    format: "thermal" | "a4" = "thermal",
-    targetWindow?: Window | null,
-  ) {
+  function buildReceiptData(r: Item): ReceiptData {
     const customer =
       typeof r.customerId === "object" && r.customerId
         ? (r.customerId as { name: string }).name
@@ -559,17 +575,13 @@ export default function WashEntriesPage() {
         ? (r.vehicleId as { customerId?: { name?: string } | string }).customerId
         : undefined;
     const vehicleCompany =
-      vehicleOwner && typeof vehicleOwner === "object"
-        ? String(vehicleOwner.name || "")
-        : "";
+      vehicleOwner && typeof vehicleOwner === "object" ? String(vehicleOwner.name || "") : "";
     const washType =
       typeof r.washTypeId === "object" && r.washTypeId
         ? (r.washTypeId as { name: string }).name
         : "-";
-    // Which bay runs this wash, the token it was given there, and when its
-    // turn is estimated to start. Printed so the driver knows where to wait.
-    const washArea = washAreaNameOf(r);
-    const areaToken = Number(r.areaTokenNumber) || 0;
+    // Which bay runs this wash and when its turn is estimated to start, so the
+    // driver knows where to wait. Blank once the wash is done.
     const slipEta = queueEta.map[String(r._id)];
     const slipStatus = String(r.status || "");
     const isWaiting = slipStatus === "booked" || slipStatus === "washing";
@@ -579,169 +591,132 @@ export default function WashEntriesPage() {
           ? `In the bay now (ready approx. ${hhmm(slipEta.ready)})`
           : `Approx. ${hhmm(slipEta.start)} (ready approx. ${hhmm(slipEta.ready)})`
         : "";
-    const queuePosition = isWaiting && slipEta ? slipEta.position : 0;
-    const employeesList = Array.isArray(r.employeeIds)
-      ? r.employeeIds.map((e) => (typeof e === "object" && e ? (e as { name: string }).name : String(e))).join(", ")
-      : "-";
-    const entryDate = r.entryDate ? new Date(String(r.entryDate)).toLocaleString("en-IN") : new Date().toLocaleString("en-IN");
-    const amount = Number(r.savedRate || 0).toLocaleString("en-IN");
-    const bizName = business.businessName || "";
-    const bizAddress = business.address || "";
-    const bizPhone = business.phone || "";
+    const employees = Array.isArray(r.employeeIds)
+      ? r.employeeIds
+          .map((e) => (typeof e === "object" && e ? (e as { name: string }).name : String(e)))
+          .join(", ")
+      : "";
 
     // Credit limit / remaining, from the snapshot taken when the entry was made.
     const snap = r.creditSnapshot as { limit?: number; remainingAfter?: number | null } | undefined;
     const showCredit = String(r.paymentType) === "credit" && snap && Number(snap.limit) > 0;
-    const creditThermal = showCredit
-      ? `<div class="row"><span>Credit Limit:</span><span>₹ ${Number(snap!.limit).toLocaleString("en-IN")}</span></div>` +
-        `<div class="row"><span>Credit Remaining:</span><strong>₹ ${Number(snap!.remainingAfter ?? 0).toLocaleString("en-IN")}</strong></div>`
-      : "";
-    const creditA4 = showCredit
-      ? `<div class="row" style="display:flex;justify-content:space-between;margin-top:6px;"><span>Credit Limit:</span><span>₹ ${Number(snap!.limit).toLocaleString("en-IN")}</span></div>` +
-        `<div class="row" style="display:flex;justify-content:space-between;"><span>Credit Remaining After This Wash:</span><strong>₹ ${Number(snap!.remainingAfter ?? 0).toLocaleString("en-IN")}</strong></div>`
-      : "";
 
-    const thermalCss = `
-      body { font-family: 'Montserrat', sans-serif; width: 72mm; margin: 0 auto; padding: 12px; font-size: 12px; line-height: 1.3; color: #000; }
-      .header { text-align: center; border-bottom: 1px dashed #000; padding-bottom: 8px; margin-bottom: 8px; }
-      .header h2 { margin: 0 0 4px; font-size: 15px; text-transform: uppercase; }
-      .header p { margin: 2px 0; font-size: 11px; }
-      .row { display: flex; justify-content: space-between; margin: 4px 0; }
-      .divider { border-top: 1px dashed #000; margin: 8px 0; }
-      .total-row { font-size: 14px; font-weight: bold; }
-      .notice { text-align: center; font-size: 10px; margin-top: 10px; font-style: italic; }
-      @media print { body { width: 72mm; margin: 0; padding: 4px; } }
-    `;
+    return {
+      entryNumber: String(r.entryNumber),
+      entryDate: r.entryDate
+        ? new Date(String(r.entryDate)).toLocaleString("en-IN")
+        : new Date().toLocaleString("en-IN"),
+      customer,
+      vehicle,
+      vehicleMake,
+      vehicleCompany,
+      driverName: String(r.driverName || ""),
+      driverMobile: String(r.driverMobileNumber || ""),
+      washType,
+      washArea: washAreaNameOf(r),
+      areaToken: Number(r.areaTokenNumber) || 0,
+      queuePosition: isWaiting && slipEta ? slipEta.position : 0,
+      turnText,
+      employees: employees || "-",
+      amount: Number(r.savedRate || 0),
+      paymentType: String(r.paymentType || ""),
+      paymentMethod: String(r.paymentMethod || ""),
+      status: slipStatus,
+      credit: showCredit
+        ? { limit: Number(snap!.limit), remaining: Number(snap!.remainingAfter ?? 0) }
+        : undefined,
+      business: {
+        name: business.businessName || "",
+        address: business.address || "",
+        phone: business.phone || "",
+      },
+    };
+  }
 
-    const a4Css = `
-      body { font-family: 'Montserrat', sans-serif; max-width: 750px; margin: 20px auto; padding: 32px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13.5px; color: #1e293b; }
-      .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 20px; }
-      .header h1 { margin: 0; font-size: 22px; color: #0f172a; }
-      .header p { margin: 4px 0; color: #64748b; font-size: 12.5px; }
-      .badge { display: inline-block; padding: 4px 10px; background: #e2e8f0; border-radius: 4px; font-weight: bold; font-size: 12px; }
-      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
-      .box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; }
-      .box strong { display: block; font-size: 11px; color: #64748b; text-transform: uppercase; margin-bottom: 4px; }
-      .table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-      .table th { background: #f1f5f9; padding: 10px; text-align: left; border-bottom: 2px solid #cbd5e1; font-size: 12px; }
-      .table td { padding: 12px 10px; border-bottom: 1px solid #e2e8f0; }
-      .total-box { margin-left: auto; width: 280px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; margin-top: 10px; }
-      .total-row { display: flex; justify-content: space-between; font-size: 16px; font-weight: bold; color: #0f172a; }
-      .notice { margin-top: 30px; text-align: center; color: #64748b; font-size: 11.5px; border-top: 1px dashed #cbd5e1; padding-top: 12px; }
-      @media print { body { border: none; padding: 0; margin: 0; max-width: 100%; } }
-    `;
+  /**
+   * Browsers only allow window.open from inside a click. When the slip is
+   * printed after an await (delivery), the caller opens the window first and
+   * passes it in here - otherwise the popup is blocked and nothing prints.
+   */
+  function printReceipt(
+    r: Item,
+    format: ReceiptFormat = "thermal",
+    targetWindow?: Window | null,
+  ) {
+    if (!printReceiptWindow(buildReceiptData(r), format, targetWindow)) {
+      toast.error("Allow pop-ups for this site to print the slip.");
+    }
+  }
 
-    const html = format === "thermal" ? `
-      <!DOCTYPE html><html><head><meta charset="utf-8"><title>Slip #${String(r.entryNumber)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>${thermalCss}</style></head>
-      <body>
-        <div class="header">
-          ${bizName ? `<h2>${bizName}</h2>` : ""}
-          ${bizAddress ? `<p>${bizAddress}</p>` : ""}
-          ${bizPhone ? `<p>Ph: ${bizPhone}</p>` : ""}
-        </div>
-        <div class="row"><span>Slip No:</span><strong>#${String(r.entryNumber)}</strong></div>
-        <div class="row"><span>Date/Time:</span><span>${entryDate}</span></div>
-        <div class="divider"></div>
-        <div class="row"><span>Customer:</span><strong>${customer}</strong></div>
-        <div class="row"><span>Vehicle No:</span><strong>${vehicle}</strong></div>
-        ${vehicleCompany ? `<div class="row"><span>Truck Company:</span><strong>${vehicleCompany}</strong></div>` : ""}
-        ${vehicleMake ? `<div class="row"><span>Truck Make:</span><span>${vehicleMake}</span></div>` : ""}
-        <div class="row"><span>Driver:</span><span>${String(r.driverName || "-")} (${String(r.driverMobileNumber || "-")})</span></div>
-        <div class="row"><span>Service:</span><span>${washType}</span></div>
-        <div class="row"><span>Wash Area:</span><strong>${washArea}</strong></div>
-        ${areaToken ? `<div class="row"><span>Token No:</span><strong>#${areaToken}</strong></div>` : ""}
-        ${queuePosition ? `<div class="row"><span>Queue No:</span><span>${queuePosition} in line</span></div>` : ""}
-        ${turnText ? `<div class="row"><span>Your Turn:</span><span>${turnText}</span></div>` : ""}
-        ${employeesList !== "-" ? `<div class="row"><span>Washers:</span><span>${employeesList}</span></div>` : ""}
-        <div class="divider"></div>
-        <div class="row total-row"><span>Wash Charge:</span><span>₹ ${amount}</span></div>
-        <div class="row"><span>Payment:</span><span>${String(r.paymentType).toUpperCase()} ${r.paymentMethod ? `(${String(r.paymentMethod).toUpperCase()})` : ""}</span></div>
-        ${creditThermal}
-        <div class="row"><span>Status:</span><span>${String(r.status).toUpperCase()}</span></div>
-        <div class="notice">
-          *** Normal Service / Wash Slip ***<br/>
-          (Not a GST tax invoice)
-        </div>
-        <script>window.onload=()=>window.print();<\/script>
-      </body></html>
-    ` : `
-      <!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt #${String(r.entryNumber)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet"><style>${a4Css}</style></head>
-      <body>
-        <div class="header">
-          <div>
-            ${bizName ? `<h1>${bizName}</h1>` : ""}
-            ${bizAddress ? `<p>${bizAddress}</p>` : ""}
-            ${bizPhone ? `<p>Phone: ${bizPhone}</p>` : ""}
-          </div>
-          <div style="text-align: right;">
-            <span class="badge">WASH RECEIPT</span>
-            <h3 style="margin: 6px 0 0; color: #0f172a;">#${String(r.entryNumber)}</h3>
-            <p style="margin: 2px 0;">${entryDate}</p>
-          </div>
-        </div>
+  /** Opens the print / WhatsApp chooser for one entry in the given layout. */
+  function openShareDialog(row: Item, format: ReceiptFormat) {
+    setShareActions({ print: true, download: false, whatsapp: false });
+    setShareNumbers({ company: true, driver: Boolean(String(row.driverMobileNumber || "").trim()) });
+    setShareTarget({ row, format });
+  }
 
-        <div class="grid">
-          <div class="box">
-            <strong>Customer / Company</strong>
-            <div style="font-size: 15px; font-weight: bold; color: #0f172a;">${customer}</div>
-            <div style="color: #64748b; font-size: 12px; margin-top: 4px;">Terms: ${String(r.paymentType).toUpperCase()}</div>
-          </div>
-          <div class="box">
-            <strong>Wash Area &amp; Queue</strong>
-            <div style="font-size: 15px; font-weight: bold; color: #0f172a;">${washArea}</div>
-            <div style="color: #475569; font-size: 12.5px; margin-top: 4px;">${areaToken ? `Token #${areaToken}` : "Token not assigned"}${queuePosition ? ` | ${queuePosition} in line` : ""}</div>
-            ${turnText ? `<div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Your turn: ${turnText}</div>` : ""}
-          </div>
-          <div class="box">
-            <strong>Tanker & Driver Details</strong>
-            <div style="font-size: 15px; font-weight: bold; color: #0f172a;">Vehicle: ${vehicle}${vehicleMake ? ` (${vehicleMake})` : ""}</div>
-            ${vehicleCompany ? `<div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Truck Company: ${vehicleCompany}</div>` : ""}
-            <div style="color: #475569; font-size: 12.5px; margin-top: 4px;">Driver: ${String(r.driverName || "-")} | Mob: ${String(r.driverMobileNumber || "-")}</div>
-          </div>
-        </div>
+  /**
+   * Runs whatever the chooser was left ticked: the print dialog, a PDF
+   * download, and a WhatsApp send to the company and/or the driver. All three
+   * are built from one `ReceiptData`, so they are the same slip.
+   */
+  async function confirmShare() {
+    if (!shareTarget) return;
+    const { row, format } = shareTarget;
+    const targets = (["company", "driver"] as const).filter((t) => shareNumbers[t]);
 
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Description / Wash Service</th>
-              <th>Assigned Washers</th>
-              <th>Payment Mode</th>
-              <th style="text-align: right;">Amount (₹)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>${washType}</strong></td>
-              <td>${employeesList}</td>
-              <td>${String(r.paymentType).toUpperCase()} ${r.paymentMethod ? `(${String(r.paymentMethod).toUpperCase()})` : ""}</td>
-              <td style="text-align: right; font-weight: bold; color: #0f766e;">₹ ${amount}</td>
-            </tr>
-          </tbody>
-        </table>
+    if (!shareActions.print && !shareActions.download && !shareActions.whatsapp) {
+      toast.error("Choose at least one of print, download or WhatsApp.");
+      return;
+    }
+    if (shareActions.whatsapp && targets.length === 0) {
+      toast.error("Choose at least one WhatsApp recipient.");
+      return;
+    }
 
-        <div class="total-box">
-          <div class="total-row">
-            <span>Total Payable:</span>
-            <span>₹ ${amount}</span>
-          </div>
-          ${creditA4}
-          <div style="font-size: 12px; color: #64748b; margin-top: 6px; text-align: right;">
-            Wash Status: <strong style="color: #0f172a; text-transform: uppercase;">${String(r.status)}</strong>
-          </div>
-        </div>
+    const data = buildReceiptData(row);
 
-        <div class="notice">
-          This receipt is an operational tanker wash service receipt. As per proposal, this is not a GST tax invoice.<br/>
-          Thank you for choosing Tanker Wash Services!
-        </div>
-        <script>window.onload=()=>window.print();<\/script>
-      </body></html>
-    `;
+    // Opened inside the click that confirmed the dialog, before any await, or
+    // the browser treats the print window as an unsolicited pop-up.
+    const slipWindow = shareActions.print ? openSlipWindow(format) : null;
+    if (shareActions.print && !slipWindow) {
+      toast.error("Allow pop-ups for this site to print the slip.");
+      return;
+    }
+    if (slipWindow) printReceiptWindow(data, format, slipWindow);
 
-    const win = targetWindow ?? openSlipWindow(format);
-    if (win) {
-      win.document.write(html);
-      win.document.close();
+    if (!shareActions.download && !shareActions.whatsapp) {
+      setShareTarget(null);
+      return;
+    }
+
+    setIsSharing(true);
+    try {
+      const pdf = await buildReceiptPdf(data, format);
+      if (shareActions.download) downloadReceiptPdf(pdf);
+
+      if (shareActions.whatsapp) {
+        const result = await shareReceiptOnWhatsApp(String(row._id), {
+          pdfBase64: pdf.base64,
+          filename: pdf.filename,
+          caption: receiptCaption(data),
+          targets: [...targets],
+        });
+        const delivered = result.recipients.filter((r) => r.sent);
+        if (delivered.length) {
+          toast.success(`Slip sent on WhatsApp to ${delivered.map((r) => r.to).join(", ")}.`);
+        }
+        // Reported one by one: reaching the driver but not the company is a
+        // partial success the operator needs to see, not a silent half-send.
+        result.recipients
+          .filter((r) => !r.sent)
+          .forEach((r) => toast.error(`${r.label}: ${r.error || "WhatsApp send failed."}`));
+      }
+      setShareTarget(null);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not share this slip.");
+    } finally {
+      setIsSharing(false);
     }
   }
 
@@ -1295,9 +1270,9 @@ export default function WashEntriesPage() {
         }
         if (canPrintReceipt) {
           actionItems.push({
-            label: "A4 print",
-            title: "Print A4 receipt",
-            onClick: () => printReceipt(r, "a4"),
+            label: "A4 print / WhatsApp",
+            title: "Print, download or WhatsApp the A4 receipt",
+            onClick: () => openShareDialog(r, "a4"),
           });
         }
         if (canEditEntry && st !== "cancelled") {
@@ -1338,9 +1313,9 @@ export default function WashEntriesPage() {
               <button
                 type="button"
                 className="erp-action-btn erp-action-btn--icon"
-                title="Print thermal slip (72mm)"
-                aria-label="Print thermal slip"
-                onClick={() => printReceipt(r, "thermal")}
+                title="Print or WhatsApp the thermal slip (72mm)"
+                aria-label="Print or share thermal slip"
+                onClick={() => openShareDialog(r, "thermal")}
               >
                 <PrintIcon size={16} />
               </button>
@@ -1660,6 +1635,142 @@ export default function WashEntriesPage() {
                 onClick={() => void confirmCancel()}
               >
                 {isCancelling ? "Cancelling..." : "Cancel wash entry"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/*
+        One chooser behind both slip buttons: tick print, download, WhatsApp,
+        or any combination, and every output is rendered from the same slip.
+      */}
+      {shareTarget && (
+        <div className="modal-overlay" onClick={() => !isSharing && setShareTarget(null)}>
+          <section
+            aria-labelledby="share-slip-title"
+            aria-modal="true"
+            className="modal"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <div className="modal-header">
+              <h2 id="share-slip-title">
+                {shareTarget.format === "thermal" ? "Thermal slip" : "A4 receipt"} #
+                {String(shareTarget.row.entryNumber)}
+              </h2>
+            </div>
+            <div className="modal-body">
+              <p style={{ marginTop: 0, color: "var(--erp-text-muted, #64748b)" }}>
+                Choose what to do with this slip. Printing, downloading and WhatsApp all use the
+                same {shareTarget.format === "thermal" ? "72mm" : "A4"} layout.
+              </p>
+
+              <div className="slip-share-options">
+                <label className="slip-share-option">
+                  <input
+                    type="checkbox"
+                    checked={shareActions.print}
+                    onChange={(e) => setShareActions((s) => ({ ...s, print: e.target.checked }))}
+                  />
+                  <span>
+                    <strong>Print slip</strong>
+                    <small>Opens the printer dialog in a new window.</small>
+                  </span>
+                </label>
+
+                <label className="slip-share-option">
+                  <input
+                    type="checkbox"
+                    checked={shareActions.download}
+                    onChange={(e) => setShareActions((s) => ({ ...s, download: e.target.checked }))}
+                  />
+                  <span>
+                    <strong>Download PDF</strong>
+                    <small>Saves the slip as a PDF file.</small>
+                  </span>
+                </label>
+
+                <label className="slip-share-option">
+                  <input
+                    type="checkbox"
+                    checked={shareActions.whatsapp}
+                    onChange={(e) => setShareActions((s) => ({ ...s, whatsapp: e.target.checked }))}
+                  />
+                  <span>
+                    <strong>Send on WhatsApp</strong>
+                    <small>Sends the same slip as a PDF attachment.</small>
+                  </span>
+                </label>
+
+                {shareActions.whatsapp && (
+                  <div className="slip-share-recipients">
+                    <label className="slip-share-option slip-share-option--nested">
+                      <input
+                        type="checkbox"
+                        checked={shareNumbers.company}
+                        onChange={(e) =>
+                          setShareNumbers((n) => ({ ...n, company: e.target.checked }))
+                        }
+                      />
+                      <span>
+                        <strong>Company number</strong>
+                        <small>
+                          {whatsapp?.companyNumber
+                            ? whatsapp.companyNumber
+                            : whatsapp
+                              ? "Not set — add it under Settings → WhatsApp."
+                              : "Taken from Settings → WhatsApp."}
+                        </small>
+                      </span>
+                    </label>
+
+                    <label className="slip-share-option slip-share-option--nested">
+                      <input
+                        type="checkbox"
+                        checked={shareNumbers.driver}
+                        disabled={!String(shareTarget.row.driverMobileNumber || "").trim()}
+                        onChange={(e) =>
+                          setShareNumbers((n) => ({ ...n, driver: e.target.checked }))
+                        }
+                      />
+                      <span>
+                        <strong>Driver number</strong>
+                        <small>
+                          {String(shareTarget.row.driverMobileNumber || "").trim()
+                            ? `${String(shareTarget.row.driverName || "Driver")} — ${String(shareTarget.row.driverMobileNumber)}`
+                            : "No driver mobile recorded on this entry."}
+                        </small>
+                      </span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {shareActions.whatsapp && whatsapp && !(whatsapp.enabled && whatsapp.configured) && (
+                <div className="erp-alert erp-alert--info" role="status" style={{ marginTop: "14px" }}>
+                  {whatsapp.enabled
+                    ? "WhatsApp sending is not set up yet. Add the gateway key and sending device under Settings → WhatsApp."
+                    : "WhatsApp sharing is switched off under Settings → WhatsApp."}
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={isSharing}
+                onClick={() => setShareTarget(null)}
+              >
+                Close
+              </button>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={isSharing}
+                onClick={() => void confirmShare()}
+              >
+                {isSharing ? "Working..." : "Continue"}
               </button>
             </div>
           </section>

@@ -4669,3 +4669,88 @@ textarea.erp-input,
     font-size: 11.5px;
   }
 }
+
+/* Info banner. Pairs with the --error / --success variants above; used by the
+   wash-entry editing notice and the slip chooser. */
+.erp-alert--info {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+/* Print / download / WhatsApp chooser, opened from a wash entry's slip
+   buttons. Each row is a whole clickable card so the small checkbox is never
+   the only target at a busy print desk. */
+.slip-share-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slip-share-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.slip-share-option:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.slip-share-option:has(input:checked) {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}
+
+.slip-share-option:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.slip-share-option input[type="checkbox"] {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: #0f766e;
+  flex-shrink: 0;
+}
+
+.slip-share-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.slip-share-option strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.slip-share-option small {
+  font-size: 11.5px;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}
+
+/* Recipients hang off "Send on WhatsApp", so they are indented and ruled. */
+.slip-share-recipients {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 18px;
+  padding-left: 14px;
+  border-left: 2px solid #e2e8f0;
+}
+
+.slip-share-option--nested {
+  padding: 10px 12px;
+  background: #f8fafc;
+}
