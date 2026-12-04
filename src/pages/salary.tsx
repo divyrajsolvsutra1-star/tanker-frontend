@@ -619,6 +619,14 @@ export default function SalaryPage() {
                         ₹ {ledger.totals.paid.toLocaleString("en-IN")}
                       </div>
                     </div>
+                    <div>
+                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL BALANCE DUE</div>
+                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#ef4444" }}>
+                        ₹ {ledger.months
+                          .reduce((total, bucket) => total + Number(bucket.remaining || 0), 0)
+                          .toLocaleString("en-IN")}
+                      </div>
+                    </div>
                   </div>
 
                   {ledger.months.map((bucket) => (
