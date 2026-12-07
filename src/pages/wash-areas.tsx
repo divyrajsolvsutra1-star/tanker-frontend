@@ -356,7 +356,7 @@ export default function WashAreasPage() {
       cell: (area: WashArea) => {
         const waiting = trucksWaiting(pendingEntries, area._id);
         return (
-          <strong style={{ color: waiting > 0 ? "#0f766e" : "#94a3b8" }}>
+          <strong style={{ color: waiting > 0 ? "#920364" : "#94a3b8" }}>
             {waiting > 0 ? `${waiting} tanker${waiting > 1 ? "s" : ""}` : "Empty"}
           </strong>
         );

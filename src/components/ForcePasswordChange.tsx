@@ -97,7 +97,7 @@ export default function ForcePasswordChange() {
               height: "36px",
               borderRadius: "8px",
               background: "#f0fdfa",
-              color: "#0f766e",
+              color: "#920364",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -253,7 +253,7 @@ export default function ForcePasswordChange() {
               style={{
                 width: "100%",
                 minHeight: "40px",
-                background: "#0f766e",
+                background: "#920364",
                 color: "#ffffff",
                 fontWeight: 600,
                 fontSize: "13px",

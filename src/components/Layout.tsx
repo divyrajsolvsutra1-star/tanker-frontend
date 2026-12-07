@@ -1,9 +1,9 @@
 import { useRouter } from "next/router";
+import Image from "next/image";
 import { useAuth } from "@/lib/auth-context";
 import Link from "next/link";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import {
-  TruckIcon,
   DashboardIcon,
   DailySalesIcon,
   ReturnsIcon,
@@ -84,7 +84,7 @@ const menuItems: MenuSection[] = [
   {
     section: "MAIN",
     items: [
-      { icon: <DashboardIcon size={17} />, label: "Dashboard", href: "/", module: null },
+      { icon: <DashboardIcon size={17} />, label: "Dashboard", href: "/dashboard", module: null },
       { icon: <DailySalesIcon size={17} />, label: "Daily Sales", href: "/daily-sales", module: "washEntries" },
       { icon: <ReturnsIcon size={17} />, label: "Cancellations", href: "/returns", module: "washStatuses" },
     ],
@@ -262,7 +262,7 @@ export default function Layout({ children, title }: LayoutProps) {
         ...section,
         items: section.items.filter((item) =>
           item.module === null
-            ? !user?.employeeId && item.href === "/"
+            ? !user?.employeeId && item.href === "/dashboard"
             : can(item.module, "view"),
         ),
       }))
@@ -305,13 +305,29 @@ export default function Layout({ children, title }: LayoutProps) {
           aria-expanded={sidebarOpen}
         >
           <div className="sidebar-brand">
-            <span className="sidebar-logo-icon" aria-hidden="true">
-              <TruckIcon size={20} color="#ffffff" />
-            </span>
-            <div className="sidebar-brand-text">
-              <span className="sidebar-brand-title">TANKER</span>
-              <span className="sidebar-brand-sub">WASH MANAGEMENT</span>
-            </div>
+            {sidebarOpen ? (
+              <span className="sidebar-brand-logo-shell">
+                <Image
+                  src="/logo/croma-logo.png"
+                  alt="Croma Quality Service"
+                  width={600}
+                  height={200}
+                  priority
+                  className="sidebar-brand-logo"
+                />
+              </span>
+            ) : (
+              <span className="sidebar-brand-logo-shell sidebar-brand-logo-shell--compact">
+                <Image
+                  src="/logo/croma-logo.png"
+                  alt="Croma Quality Service"
+                  width={600}
+                  height={200}
+                  priority
+                  className="sidebar-brand-logo"
+                />
+              </span>
+            )}
           </div>
         </button>
 

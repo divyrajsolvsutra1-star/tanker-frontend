@@ -643,7 +643,7 @@ export default function AccountingPage() {
       header: "Type",
       cell: (r: AccountItem) => {
         const typeColors: Record<string, string> = {
-          asset: "#0f766e",
+          asset: "#920364",
           liability: "#c2410c",
           income: "#15803d",
           expense: "#b91c1c",
@@ -690,7 +690,7 @@ export default function AccountingPage() {
           <span className="erp-cell-number" style={{ fontSize: "12px" }}>
             <span style={{ color: "#b91c1c" }}>₹ {m.debit.toLocaleString("en-IN")}</span>
             {" / "}
-            <span style={{ color: "#0f766e" }}>₹ {m.credit.toLocaleString("en-IN")}</span>
+            <span style={{ color: "#920364" }}>₹ {m.credit.toLocaleString("en-IN")}</span>
           </span>
         );
       },
@@ -745,7 +745,7 @@ export default function AccountingPage() {
       id: "voucherNumber",
       header: "Voucher #",
       cell: (r: JournalItem) => (
-        <strong style={{ color: "#0f766e", fontFamily: "monospace" }}>
+        <strong style={{ color: "#920364", fontFamily: "monospace" }}>
           {r.voucherNumber}
         </strong>
       ),
@@ -781,7 +781,7 @@ export default function AccountingPage() {
                     background: "#f1f5f9",
                     padding: "2px 6px",
                     borderRadius: "4px",
-                    color: l.debit > 0 ? "#b91c1c" : "#0f766e",
+                    color: l.debit > 0 ? "#b91c1c" : "#920364",
                   }}
                 >
                   {l.debit > 0 ? `Dr ${accName}: ₹${l.debit}` : `Cr ${accName}: ₹${l.credit}`}
@@ -858,8 +858,8 @@ export default function AccountingPage() {
             border: "none",
             background: "none",
             cursor: "pointer",
-            borderBottom: activeTab === "accounts" ? "3px solid #0f766e" : "3px solid transparent",
-            color: activeTab === "accounts" ? "#0f766e" : "#64748b",
+            borderBottom: activeTab === "accounts" ? "3px solid #920364" : "3px solid transparent",
+            color: activeTab === "accounts" ? "#920364" : "#64748b",
             display: "flex",
             alignItems: "center",
             gap: "8px",
@@ -869,7 +869,7 @@ export default function AccountingPage() {
           <span
             style={{
               backgroundColor: activeTab === "accounts" ? "#ccfbf1" : "#f1f5f9",
-              color: activeTab === "accounts" ? "#0f766e" : "#64748b",
+              color: activeTab === "accounts" ? "#920364" : "#64748b",
               borderRadius: "10px",
               padding: "2px 8px",
               fontSize: "12px",
@@ -889,8 +889,8 @@ export default function AccountingPage() {
             border: "none",
             background: "none",
             cursor: "pointer",
-            borderBottom: activeTab === "journals" ? "3px solid #0f766e" : "3px solid transparent",
-            color: activeTab === "journals" ? "#0f766e" : "#64748b",
+            borderBottom: activeTab === "journals" ? "3px solid #920364" : "3px solid transparent",
+            color: activeTab === "journals" ? "#920364" : "#64748b",
             display: "flex",
             alignItems: "center",
             gap: "8px",
@@ -900,7 +900,7 @@ export default function AccountingPage() {
           <span
             style={{
               backgroundColor: activeTab === "journals" ? "#ccfbf1" : "#f1f5f9",
-              color: activeTab === "journals" ? "#0f766e" : "#64748b",
+              color: activeTab === "journals" ? "#920364" : "#64748b",
               borderRadius: "10px",
               padding: "2px 8px",
               fontSize: "12px",

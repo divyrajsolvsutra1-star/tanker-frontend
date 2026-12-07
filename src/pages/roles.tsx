@@ -537,7 +537,7 @@ export default function RolesPage() {
                                 style={{
                                   border: "none",
                                   background: "none",
-                                  color: allCrudChecked ? "#dc2626" : "#0f766e",
+                                  color: allCrudChecked ? "#dc2626" : "#920364",
                                   fontSize: "11px",
                                   cursor: "pointer",
                                   fontWeight: 600,
@@ -559,9 +559,9 @@ export default function RolesPage() {
                                     alignItems: "center",
                                     gap: "6px",
                                     fontSize: "12px",
-                                    color: isChecked ? "#0f766e" : "#64748b",
+                                    color: isChecked ? "#920364" : "#64748b",
                                     background: isChecked ? "#f0fdfa" : "#f8fafc",
-                                    border: `1.5px solid ${isChecked ? "#0f766e" : "#e2e8f0"}`,
+                                    border: `1.5px solid ${isChecked ? "#920364" : "#e2e8f0"}`,
                                     padding: "5px 10px",
                                     borderRadius: "6px",
                                     cursor: isOwnerAdmin ? "not-allowed" : "pointer",
@@ -583,7 +583,7 @@ export default function RolesPage() {
                                         event.target.checked,
                                       )
                                     }
-                                    style={{ accentColor: "#0f766e", width: "14px", height: "14px" }}
+                                    style={{ accentColor: "#920364", width: "14px", height: "14px" }}
                                   />
                                   {action.label}
                                 </label>

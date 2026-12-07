@@ -117,7 +117,7 @@ export default function MonthlyTargets() {
         title: "Revenue",
         caption: "Value of washes billed this month",
         icon: <AccountingIcon size={18} />,
-        accent: "#0d9488",
+        accent: "#008acb",
         achieved: data.achieved.revenue,
         target: data.targets.revenue,
         percent: data.percent.revenue,
@@ -234,9 +234,9 @@ export default function MonthlyTargets() {
             <ChevronLeftIcon size={16} />
           </button>
           <div className="target-month-nav__label">
-            <CalendarIcon size={16} color="#0f766e" />
+            <CalendarIcon size={16} color="#920364" />
             <strong>{monthLabel(monthKey)}</strong>
-            {loading && <SpinnerIcon size={14} color="#0f766e" />}
+            {loading && <SpinnerIcon size={14} color="#920364" />}
           </div>
           <button
             type="button"
@@ -294,13 +294,13 @@ export default function MonthlyTargets() {
 
       {loading && !data ? (
         <div className="erp-card target-empty">
-          <SpinnerIcon size={22} color="#0f766e" />
+          <SpinnerIcon size={22} color="#920364" />
           <p>Loading targets for {monthLabel(monthKey)}...</p>
         </div>
       ) : !data?.hasTarget ? (
         <div className="erp-card target-empty">
           <div className="target-empty__icon" aria-hidden="true">
-            <CalendarIcon size={26} color="#0f766e" />
+            <CalendarIcon size={26} color="#920364" />
           </div>
           <h3>No Targets Set for {monthLabel(monthKey)}</h3>
           <p>

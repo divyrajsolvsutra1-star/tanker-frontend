@@ -472,8 +472,8 @@ export default function ReportsPage() {
               fontWeight: 700,
               cursor: "pointer",
               border: "1.5px solid",
-              backgroundColor: activeCategory === cat.key ? "#0f766e" : "#ffffff",
-              borderColor: activeCategory === cat.key ? "#0f766e" : "#cbd5e1",
+              backgroundColor: activeCategory === cat.key ? "#920364" : "#ffffff",
+              borderColor: activeCategory === cat.key ? "#920364" : "#cbd5e1",
               color: activeCategory === cat.key ? "#ffffff" : "#475569",
               transition: "all 0.15s ease",
             }}
@@ -517,8 +517,8 @@ export default function ReportsPage() {
                   fontWeight: 600,
                   cursor: "pointer",
                   border: "1px solid",
-                  backgroundColor: activePreset === p.id ? "#0f766e" : "#ffffff",
-                  borderColor: activePreset === p.id ? "#0f766e" : "#cbd5e1",
+                  backgroundColor: activePreset === p.id ? "#920364" : "#ffffff",
+                  borderColor: activePreset === p.id ? "#920364" : "#cbd5e1",
                   color: activePreset === p.id ? "#ffffff" : "#475569",
                 }}
               >
@@ -630,7 +630,7 @@ export default function ReportsPage() {
                         return (
                           <tr key={i}>
                             <td className="data-table__cell">
-                              <strong style={{ color: "#0f766e" }}>
+                              <strong style={{ color: "#920364" }}>
                                 #{String(item.entryNumber || item.voucherNumber || i + 1)}
                               </strong>
                             </td>
@@ -656,7 +656,7 @@ export default function ReportsPage() {
                               </span>
                             </td>
                             <td className="data-table__cell data-table__cell--right">
-                              <span className="erp-cell-number" style={{ fontWeight: 700, color: "#0f766e" }}>
+                              <span className="erp-cell-number" style={{ fontWeight: 700, color: "#920364" }}>
                                 ₹ {Number(item.savedRate || item.amount || 0).toLocaleString("en-IN")}
                               </span>
                             </td>
@@ -671,7 +671,7 @@ export default function ReportsPage() {
                         <td colSpan={6} style={{ padding: "12px 14px" }}>
                           TOTAL ({(data.totals as { count?: number }).count ?? displayItems.length} records)
                         </td>
-                        <td style={{ padding: "12px 14px", textAlign: "right", color: "#0f766e", fontSize: "14px" }}>
+                        <td style={{ padding: "12px 14px", textAlign: "right", color: "#920364", fontSize: "14px" }}>
                           ₹ {Number((data.totals as { amount?: number }).amount).toLocaleString("en-IN")}
                         </td>
                       </tr>
@@ -728,7 +728,7 @@ export default function ReportsPage() {
                           </td>
                           <td className="data-table__cell data-table__cell--right">
                             {Number(l.credit) > 0 ? (
-                              <span style={{ color: "#0f766e", fontWeight: 600 }}>
+                              <span style={{ color: "#920364", fontWeight: 600 }}>
                                 ₹ {Number(l.credit).toLocaleString("en-IN")}
                               </span>
                             ) : (
@@ -748,7 +748,7 @@ export default function ReportsPage() {
                         <td style={{ padding: "12px 14px", textAlign: "right", color: "#b91c1c", fontSize: "14px" }}>
                           ₹ {Number(data.totalDebit).toLocaleString("en-IN")}
                         </td>
-                        <td style={{ padding: "12px 14px", textAlign: "right", color: "#0f766e", fontSize: "14px" }}>
+                        <td style={{ padding: "12px 14px", textAlign: "right", color: "#920364", fontSize: "14px" }}>
                           ₹ {Number(data.totalCredit).toLocaleString("en-IN")}
                         </td>
                       </tr>
@@ -781,7 +781,7 @@ export default function ReportsPage() {
                         <td className="data-table__cell data-table__cell--right">{Number(row.immediate)}</td>
                         <td className="data-table__cell data-table__cell--right">{Number(row.credit)}</td>
                         <td className="data-table__cell data-table__cell--right">
-                          <span className="erp-cell-number" style={{ fontWeight: 700, color: "#0f766e" }}>
+                          <span className="erp-cell-number" style={{ fontWeight: 700, color: "#920364" }}>
                             ₹ {Number(row.totalAmount).toLocaleString("en-IN")}
                           </span>
                         </td>
@@ -822,7 +822,7 @@ export default function ReportsPage() {
                           <span
                             className="erp-cell-number"
                             style={{
-                              color: Number(row.outstanding || 0) > 0 ? "#b91c1c" : "#0f766e",
+                              color: Number(row.outstanding || 0) > 0 ? "#b91c1c" : "#920364",
                               fontWeight: 700,
                             }}
                           >

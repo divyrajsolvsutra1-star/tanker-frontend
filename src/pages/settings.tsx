@@ -9,6 +9,9 @@ export default function SettingsPage() {
   const [businessName, setBusinessName] = useState("");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
+  const [gstNumber, setGstNumber] = useState("");
+  const [panNumber, setPanNumber] = useState("");
+  const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -21,10 +24,16 @@ export default function SettingsPage() {
             businessName?: string;
             address?: string;
             phone?: string;
+            gstNumber?: string;
+            panNumber?: string;
+            email?: string;
           };
           setBusinessName(value.businessName || "");
           setAddress(value.address || "");
           setPhone(value.phone || "");
+          setGstNumber(value.gstNumber || "");
+          setPanNumber(value.panNumber || "");
+          setEmail(value.email || "");
         }
       })
       .catch(() => {});
@@ -35,6 +44,15 @@ export default function SettingsPage() {
     const errors: Record<string, string> = {};
     if (!businessName.trim()) errors.businessName = "Business / Company Name is required.";
     if (!address.trim()) errors.address = "Terminal & Wash Hub Address is required.";
+    if (gstNumber.trim() && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber.trim().toUpperCase())) {
+      errors.gstNumber = "Enter a valid 15-character GSTIN.";
+    }
+    if (panNumber.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panNumber.trim().toUpperCase())) {
+      errors.panNumber = "Enter a valid 10-character PAN.";
+    }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = "Enter a valid email address.";
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -45,7 +63,14 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           key: "business",
-          value: { businessName, address, phone },
+          value: {
+            businessName,
+            address,
+            phone,
+            gstNumber: gstNumber.trim().toUpperCase(),
+            panNumber: panNumber.trim().toUpperCase(),
+            email: email.trim().toLowerCase(),
+          },
         }),
       });
       toast.success("Business profile and operational settings saved.");
@@ -109,6 +134,54 @@ export default function SettingsPage() {
               placeholder="+91 98765 43210"
               onChange={(e) => setPhone(e.target.value)}
             />
+          </div>
+
+          <div className={`erp-field-group ${fieldErrors.gstNumber ? "erp-field-group--error" : ""}`}>
+            <label htmlFor="setting-gst">Business GST Number</label>
+            <input
+              id="setting-gst"
+              maxLength={15}
+              className={`erp-input ${fieldErrors.gstNumber ? "erp-input--error" : ""}`}
+              value={gstNumber}
+              placeholder="15-character GSTIN (optional)"
+              onChange={(e) => {
+                setGstNumber(e.target.value.toUpperCase());
+                setFieldErrors((current) => ({ ...current, gstNumber: "" }));
+              }}
+            />
+            {fieldErrors.gstNumber && <span className="erp-field-error-msg">{fieldErrors.gstNumber}</span>}
+          </div>
+
+          <div className={`erp-field-group ${fieldErrors.panNumber ? "erp-field-group--error" : ""}`}>
+            <label htmlFor="setting-pan">Business PAN Number</label>
+            <input
+              id="setting-pan"
+              maxLength={10}
+              className={`erp-input ${fieldErrors.panNumber ? "erp-input--error" : ""}`}
+              value={panNumber}
+              placeholder="10-character PAN (optional)"
+              onChange={(e) => {
+                setPanNumber(e.target.value.toUpperCase());
+                setFieldErrors((current) => ({ ...current, panNumber: "" }));
+              }}
+            />
+            {fieldErrors.panNumber && <span className="erp-field-error-msg">{fieldErrors.panNumber}</span>}
+          </div>
+
+          <div className={`erp-field-group ${fieldErrors.email ? "erp-field-group--error" : ""}`}>
+            <label htmlFor="setting-email">Business Email</label>
+            <input
+              id="setting-email"
+              type="email"
+              className={`erp-input ${fieldErrors.email ? "erp-input--error" : ""}`}
+              value={email}
+              placeholder="Email printed on certificate (optional)"
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setFieldErrors((current) => ({ ...current, email: "" }));
+              }}
+            />
+            {fieldErrors.email && <span className="erp-field-error-msg">{fieldErrors.email}</span>}
           </div>
 
           <div style={{ marginTop: "12px" }}>

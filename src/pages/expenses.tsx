@@ -134,11 +134,15 @@ export default function ExpensesPage() {
               { value: "upi", label: "UPI" },
               { value: "bank", label: "Bank" },
             ],
+            updateValues: (value): Record<string, string | number> =>
+              value === "cash" ? { accountId: "" } : {},
           },
           {
             name: "accountId",
-            label: "Paid From Bank Account",
-            options: bankOptions.length ? bankOptions : undefined,
+            label: "Paid From Bank / UPI Account",
+            options: bankOptions,
+            visibleWhen: (values) => values.paymentMode === "bank" || values.paymentMode === "upi",
+            requiredWhen: (values) => values.paymentMode === "bank" || values.paymentMode === "upi",
             onAddNew: (query) => {
               setBankSearchQuery(query || "");
               setIsBankModalOpen(true);

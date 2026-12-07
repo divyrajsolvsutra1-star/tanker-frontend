@@ -19,14 +19,17 @@ import {
   getBusinessResource,
   getWhatsAppStatus,
   shareReceiptOnWhatsApp,
+  updateBusinessResource,
   type WhatsAppStatus,
 } from "@/lib/api";
 import {
+  CERTIFICATE_STAGES,
   buildReceiptPdf,
   downloadReceiptPdf,
   openSlipWindow,
   printReceiptWindow,
   receiptCaption,
+  type CertificateChecklistAnswer,
   type ReceiptData,
   type ReceiptFormat,
 } from "@/lib/receipt-slip";
@@ -45,14 +48,98 @@ import { toast } from "react-toastify";
 
 type Item = Record<string, unknown>;
 type WashStatus = "all" | "booked" | "washing" | "completed" | "delivered" | "cancelled";
+type BillingModeFilter = "all" | "gst" | "non_gst";
+type CertificateVerificationRecord = {
+  answers?: unknown[];
+  verifiedAt?: string | Date;
+  verifiedBy?: { displayName?: string } | string;
+};
+const GST_RATE = 18;
+const CERTIFICATE_VERIFIER_ROLES = new Set([
+  "owner_admin",
+  "admin",
+  "manager",
+  "washer",
+  "washer_employee",
+]);
 
 const PAYMENT_FILTER_OPTIONS = [
   { value: "all", label: "All payment methods" },
   { value: "cash", label: "Cash" },
   { value: "upi", label: "UPI / Online" },
   { value: "bank", label: "Bank Card / Transfer" },
+  { value: "cheque", label: "Cheque" },
   { value: "credit", label: "Credit / Ledger" },
 ];
+
+const BILLING_MODE_FILTER_OPTIONS = [
+  { value: "all", label: "All bill types" },
+  { value: "gst", label: "GST bills" },
+  { value: "non_gst", label: "Non-GST bills" },
+];
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: "Cash",
+  upi: "UPI / Online",
+  bank: "Bank Card / Transfer",
+  cheque: "Cheque",
+};
+
+function paymentMethodLabel(value: unknown): string {
+  const method = String(value ?? "").toLowerCase();
+  return PAYMENT_METHOD_LABELS[method] ?? (method || "—");
+}
+
+function certificateVerificationOf(row: Item): CertificateVerificationRecord | undefined {
+  const verification = row.certificateVerification;
+  return verification && typeof verification === "object"
+    ? verification as CertificateVerificationRecord
+    : undefined;
+}
+
+function certificateAnswersOf(row: Item): CertificateChecklistAnswer[] {
+  const answers = certificateVerificationOf(row)?.answers ?? [];
+  return CERTIFICATE_STAGES.map((_, index) => {
+    const answer = answers[index];
+    return answer === "yes" || answer === "no" || answer === "na" ? answer : "";
+  });
+}
+
+function isCertificateVerified(row: Item): boolean {
+  return Boolean(certificateVerificationOf(row)?.verifiedAt) &&
+    ["completed", "delivered"].includes(String(row.status || "").toLowerCase());
+}
+
+function canVerifyCertificateForStatus(row: Item): boolean {
+  return ["completed", "delivered"].includes(String(row.status || "").toLowerCase());
+}
+
+function cleaningTimesOf(row: Item): { start: string; end: string } {
+  const history = Array.isArray(row.statusHistory)
+    ? (row.statusHistory as { status?: string; changedAt?: string | Date }[])
+      .map((item) => ({ ...item, time: new Date(String(item.changedAt || "")).getTime() }))
+      .filter((item) => Number.isFinite(item.time))
+      .sort((a, b) => a.time - b.time)
+    : [];
+  let startIndex = -1;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    if (history[index].status === "washing") {
+      startIndex = index;
+      break;
+    }
+  }
+  if (startIndex < 0) return { start: "", end: "" };
+
+  const timeLabel = (timestamp: number) =>
+    new Date(timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  const finish = history.slice(startIndex + 1).find((item) =>
+    item.status === "completed" || item.status === "delivered",
+  );
+  return {
+    start: timeLabel(history[startIndex].time),
+    end: finish ? timeLabel(finish.time) : "",
+  };
+}
 
 /** Id of the bay an entry runs in; entries with no area share one queue. */
 function washAreaKeyOf(entry: Item): string {
@@ -90,6 +177,9 @@ export default function WashEntriesPage() {
   const canDeleteEntry = can("washEntries", "delete");
   const canUpdateStatus = can("washStatuses", "update");
   const canPrintReceipt = can("receipts", "view");
+  const canVerifyCertificate =
+    Boolean(user?.role && CERTIFICATE_VERIFIER_ROLES.has(user.role)) &&
+    can("washStatuses", "update");
 
   const [items, setItems] = useState<Item[]>([]);
   const [customers, setCustomers] = useState<Item[]>([]);
@@ -101,9 +191,11 @@ export default function WashEntriesPage() {
   const [activeTab, setActiveTab] = useState<WashStatus>("all");
   const [washTypeFilter, setWashTypeFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
+  const [billingModeFilter, setBillingModeFilter] = useState<BillingModeFilter>("all");
   const [draftWashStatusFilter, setDraftWashStatusFilter] = useState<WashStatus>("all");
   const [draftWashTypeFilter, setDraftWashTypeFilter] = useState("all");
   const [draftPaymentFilter, setDraftPaymentFilter] = useState("all");
+  const [draftBillingModeFilter, setDraftBillingModeFilter] = useState<BillingModeFilter>("all");
   const [search, setSearch] = useState("");
   const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -122,6 +214,9 @@ export default function WashEntriesPage() {
   const [shareActions, setShareActions] = useState({ print: true, download: false, whatsapp: false });
   const [shareNumbers, setShareNumbers] = useState({ driver: true, customer: true });
   const [isSharing, setIsSharing] = useState(false);
+  const [certificateVerificationTarget, setCertificateVerificationTarget] = useState<Item | null>(null);
+  const [certificateAnswers, setCertificateAnswers] = useState<CertificateChecklistAnswer[]>([]);
+  const [isSavingCertificateVerification, setIsSavingCertificateVerification] = useState(false);
   // Null until it loads, and whenever the request is refused; the chooser
   // then simply offers WhatsApp without previewing what it would reach.
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus | null>(null);
@@ -129,6 +224,9 @@ export default function WashEntriesPage() {
     | { name?: string; customerType?: string; mobileNumber?: string }
     | undefined;
   const shareCustomerMobile = String(shareCustomer?.mobileNumber || "").trim();
+  const certificateChecklistComplete =
+    certificateAnswers.length === CERTIFICATE_STAGES.length &&
+    certificateAnswers.every((answer) => answer !== "");
 
   // Quick Master Modals State
   const router = useRouter();
@@ -148,15 +246,24 @@ export default function WashEntriesPage() {
     paymentType: "immediate",
     paymentMethod: "cash",
     status: "booked",
+    gstRate: GST_RATE,
   });
   const [loading, setLoading] = useState(true);
   // Business profile printed on receipts, configured under Settings.
-  const [business, setBusiness] = useState<{ businessName?: string; address?: string; phone?: string }>({});
+  const [business, setBusiness] = useState<{
+    businessName?: string;
+    address?: string;
+    phone?: string;
+    gstNumber?: string;
+    panNumber?: string;
+    email?: string;
+  }>({});
   // Live credit position for the customer chosen in the form.
   const [creditStatus, setCreditStatus] = useState<{
     customerId: string;
     creditLimit: number;
     outstanding: number;
+    creditUsed: number;
     remaining: number | null;
   } | null>(null);
   const [creditStatusError, setCreditStatusError] = useState<{
@@ -164,12 +271,16 @@ export default function WashEntriesPage() {
     message: string;
   } | null>(null);
   const [creditStatusRefreshKey, setCreditStatusRefreshKey] = useState(0);
+  const [creditLimitEditCustomerId, setCreditLimitEditCustomerId] = useState<string | null>(null);
+  const [creditLimitDraft, setCreditLimitDraft] = useState("");
+  const [isSavingCreditLimit, setIsSavingCreditLimit] = useState(false);
+  const canUpdateCustomer = can("customers", "update");
 
   useEffect(() => {
     const id = form.customerId ? String(form.customerId) : "";
     if (!id) return;
     let active = true;
-    apiRequest<{ creditLimit: number; outstanding: number; remaining: number | null }>(
+    apiRequest<{ creditLimit: number; outstanding: number; creditUsed: number; remaining: number | null }>(
       `customers/${id}/credit-status`,
     )
       .then((d) => {
@@ -297,12 +408,106 @@ export default function WashEntriesPage() {
     creditStatusError?.customerId === selectedCreditCustomerId ? creditStatusError.message : null;
   const isCreditStatusLoading =
     Boolean(selectedCreditCustomerId) && !selectedCreditStatus && !selectedCreditStatusError;
+  const selectedCustomer = customers.find(
+    (customer) => String(customer._id) === selectedCreditCustomerId,
+  );
+  const selectedBillMode = String(form.billingMode || "non_gst");
+  const billingPreview = useMemo(() => {
+    const taxableAmount = Math.max(0, Number(form.savedRate) || 0);
+    const gstRateInput = String(form.gstRate ?? GST_RATE).trim();
+    const gstRate = Number(gstRateInput);
+    const isGstRateValid =
+      gstRateInput !== "" && Number.isFinite(gstRate) && gstRate >= 0 && gstRate <= 100;
+    if (selectedBillMode !== "gst") {
+      return {
+        taxableAmount,
+        gstRate,
+        isGstRateValid: true,
+        gstAmount: 0,
+        totalAmount: taxableAmount,
+        taxLabel: "",
+      };
+    }
+
+    const gstAmount = isGstRateValid
+      ? Math.round((taxableAmount * gstRate / 100 + Number.EPSILON) * 100) / 100
+      : 0;
+    const customerGst = String(selectedCustomer?.gstNumber || "");
+    const sellerGst = String(business.gstNumber || "");
+    const hasBothGstins = customerGst.length >= 2 && sellerGst.length >= 2;
+    const taxLabel = !isGstRateValid
+      ? "GST rate required"
+      : !hasBothGstins
+      ? "GSTIN setup required"
+      : customerGst.slice(0, 2) === sellerGst.slice(0, 2)
+        ? `CGST + SGST (${gstRate / 2}% each)`
+        : `IGST (${gstRate}%)`;
+    return {
+      taxableAmount,
+      gstRate,
+      isGstRateValid,
+      gstAmount,
+      totalAmount: Math.round((taxableAmount + gstAmount + Number.EPSILON) * 100) / 100,
+      taxLabel,
+    };
+  }, [business.gstNumber, form.gstRate, form.savedRate, selectedCustomer, selectedBillMode]);
+  const creditUsed = selectedCreditStatus
+    ? Number(selectedCreditStatus.creditUsed ?? Math.max(0, selectedCreditStatus.outstanding))
+    : 0;
+  const projectedCreditOutstanding =
+    (selectedCreditStatus?.outstanding ?? 0) + billingPreview.totalAmount;
+  const exceedsCreditLimit = Boolean(
+    selectedCreditStatus &&
+    (selectedCreditStatus.creditLimit <= 0 ||
+      projectedCreditOutstanding > selectedCreditStatus.creditLimit),
+  );
+  const projectedCreditRemaining = selectedCreditStatus && selectedCreditStatus.creditLimit > 0
+    ? Math.max(0, selectedCreditStatus.creditLimit - Math.max(0, projectedCreditOutstanding))
+    : null;
+
+  async function saveCreditLimit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedCreditCustomerId || creditLimitEditCustomerId !== selectedCreditCustomerId) return;
+    const limit = Number(creditLimitDraft);
+    if (!Number.isFinite(limit) || limit <= 0) {
+      toast.error("Enter a credit limit greater than ₹0 to enable credit.");
+      return;
+    }
+
+    setIsSavingCreditLimit(true);
+    try {
+      await updateBusinessResource<Item>("customers", selectedCreditCustomerId, {
+        creditLimit: limit,
+      });
+      setCreditStatus((current) =>
+        current?.customerId === selectedCreditCustomerId
+          ? {
+              ...current,
+              creditLimit: limit,
+              remaining: Math.max(0, limit - Math.max(0, current.outstanding)),
+            }
+          : current,
+      );
+      setCreditLimitEditCustomerId(null);
+      setCreditLimitDraft("");
+      setCreditStatusRefreshKey((key) => key + 1);
+      toast.success("Customer credit limit saved.");
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : "Could not save the customer credit limit.");
+    } finally {
+      setIsSavingCreditLimit(false);
+    }
+  }
 
   function handleCustomerCreated(newCust: Item) {
     const cid = String(newCust._id || newCust.id || "");
     if (!cid) return;
     setCustomers((prev) => [newCust, ...prev.filter((c) => String(c._id || c.id) !== cid)]);
-    setForm((prev) => ({ ...prev, customerId: cid }));
+    setForm((prev) => ({
+      ...prev,
+      customerId: cid,
+      billingMode: "non_gst",
+    }));
     if (form.washTypeId) {
       updateRate(cid, String(form.washTypeId));
     }
@@ -320,6 +525,7 @@ export default function WashEntriesPage() {
       ...prev,
       vehicleId: vid,
       customerId: prev.customerId || custId,
+      billingMode: prev.customerId ? prev.billingMode : "non_gst",
       driverName: prev.driverName || String(newVeh.driverName || ""),
       driverMobileNumber: prev.driverMobileNumber || String(newVeh.driverMobileNumber || ""),
     }));
@@ -378,18 +584,42 @@ export default function WashEntriesPage() {
     if (form.savedRate === undefined || form.savedRate === null || form.savedRate === "" || Number(form.savedRate) < 0) {
       errors.savedRate = "Wash charge rate is required (minimum ₹ 0).";
     }
+    if (selectedBillMode === "gst") {
+      const gstRateInput = String(form.gstRate ?? "").trim();
+      const gstRate = Number(gstRateInput);
+      if (
+        gstRateInput === "" ||
+        !Number.isFinite(gstRate) ||
+        gstRate < 0 ||
+        gstRate > 100
+      ) {
+        errors.gstRate = "Enter a GST rate between 0 and 100.";
+      }
+    }
     if (!form.paymentType) {
       errors.paymentType = "Payment terms is required.";
+    }
+    if (!editingEntry && form.paymentType === "credit" && form.customerId) {
+      if (!selectedCreditStatus) {
+        errors.paymentType = selectedCreditStatusError
+          ? `Could not check credit availability: ${selectedCreditStatusError}`
+          : "Wait for the customer's credit position to load before using credit.";
+      } else if (exceedsCreditLimit) {
+        errors.paymentType =
+          selectedCreditStatus.creditLimit <= 0
+            ? "Set a positive credit limit for this customer before using credit, or choose Immediate payment."
+            : "Credit limit would be exceeded. Use immediate payment or increase the customer's credit limit.";
+      }
     }
     if (form.paymentType === "immediate" && !form.paymentMethod) {
       errors.paymentMethod = "Payment method is required for immediate counter payment.";
     }
     if (
       form.paymentType === "immediate" &&
-      (form.paymentMethod === "bank" || form.paymentMethod === "upi") &&
+      ["bank", "upi", "cheque"].includes(String(form.paymentMethod)) &&
       !form.bankAccountId
     ) {
-      errors.bankAccountId = "Deposit bank account is required for bank or UPI payments.";
+      errors.bankAccountId = "Deposit bank account is required for bank, UPI, or cheque payments.";
     }
     const driverMobile = String(form.driverMobileNumber || "").trim();
     if (driverMobile && !/^[6-9]\d{9}$/.test(driverMobile)) {
@@ -412,8 +642,8 @@ export default function WashEntriesPage() {
       const employeeIds = form.employeeId ? [String(form.employeeId)] : [];
 
       if (editingEntry) {
-        // Only the operational fields are editable; the server rejects changes
-        // to charge, payment or customer once the entry is posted.
+        // Only operational fields are editable; the server rejects charge,
+        // bill-type, payment and customer changes once the entry is posted.
         await apiRequest(`wash-entries/${String(editingEntry._id)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -438,9 +668,8 @@ export default function WashEntriesPage() {
         });
         toast.success(`Wash entry #${String(r.item.entryNumber)} registered successfully.`);
       }
-
       closeDrawer();
-      setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked" });
+      setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked", gstRate: GST_RATE });
       await load();
     } catch (e) {
       toast.error(
@@ -462,7 +691,7 @@ export default function WashEntriesPage() {
 
   function openCreateDrawer() {
     setEditingEntry(null);
-    setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked" });
+    setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked", gstRate: GST_RATE });
     setFieldErrors({});
     setIsDrawerOpen(true);
   }
@@ -475,6 +704,8 @@ export default function WashEntriesPage() {
       vehicleId: refId(row.vehicleId),
       washTypeId: refId(row.washTypeId),
       savedRate: Number(row.savedRate || 0),
+      gstRate: Number(row.gstRate ?? GST_RATE),
+      billingMode: String(row.billingMode || "non_gst"),
       paymentType: String(row.paymentType || "immediate"),
       paymentMethod: String(row.paymentMethod || "cash"),
       employeeId: employeeIds.length ? refId(employeeIds[0]) : "",
@@ -584,6 +815,11 @@ export default function WashEntriesPage() {
       typeof r.washTypeId === "object" && r.washTypeId
         ? (r.washTypeId as { name: string }).name
         : "-";
+    const cargoName =
+      String(r.cargoName || "") ||
+      (typeof r.cargoId === "object" && r.cargoId
+        ? String((r.cargoId as { name?: string }).name || "")
+        : "");
     // Which bay runs this wash and when its turn is estimated to start, so the
     // driver knows where to wait. Blank once the wash is done.
     const slipEta = queueEta.map[String(r._id)];
@@ -597,9 +833,10 @@ export default function WashEntriesPage() {
         : "";
     const employees = Array.isArray(r.employeeIds)
       ? r.employeeIds
-          .map((e) => (typeof e === "object" && e ? (e as { name: string }).name : String(e)))
-          .join(", ")
+        .map((e) => (typeof e === "object" && e ? (e as { name: string }).name : String(e)))
+        .join(", ")
       : "";
+    const cleaningTimes = cleaningTimesOf(r);
 
     // Credit limit / remaining, from the snapshot taken when the entry was made.
     const snap = r.creditSnapshot as { limit?: number; remainingAfter?: number | null } | undefined;
@@ -617,12 +854,23 @@ export default function WashEntriesPage() {
       driverName: String(r.driverName || ""),
       driverMobile: String(r.driverMobileNumber || ""),
       washType,
+      cargoName,
+      cleaningStartTime: cleaningTimes.start,
+      cleaningEndTime: cleaningTimes.end,
+      certificateAnswers: certificateAnswersOf(r),
       washArea: washAreaNameOf(r),
       areaToken: Number(r.areaTokenNumber) || 0,
       queuePosition: isWaiting && slipEta ? slipEta.position : 0,
       turnText,
       employees: employees || "-",
       amount: Number(r.savedRate || 0),
+      totalAmount: Number(r.totalAmount ?? r.savedRate ?? 0),
+      billingMode: r.billingMode === "gst" ? "gst" : "non_gst",
+      gstRate: Number(r.gstRate || 0),
+      cgstAmount: Number(r.cgstAmount || 0),
+      sgstAmount: Number(r.sgstAmount || 0),
+      igstAmount: Number(r.igstAmount || 0),
+      gstAmount: Number(r.gstAmount || 0),
       paymentType: String(r.paymentType || ""),
       paymentMethod: String(r.paymentMethod || ""),
       status: slipStatus,
@@ -633,7 +881,18 @@ export default function WashEntriesPage() {
         name: business.businessName || "",
         address: business.address || "",
         phone: business.phone || "",
+        gstNumber: String(r.sellerGstNumber || business.gstNumber || ""),
+        panNumber: business.panNumber || "",
+        email: business.email || "",
       },
+      customerGstNumber:
+        String(
+          r.customerGstNumber ||
+            (typeof r.customerId === "object" && r.customerId
+              ? (r.customerId as { gstNumber?: string }).gstNumber
+              : "") ||
+            "",
+        ),
     };
   }
 
@@ -647,8 +906,83 @@ export default function WashEntriesPage() {
     format: ReceiptFormat = "thermal",
     targetWindow?: Window | null,
   ) {
+    if (format === "certificate" && !isCertificateVerified(r)) {
+      toast.error("Verify the cleaning certificate before printing or downloading it.");
+      return;
+    }
     if (!printReceiptWindow(buildReceiptData(r), format, targetWindow)) {
       toast.error("Allow pop-ups for this site to print the slip.");
+    }
+  }
+
+  function openCertificateVerificationDialog(row: Item) {
+    if (!canVerifyCertificate) {
+      toast.error("Only Admin, Manager, or Washer accounts can verify cleaning certificates.");
+      return;
+    }
+    if (!["washing", "completed", "delivered"].includes(String(row.status || "").toLowerCase())) {
+      toast.error("Start the wash before completing its certificate checklist.");
+      return;
+    }
+    setCertificateAnswers(certificateAnswersOf(row));
+    setCertificateVerificationTarget(row);
+  }
+
+  async function saveCertificateVerification(verify: boolean) {
+    if (!certificateVerificationTarget) return;
+    if (!canVerifyCertificate) {
+      toast.error("Only Admin, Manager, or Washer accounts can verify cleaning certificates.");
+      return;
+    }
+    if (verify && !certificateChecklistComplete) {
+      toast.error("Answer every checklist step before marking the certificate verified.");
+      return;
+    }
+    if (verify && !canVerifyCertificateForStatus(certificateVerificationTarget)) {
+      toast.error("Complete the wash before verifying its cleaning certificate.");
+      return;
+    }
+
+    const entryId = String(certificateVerificationTarget._id || "");
+    if (!entryId) {
+      toast.error("Could not identify the wash entry for certificate verification.");
+      return;
+    }
+
+    setIsSavingCertificateVerification(true);
+    try {
+      const result = await apiRequest<{ item: Item }>(
+        `wash-entries/${encodeURIComponent(entryId)}/certificate-verification`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ answers: certificateAnswers, verify }),
+        },
+      );
+      const updatedRow = {
+        ...certificateVerificationTarget,
+        certificateVerification: result.item.certificateVerification,
+      };
+      setItems((previous) =>
+        previous.map((item) =>
+          String(item._id) === entryId ? updatedRow : item,
+        ),
+      );
+      if (verify) {
+        setCertificateVerificationTarget(null);
+        toast.success("Certificate verified. Printing and download are now available.");
+      } else {
+        setCertificateVerificationTarget(updatedRow);
+        toast.success("Certificate checklist progress saved.");
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError
+          ? error.message
+          : "Could not save certificate verification.",
+      );
+    } finally {
+      setIsSavingCertificateVerification(false);
     }
   }
 
@@ -658,6 +992,10 @@ export default function WashEntriesPage() {
    * "download" or "WhatsApp" never also spits out a printed slip.
    */
   function openShareDialog(row: Item, format: ReceiptFormat) {
+    if (format === "certificate" && !isCertificateVerified(row)) {
+      toast.error("Verify the cleaning certificate before printing or downloading it.");
+      return;
+    }
     setShareActions({ print: false, download: false, whatsapp: false });
     setShareNumbers({
       driver: Boolean(String(row.driverMobileNumber || "").trim()),
@@ -678,6 +1016,15 @@ export default function WashEntriesPage() {
   async function confirmShare() {
     if (!shareTarget) return;
     const { row, format } = shareTarget;
+    if (format === "certificate" && !isCertificateVerified(row)) {
+      toast.error("Verify the cleaning certificate before printing or downloading it.");
+      setShareTarget(null);
+      return;
+    }
+    if (shareActions.whatsapp && !canPrintReceipt) {
+      toast.error("You do not have permission to share receipts on WhatsApp.");
+      return;
+    }
     const targets = (["driver", "customer"] as const).filter((t) => shareNumbers[t]);
 
     if (!shareActions.print && !shareActions.download && !shareActions.whatsapp) {
@@ -721,6 +1068,7 @@ export default function WashEntriesPage() {
       const pending = shareReceiptOnWhatsApp(String(row._id), {
         pdfBase64: pdf.base64,
         filename: pdf.filename,
+        receiptFormat: format,
         caption: receiptCaption(data),
         targets: [...targets],
       });
@@ -852,6 +1200,7 @@ export default function WashEntriesPage() {
     { value: "cash", label: "Cash" },
     { value: "upi", label: "UPI / Online" },
     { value: "bank", label: "Bank Card / Transfer" },
+    { value: "cheque", label: "Cheque" },
   ];
 
   const filteredItems = useMemo(() => {
@@ -877,14 +1226,20 @@ export default function WashEntriesPage() {
           return false;
         }
       }
+      if (
+        billingModeFilter !== "all" &&
+        String(row.billingMode || "non_gst").toLowerCase() !== billingModeFilter
+      ) {
+        return false;
+      }
       if (!search) return true;
       const q = search.toLowerCase();
       const num = String(row.entryNumber || "");
       const cust = String((row.customerId as { name?: string })?.name || row.customerId || "").toLowerCase();
       const veh = String((row.vehicleId as { vehicleNumber?: string })?.vehicleNumber || row.vehicleId || "").toLowerCase();
-      return num.includes(q) || cust.includes(q) || veh.includes(q);
+      return num.includes(q) || cust.includes(q) || veh.includes(q) || String(row.cargoName || "").toLowerCase().includes(q);
     });
-  }, [items, activeTab, washTypeFilter, paymentFilter, search]);
+  }, [items, activeTab, washTypeFilter, paymentFilter, billingModeFilter, search]);
 
   const activeWashCount = useMemo(
     () => items.filter((r) => String(r.status).toLowerCase() === "washing").length,
@@ -915,7 +1270,7 @@ export default function WashEntriesPage() {
     { id: "cancelled", label: "Cancelled", count: cancelledCount },
   ];
   const totalRevenue = useMemo(
-    () => items.reduce((acc, r) => acc + Number(r.savedRate || 0), 0),
+    () => items.reduce((acc, r) => acc + Number(r.totalAmount ?? r.savedRate ?? 0), 0),
     [items]
   );
 
@@ -1029,9 +1384,8 @@ export default function WashEntriesPage() {
     () =>
       washAreaCandidates.map((area) => ({
         value: area.id,
-        label: `${area.name} — free ${hhmm(area.freeAt)}${
-          area.waiting > 0 ? ` · ${area.waiting} waiting` : " · empty"
-        }`,
+        label: `${area.name} — free ${hhmm(area.freeAt)}${area.waiting > 0 ? ` · ${area.waiting} waiting` : " · empty"
+          }`,
       })),
     [washAreaCandidates],
   );
@@ -1082,7 +1436,7 @@ export default function WashEntriesPage() {
 
 
 
- const stats = [
+  const stats = [
     { label: user?.employeeId ? "MY ASSIGNED JOBS" : "TOTAL ENTRIES", value: items.length },
     { label: "CURRENTLY WASHING", value: activeWashCount, color: "teal" as const },
     { label: "COMPLETED TODAY", value: completedCount, color: "active" as const },
@@ -1098,10 +1452,10 @@ export default function WashEntriesPage() {
     // The billed-amount tile is money, so it is hidden from no-price roles.
     ...(canSeePrices
       ? [{
-          label: "TOTAL BILLED AMOUNT",
-          value: `₹ ${totalRevenue.toLocaleString("en-IN")}`,
-          color: "active" as const,
-        }]
+        label: "TOTAL BILLED AMOUNT",
+        value: `₹ ${totalRevenue.toLocaleString("en-IN")}`,
+        color: "active" as const,
+      }]
       : []),
   ];
 
@@ -1115,11 +1469,11 @@ export default function WashEntriesPage() {
           <span style={{ fontSize: "11px", color: "#64748b" }}>
             {r.entryDate
               ? new Date(String(r.entryDate)).toLocaleString("en-IN", {
-                  day: "2-digit",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
+                day: "2-digit",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
               : "-"}
           </span>
         </div>
@@ -1156,8 +1510,8 @@ export default function WashEntriesPage() {
         const w = r.washTypeId as { name?: string } | undefined;
         const washers = Array.isArray(r.employeeIds)
           ? (r.employeeIds as { name?: string }[])
-              .map((e) => (e && typeof e === "object" ? e.name : undefined))
-              .filter(Boolean)
+            .map((e) => (e && typeof e === "object" ? e.name : undefined))
+            .filter(Boolean)
           : [];
         return (
           <div>
@@ -1171,52 +1525,63 @@ export default function WashEntriesPage() {
         );
       },
     },
-    ...(canSeePrices ? [
     {
-      id: "charge",
-      header: "Charge",
-      align: "right" as const,
-      cell: (r: Item) => {
-        const rate = Number(r.savedRate || 0);
-        // A zero charge means no rate is configured for this customer + wash
-        // type, so flag it rather than showing a bare "₹ 0".
-        if (rate === 0) {
+      id: "cargo",
+      header: "Previous Cargo",
+      cell: (r: Item) => String(r.cargoName || "—"),
+    },
+    ...(canSeePrices ? [
+      {
+        id: "charge",
+        header: "Bill Total",
+        align: "right" as const,
+        cell: (r: Item) => {
+          const rate = Number(r.savedRate || 0);
+          const total = Number(r.totalAmount ?? rate);
+          // A zero charge means no rate is configured for this customer + wash
+          // type, so flag it rather than showing a bare "₹ 0".
+          if (rate === 0) {
+            return (
+              <span
+                title="No rate is configured for this customer and wash type. Set it under Wash Types."
+                style={{ color: "#b45309", fontWeight: 600, fontSize: "12px", whiteSpace: "nowrap" }}
+              >
+                ₹ 0 · rate not set
+              </span>
+            );
+          }
           return (
-            <span
-              title="No rate is configured for this customer and wash type. Set it under Wash Types."
-              style={{ color: "#b45309", fontWeight: 600, fontSize: "12px", whiteSpace: "nowrap" }}
-            >
-              ₹ 0 · rate not set
+            <span className="erp-cell-number" style={{ color: "#920364", fontWeight: 600 }}>
+              ₹ {total.toLocaleString("en-IN")}
+              {total > rate && (
+                <small style={{ display: "block", color: "#64748b", fontWeight: 500 }}>
+                  includes GST
+                </small>
+              )}
+              {r.rateModified ? (
+                <span
+                  title="This rate was overridden at entry time."
+                  style={{ color: "#b45309", fontSize: "11px", marginLeft: "4px" }}
+                >
+                  ●
+                </span>
+              ) : null}
             </span>
           );
-        }
-        return (
-          <span className="erp-cell-number" style={{ color: "#0f766e", fontWeight: 600 }}>
-            ₹ {rate.toLocaleString("en-IN")}
-            {r.rateModified ? (
-              <span
-                title="This rate was overridden at entry time."
-                style={{ color: "#b45309", fontSize: "11px", marginLeft: "4px" }}
-              >
-                ●
-              </span>
-            ) : null}
-          </span>
-        );
+        },
       },
-    },
-    {
-      id: "payment",
-      header: "Payment",
-      cell: (r: Item) => {
-        const isCredit = String(r.paymentType).toLowerCase() === "credit";
-        return (
-          <span className={`erp-pill ${isCredit ? "erp-pill--individual" : "erp-pill--company"}`}>
-            {isCredit ? "Credit / Ledger" : `Immediate (${String(r.paymentMethod || "—")})`}
-          </span>
-        );
+      {
+        id: "payment",
+        header: "Payment",
+        cell: (r: Item) => {
+          const isCredit = String(r.paymentType).toLowerCase() === "credit";
+          return (
+            <span className={`erp-pill ${isCredit ? "erp-pill--individual" : "erp-pill--company"}`}>
+              {isCredit ? "Credit / Ledger" : `Immediate (${paymentMethodLabel(r.paymentMethod)})`}
+            </span>
+          );
+        },
       },
-    },
     ] : []),
     {
       id: "eta",
@@ -1304,6 +1669,34 @@ export default function WashEntriesPage() {
             onClick: () => openShareDialog(r, "a4"),
           });
         }
+        if (
+          (canPrintReceipt || canVerifyCertificate) &&
+          ["washing", "completed", "delivered"].includes(st)
+        ) {
+          const certificateVerified = isCertificateVerified(r);
+          const canFinalizeVerification = canVerifyCertificateForStatus(r);
+          actionItems.push({
+            label: certificateVerified
+              ? "Cleaning Certificate"
+              : canVerifyCertificate
+                ? canFinalizeVerification
+                  ? "Verify Certificate"
+                  : "Certificate Checklist"
+                : "Certificate (verification required)",
+            title: certificateVerified
+              ? "Print, download or WhatsApp the verified cleaning certificate"
+              : canVerifyCertificate
+                ? canFinalizeVerification
+                  ? "Complete the checklist and verify before printing or downloading"
+                  : "Record checklist progress now; verification unlocks after the wash is completed"
+                : "A permitted user must verify this certificate before it can be printed or downloaded",
+            disabled: !certificateVerified && !canVerifyCertificate,
+            highlight: true,
+            onClick: () => certificateVerified
+              ? openShareDialog(r, "certificate")
+              : openCertificateVerificationDialog(r),
+          });
+        }
         if (canEditEntry && st !== "cancelled") {
           actionItems.push({
             label: st === "booked" && !hasAssignedWasher ? "Assign Washer" : "Edit",
@@ -1382,7 +1775,8 @@ export default function WashEntriesPage() {
       "Customer",
       "Vehicle No",
       "Wash Service",
-      ...(canSeePrices ? ["Rate (₹)", "Payment Type", "Payment Method"] : []),
+      "Previous Cargo",
+      ...(canSeePrices ? ["Rate (₹)", "Bill Total (₹)", "Payment Type", "Payment Method"] : []),
       "Status",
       "Date",
     ];
@@ -1395,12 +1789,14 @@ export default function WashEntriesPage() {
         c?.name || String(r.customerId || "-"),
         v?.vehicleNumber || String(r.vehicleId || "-"),
         w?.name || String(r.washTypeId || "-"),
+        String(r.cargoName || "-"),
         ...(canSeePrices
           ? [
-              Number(r.savedRate || 0),
-              String(r.paymentType || "").toUpperCase(),
-              String(r.paymentMethod || "-"),
-            ]
+            Number(r.savedRate || 0),
+            Number(r.totalAmount ?? r.savedRate ?? 0),
+            String(r.paymentType || "").toUpperCase(),
+            paymentMethodLabel(r.paymentMethod || "-"),
+          ]
           : []),
         String(r.status || "").toUpperCase(),
         r.entryDate ? new Date(String(r.entryDate)).toLocaleDateString("en-IN") : "-",
@@ -1416,11 +1812,12 @@ export default function WashEntriesPage() {
       { id: "customer", header: "Customer", align: "left" },
       { id: "vehicle", header: "Vehicle No", align: "left" },
       { id: "service", header: "Wash Service", align: "left" },
+      { id: "cargo", header: "Previous Cargo", align: "left" },
       ...(canSeePrices
         ? [
-            { id: "payment", header: "Payment", align: "left" as const },
-            { id: "charge", header: "Amount (₹)", align: "right" as const },
-          ]
+          { id: "payment", header: "Payment", align: "left" as const },
+          { id: "charge", header: "Bill Total (₹)", align: "right" as const },
+        ]
         : []),
       { id: "status", header: "Status", align: "center" },
     ];
@@ -1433,16 +1830,17 @@ export default function WashEntriesPage() {
         c?.name || String(r.customerId || "-"),
         v?.vehicleNumber || String(r.vehicleId || "-"),
         w?.name || "-",
+        String(r.cargoName || "-"),
         ...(canSeePrices
           ? [
-              String(r.paymentType || "").toUpperCase(),
-              `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
-            ]
+            String(r.paymentType || "").toUpperCase(),
+            `₹ ${Number(r.totalAmount ?? r.savedRate ?? 0).toLocaleString("en-IN")}`,
+          ]
           : []),
         String(r.status || "").toUpperCase(),
       ];
     });
-    const totalAmount = filteredItems.reduce((acc, r) => acc + Number(r.savedRate || 0), 0);
+    const totalAmount = filteredItems.reduce((acc, r) => acc + Number(r.totalAmount ?? r.savedRate ?? 0), 0);
     printDataDocument({
       title: "Wash Operations Register",
       subtitle: `Status Queue: ${activeTab.toUpperCase()}`,
@@ -1456,7 +1854,7 @@ export default function WashEntriesPage() {
       summaryRows: [
         { label: "Total Washes", value: filteredItems.length },
         ...(canSeePrices
-          ? [{ label: "Total Revenue Value", value: `₹ ${totalAmount.toLocaleString("en-IN")}` }]
+          ? [{ label: "Total Billed Amount", value: `₹ ${totalAmount.toLocaleString("en-IN")}` }]
           : []),
       ],
       action: "pdf",
@@ -1488,22 +1886,26 @@ export default function WashEntriesPage() {
         activeFilterCount={
           (activeTab === "all" ? 0 : 1) +
           (washTypeFilter === "all" ? 0 : 1) +
-          (paymentFilter === "all" ? 0 : 1)
+          (paymentFilter === "all" ? 0 : 1) +
+          (billingModeFilter === "all" ? 0 : 1)
         }
         onFilterOpen={() => {
           setDraftWashStatusFilter(activeTab);
           setDraftWashTypeFilter(washTypeFilter);
           setDraftPaymentFilter(paymentFilter);
+          setDraftBillingModeFilter(billingModeFilter);
         }}
         onClearFilters={() => {
           setDraftWashStatusFilter("all");
           setDraftWashTypeFilter("all");
           setDraftPaymentFilter("all");
+          setDraftBillingModeFilter("all");
         }}
         onApplyFilters={() => {
           setActiveTab(draftWashStatusFilter);
           setWashTypeFilter(draftWashTypeFilter);
           setPaymentFilter(draftPaymentFilter);
+          setBillingModeFilter(draftBillingModeFilter);
         }}
         extraFilters={
           <>
@@ -1535,6 +1937,15 @@ export default function WashEntriesPage() {
                 value={draftPaymentFilter}
                 onChange={setDraftPaymentFilter}
                 options={PAYMENT_FILTER_OPTIONS}
+              />
+            </div>
+            <div className="erp-toolbar-filter-control">
+              <label htmlFor="wash-entry-bill-type-filter">Bill type</label>
+              <ErpSelect
+                id="wash-entry-bill-type-filter"
+                value={draftBillingModeFilter}
+                onChange={(value) => setDraftBillingModeFilter(value as BillingModeFilter)}
+                options={BILLING_MODE_FILTER_OPTIONS}
               />
             </div>
           </>
@@ -1685,14 +2096,17 @@ export default function WashEntriesPage() {
           >
             <div className="modal-header">
               <h2 id="share-slip-title">
-                {shareTarget.format === "thermal" ? "Thermal slip" : "A4 receipt"} #
+                {shareTarget.format === "thermal"
+                  ? "Thermal slip"
+                  : shareTarget.format === "certificate" ? "Cleaning certificate" : "A4 receipt"} #
                 {String(shareTarget.row.entryNumber)}
               </h2>
             </div>
             <div className="modal-body">
               <p style={{ marginTop: 0, color: "var(--erp-text-muted, #64748b)" }}>
-                Choose what to do with this slip. Printing, downloading and WhatsApp all use the
-                same {shareTarget.format === "thermal" ? "72mm" : "A4"} layout.
+                Choose whether to print, download or share this
+                {shareTarget.format === "certificate" ? " cleaning certificate" : " slip"}.
+                Printing, downloading and WhatsApp use the same {shareTarget.format === "thermal" ? "72mm" : "A4"} layout.
               </p>
 
               <div className="slip-share-options">
@@ -1720,17 +2134,19 @@ export default function WashEntriesPage() {
                   </span>
                 </label>
 
-                <label className="slip-share-option">
-                  <input
-                    type="checkbox"
-                    checked={shareActions.whatsapp}
-                    onChange={(e) => setShareActions((s) => ({ ...s, whatsapp: e.target.checked }))}
-                  />
-                  <span>
-                    <strong>Send on WhatsApp</strong>
-                    <small>Sends the same slip as a PDF attachment.</small>
-                  </span>
-                </label>
+                {canPrintReceipt && (
+                  <label className="slip-share-option">
+                    <input
+                      type="checkbox"
+                      checked={shareActions.whatsapp}
+                      onChange={(e) => setShareActions((s) => ({ ...s, whatsapp: e.target.checked }))}
+                    />
+                    <span>
+                      <strong>Send on WhatsApp</strong>
+                      <small>Sends the same slip as a PDF attachment.</small>
+                    </span>
+                  </label>
+                )}
 
                 {shareActions.whatsapp && (
                   <div className="slip-share-recipients">
@@ -1811,6 +2227,101 @@ export default function WashEntriesPage() {
         </div>
       )}
 
+      {certificateVerificationTarget && (
+        <div
+          className="modal-overlay"
+          onClick={() => !isSavingCertificateVerification && setCertificateVerificationTarget(null)}
+        >
+          <section
+            aria-labelledby="certificate-verification-title"
+            aria-modal="true"
+            className="modal certificate-verification-modal"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <div className="modal-header">
+              <h2 id="certificate-verification-title">
+                Verify Cleaning Certificate #{String(certificateVerificationTarget.entryNumber)}
+              </h2>
+            </div>
+            <div className="modal-body">
+              <p className="certificate-verification-note">
+                Select Yes, No or N/A for each checklist step. You can save progress at any time;
+                every step must have an answer before you mark the certificate verified.
+                {canVerifyCertificateForStatus(certificateVerificationTarget)
+                  ? " The wash is complete, so verification is available."
+                  : " Final verification unlocks after the wash is marked Completed."}
+              </p>
+              <div className="certificate-checklist">
+                <div className="certificate-checklist-heading" aria-hidden="true">
+                  <span>Step</span>
+                  <span>Process description</span>
+                  <span>Yes</span>
+                  <span>No</span>
+                  <span>N/A</span>
+                </div>
+                {CERTIFICATE_STAGES.map((stage, index) => (
+                  <div className="certificate-checklist-row" key={stage}>
+                    <span className="certificate-checklist-step">Step {index + 1}</span>
+                    <span className="certificate-checklist-description">{stage}</span>
+                    {([
+                      { value: "yes", label: "Yes" },
+                      { value: "no", label: "No" },
+                      { value: "na", label: "Not applicable" },
+                    ] as const).map((choice) => (
+                      <label className="certificate-checklist-choice" key={choice.value}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Step ${index + 1}: ${choice.label}`}
+                          checked={certificateAnswers[index] === choice.value}
+                          onChange={(event) =>
+                            setCertificateAnswers((current) => {
+                              const next = [...current];
+                              next[index] = event.target.checked ? choice.value : "";
+                              return next;
+                            })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer certificate-verification-footer">
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={isSavingCertificateVerification}
+                onClick={() => setCertificateVerificationTarget(null)}
+              >
+                Close
+              </button>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={isSavingCertificateVerification}
+                onClick={() => void saveCertificateVerification(false)}
+              >
+                {isSavingCertificateVerification ? "Saving..." : "Save Progress"}
+              </button>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={
+                  isSavingCertificateVerification ||
+                  !certificateChecklistComplete ||
+                  !canVerifyCertificateForStatus(certificateVerificationTarget)
+                }
+                onClick={() => void saveCertificateVerification(true)}
+              >
+                {isSavingCertificateVerification ? "Verifying..." : "Mark Verified"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* Wash Entry Slide-over Drawer with Custom Selects */}
       <ErpDrawer
         isOpen={isDrawerOpen}
@@ -1818,15 +2329,15 @@ export default function WashEntriesPage() {
         title={editingEntry ? `Edit Wash Entry #${String(editingEntry.entryNumber)}` : "New Tanker Wash Check-In"}
         subtitle={
           editingEntry
-            ? "Correct the vehicle, driver or assigned washers. Charge and payment are fixed once posted."
-            : "Record entry details, select vehicle, choose wash service and payment method."
+            ? "Correct the vehicle, driver or assigned washers. Charge, bill type and payment are fixed once posted."
+            : "Record entry details, select vehicle, choose wash service, bill type and payment method."
         }
       >
         <form className="erp-drawer-form" onSubmit={submit} noValidate>
           {editingEntry && (
             <div className="erp-alert erp-alert--info" role="status" style={{ marginBottom: "14px" }}>
-              Charge, payment method and customer cannot change after posting, because the accounting
-              entries are already in the books. To change those, cancel this entry and create a new one.
+              Charge, bill type, payment method and customer cannot change after posting, because the
+              accounting entries are already in the books. To change those, cancel this entry and create a new one.
             </div>
           )}
           <div className="erp-form-grid">
@@ -1845,7 +2356,12 @@ export default function WashEntriesPage() {
                 }}
                 addNewLabel="Add New Customer"
                 onChange={(val) => {
-                  setForm((prev) => ({ ...prev, customerId: val, vehicleId: "" }));
+                  setForm((prev) => ({
+                    ...prev,
+                    customerId: val,
+                    vehicleId: "",
+                    billingMode: "non_gst",
+                  }));
                   if (fieldErrors.customerId) {
                     setFieldErrors((prev) => {
                       const next = { ...prev };
@@ -1861,6 +2377,51 @@ export default function WashEntriesPage() {
               {fieldErrors.customerId && (
                 <span className="erp-field-error-msg">{fieldErrors.customerId}</span>
               )}
+            </div>
+
+            <div className="erp-field-group">
+              <label>Bill Type <span className="erp-required-star">*</span></label>
+              <ErpSelect
+                disabled={!form.customerId || Boolean(editingEntry)}
+                value={selectedBillMode}
+                options={[
+                  { value: "gst", label: "GST Tax Invoice" },
+                  { value: "non_gst", label: "Non-GST Bill" },
+                ]}
+                onChange={(val) => setForm((prev) => ({ ...prev, billingMode: val }))}
+              />
+              <span className="erp-field-hint">
+                Choose GST or Non-GST separately for this wash. The customer&apos;s GSTIN is used only when GST is selected.
+              </span>
+              {selectedBillMode === "gst" && (
+                <div className={`erp-field-group ${fieldErrors.gstRate ? "erp-field-group--error" : ""}`}>
+                  <label>GST Rate (%) <span className="erp-required-star">*</span></label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    required
+                    disabled={Boolean(editingEntry)}
+                    className={`erp-input ${fieldErrors.gstRate ? "erp-input--error" : ""}`}
+                    value={String(form.gstRate ?? GST_RATE)}
+                    onChange={(event) => {
+                      setForm((prev) => ({ ...prev, gstRate: event.target.value }));
+                      if (fieldErrors.gstRate) {
+                        setFieldErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.gstRate;
+                          return next;
+                        });
+                      }
+                    }}
+                  />
+                  {fieldErrors.gstRate && (
+                    <span className="erp-field-error-msg">{fieldErrors.gstRate}</span>
+                  )}
+                </div>
+              )}
+
             </div>
 
             <div className={`erp-field-group ${fieldErrors.vehicleId ? "erp-field-group--error" : ""}`}>
@@ -1883,6 +2444,7 @@ export default function WashEntriesPage() {
                     ...prev,
                     vehicleId: val,
                     customerId: prev.customerId || custId,
+                   billingMode: prev.customerId ? prev.billingMode : "non_gst",
                     driverName: prev.driverName || String(veh?.driverName || ""),
                     driverMobileNumber: prev.driverMobileNumber || String(veh?.driverMobileNumber || ""),
                   }));
@@ -1899,6 +2461,25 @@ export default function WashEntriesPage() {
                 <span className="erp-field-error-msg">{fieldErrors.vehicleId}</span>
               )}
             </div>
+
+            {!editingEntry && (
+              <div className="erp-field-group">
+                <label>Previous Cargo</label>
+                <input
+                  type="text"
+                  maxLength={150}
+                  className="erp-input"
+                  placeholder="Enter previous cargo carried"
+                  value={String(form.cargoName || "")}
+                  onChange={(event) =>
+                    setForm((previous) => ({ ...previous, cargoName: event.target.value }))
+                  }
+                />
+                <span className="erp-field-hint">
+                  Enter the cargo directly. It will appear under Cargo Details on the bill and print.
+                </span>
+              </div>
+            )}
 
             <div className={`erp-field-group ${fieldErrors.washTypeId ? "erp-field-group--error" : ""}`}>
               <label>Wash Type Service <span className="erp-required-star">*</span></label>
@@ -1954,15 +2535,7 @@ export default function WashEntriesPage() {
                   onAddNew={() => setShowWashAreaModal(true)}
                   addNewLabel="Add Wash Area"
                 />
-                <span className="erp-field-hint">
-                  {selectedAreaPreview.mapped
-                    ? `Choose a bay for this wash. Defaults to the one that frees up first${
-                        selectedAreaPreview.alternatives > 1
-                          ? ` of ${selectedAreaPreview.alternatives} running this service`
-                          : ""
-                      }.`
-                    : "This service is not mapped to a bay yet — it shares the common queue."}
-                </span>
+
               </div>
             )}
 
@@ -1970,9 +2543,8 @@ export default function WashEntriesPage() {
             {selectedAreaPreview && !editingEntry && (
               <div className="erp-field-group erp-field-group--full">
                 <div
-                  className={`wash-area-strip ${
-                    selectedAreaPreview.mapped ? "" : "wash-area-strip--unmapped"
-                  }`}
+                  className={`wash-area-strip ${selectedAreaPreview.mapped ? "" : "wash-area-strip--unmapped"
+                    }`}
                 >
                   <span>
                     <small>Bay</small>
@@ -2129,7 +2701,7 @@ export default function WashEntriesPage() {
                     onChange={(val) => {
                       setForm((prev) => {
                         const next: Record<string, string | number | boolean | undefined> = { ...prev, paymentMethod: val };
-                        if ((val === "bank" || val === "upi") && !next.bankAccountId && bankOptions.length > 0) {
+                        if (["bank", "upi", "cheque"].includes(val) && !next.bankAccountId && bankOptions.length > 0) {
                           next.bankAccountId = bankOptions[0].value;
                         } else if (val === "cash") {
                           delete next.bankAccountId;
@@ -2151,7 +2723,7 @@ export default function WashEntriesPage() {
                   )}
                 </div>
 
-                {["bank", "upi"].includes(String(form.paymentMethod)) ? (
+                {["bank", "upi", "cheque"].includes(String(form.paymentMethod)) ? (
                   <div className={`erp-field-group ${fieldErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
                     <label>Deposit To Bank Account <span className="erp-required-star">*</span></label>
                     <ErpSelect
@@ -2181,28 +2753,62 @@ export default function WashEntriesPage() {
                   </div>
                 ) : null}
               </>
-            ) : (
-              <div
-                className="erp-field-group"
-                style={{
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "flex-start",
-                  marginTop: "24px",
-                }}
-              >
-                <label style={{ display: "flex", gap: "8px", alignItems: "center", cursor: "pointer" }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(form.creditApproved)}
-                    onChange={(e) => setForm({ ...form, creditApproved: e.target.checked })}
-                  />
-                  <span>Authorize Credit Outstanding</span>
-                </label>
-              </div>
-            )}
+            ) : null}
 
-            {form.paymentType === "credit" && form.customerId && (
+            <div className="erp-field-group erp-field-group--full">
+              <section className="wash-billing-preview" aria-live="polite">
+                <h3 className="wash-billing-preview__title">Bill Total Preview</h3>
+                <div className="wash-billing-preview__row">
+                  <span>Wash Charge</span>
+                  <strong>
+                    ₹ {billingPreview.taxableAmount.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </strong>
+                </div>
+                <div className="wash-billing-preview__row">
+                  <span>
+                    {selectedBillMode === "gst"
+                      ? `GST (${billingPreview.isGstRateValid ? billingPreview.gstRate : "—"}%)${billingPreview.taxLabel ? ` · ${billingPreview.taxLabel}` : ""}`
+                      : "GST"}
+                  </span>
+                  <strong>
+                    {selectedBillMode === "gst"
+                      ? billingPreview.isGstRateValid
+                        ? `₹ ${billingPreview.gstAmount.toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                        : "Enter GST rate"
+                      : selectedCustomer
+                        ? "Not applicable (Non-GST)"
+                        : "Select a customer"}
+                  </strong>
+                </div>
+                <div className="wash-billing-preview__total">
+                  <span>Total Payable</span>
+                  <strong>
+                    ₹ {billingPreview.totalAmount.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </strong>
+                </div>
+                {selectedBillMode === "gst" && !billingPreview.isGstRateValid && (
+                  <p className="wash-billing-preview__warning">
+                    Enter a GST rate between 0 and 100%.
+                  </p>
+                )}
+                {selectedBillMode === "gst" && billingPreview.isGstRateValid && billingPreview.taxLabel === "GSTIN setup required" && (
+                  <p className="wash-billing-preview__warning">
+                    Add valid customer and business GSTINs before registering this GST bill.
+                  </p>
+                )}
+              </section>
+            </div>
+
+            {form.customerId && (
               <div
                 className="wash-credit-status erp-field-group--full"
                 role="status"
@@ -2236,15 +2842,14 @@ export default function WashEntriesPage() {
                         </strong>
                       </div>
                       <div className="wash-credit-status__metric">
-                        <span>Outstanding</span>
-                        <strong>₹{selectedCreditStatus.outstanding.toLocaleString("en-IN")}</strong>
+                        <span>Credit used</span>
+                        <strong>₹{creditUsed.toLocaleString("en-IN")}</strong>
                       </div>
                       <div
-                        className={`wash-credit-status__metric ${
-                          selectedCreditStatus.remaining !== null && selectedCreditStatus.remaining < 0
+                        className={`wash-credit-status__metric ${selectedCreditStatus.creditLimit <= 0 || creditUsed >= selectedCreditStatus.creditLimit
                             ? "wash-credit-status__metric--over"
                             : "wash-credit-status__metric--available"
-                        }`}
+                          }`}
                       >
                         <span>Credit remaining</span>
                         <strong>
@@ -2256,20 +2861,72 @@ export default function WashEntriesPage() {
                     </div>
                     {selectedCreditStatus.remaining === null ? (
                       <p className="wash-credit-status__message">
-                        No credit limit is configured for this customer.
+                        Credit is blocked until a positive limit is set for this customer.
                       </p>
-                    ) : !editingEntry && Number(form.savedRate) > 0 ? (
+                    ) : selectedCreditStatus.outstanding < 0 ? (
+                      <p className="wash-credit-status__message">
+                        Advance available: ₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}.
+                      </p>
+                    ) : null}
+                    {canUpdateCustomer && (
+                      creditLimitEditCustomerId === selectedCreditCustomerId ? (
+                        <form className="wash-credit-status__limit-form" onSubmit={saveCreditLimit}>
+                          <label htmlFor="wash-customer-credit-limit">Set credit limit (₹)</label>
+                          <input
+                            id="wash-customer-credit-limit"
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            required
+                            value={creditLimitDraft}
+                            onChange={(event) => setCreditLimitDraft(event.target.value)}
+                            className="erp-input"
+                          />
+                          <div className="wash-credit-status__limit-actions">
+                            <Button type="submit" disabled={isSavingCreditLimit}>
+                              {isSavingCreditLimit ? "Saving…" : "Save limit"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={isSavingCreditLimit}
+                              onClick={() => setCreditLimitEditCustomerId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => {
+                            setCreditLimitDraft(
+                              selectedCreditStatus.creditLimit > 0
+                                ? String(selectedCreditStatus.creditLimit)
+                                : "",
+                            );
+                            setCreditLimitEditCustomerId(selectedCreditCustomerId);
+                          }}
+                        >
+                          {selectedCreditStatus.creditLimit > 0 ? "Change credit limit" : "Set credit limit"}
+                        </Button>
+                      )
+                    )}
+                    {form.paymentType === "credit" && !editingEntry && Number(form.savedRate) > 0 && selectedCreditStatus.remaining !== null ? (
                       <p
-                        className={`wash-credit-status__after ${
-                          selectedCreditStatus.remaining - Number(form.savedRate) < 0
+                        className={`wash-credit-status__after ${exceedsCreditLimit
                             ? "wash-credit-status__after--over"
                             : ""
-                        }`}
+                          }`}
                       >
-                        After this wash: ₹
-                        {(selectedCreditStatus.remaining - Number(form.savedRate)).toLocaleString("en-IN")} remaining
-                        {selectedCreditStatus.remaining - Number(form.savedRate) < 0 &&
-                          " — credit limit exceeded; manager authorization required."}
+                        After this wash: ₹{projectedCreditRemaining?.toLocaleString("en-IN") ?? "0"} remaining
+                        {exceedsCreditLimit &&
+                          " — limit exceeded; choose Immediate payment or increase the customer's limit."}
+                      </p>
+                    ) : form.paymentType === "immediate" ? (
+                      <p className="wash-credit-status__message">
+                        Immediate payment does not use this customer&apos;s credit limit.
                       </p>
                     ) : null}
                   </>
@@ -2346,6 +3003,7 @@ export default function WashEntriesPage() {
         onSuccess={handleCustomerCreated}
         initialName={customerSearch}
       />
+
 
       <QuickVehicleModal
         isOpen={showVehicleModal}

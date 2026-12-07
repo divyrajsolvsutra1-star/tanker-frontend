@@ -11,8 +11,8 @@ interface ErpPageHeaderProps {
 export default function ErpPageHeader({
   title,
   description,
-  backHref = "/",
-  backLabel = "Dashboard",
+  backHref = "/wash-entries",
+  backLabel = "Wash Entries",
   actions,
 }: ErpPageHeaderProps) {
   return (

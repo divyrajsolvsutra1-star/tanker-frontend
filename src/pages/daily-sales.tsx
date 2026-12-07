@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
+import ErpTabs from "@/components/common/ErpTabs";
 import ErpSelect from "@/components/common/ErpSelect";
 import DataTable from "@/components/common/DataTable";
 import ErpStatusBadge from "@/components/common/ErpStatusBadge";
@@ -20,6 +21,27 @@ import {
 import { toast } from "react-toastify";
 
 type Entry = Record<string, unknown>;
+type ProfitLossAccount = {
+  code: string;
+  name: string;
+  amount: number;
+};
+type DailyProfitReport = {
+  incomes?: ProfitLossAccount[];
+  expenses?: ProfitLossAccount[];
+  totalIncome: number;
+  totalExpense: number;
+  netProfit: number;
+};
+type ProfitLossAccountRow = ProfitLossAccount & { category: "Income" | "Expense" };
+type ExpenseRecord = {
+  _id: string;
+  expenseDate?: string;
+  category?: string;
+  description?: string;
+  paymentMode?: string;
+  amount?: number;
+};
 
 /** Reads a field off a populated ref (customerId, vehicleId, washTypeId). */
 function refField(value: unknown, key: string): string {
@@ -65,12 +87,13 @@ function entryDetailFields(row: Entry) {
         ? "Credit / Ledger"
         : `Immediate (${String(row.paymentMethod || "-")})`,
     },
-    { label: "Amount", value: money(Number(row.savedRate || 0)) },
+    { label: "Amount", value: money(Number(row.totalAmount ?? row.savedRate ?? 0)) },
     { label: "Status", value: String(row.status || "booked").toUpperCase() },
   ];
 }
 export default function DailySalesPage() {
-  const { canSeePrices } = useAuth();
+  const { can, canSeePrices } = useAuth();
+  const canViewProfitTab = can("reports", "view") && can("expenses", "view");
   const [tableDateRange, setTableDateRange] = useState(() => {
     const today = todayStr();
     return { from: today, to: today };
@@ -81,32 +104,110 @@ export default function DailySalesPage() {
   const [viewEntry, setViewEntry] = useState<Entry | null>(null);
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [paymentFilterDraft, setPaymentFilterDraft] = useState("all");
+  const [activeTab, setActiveTab] = useState<"sales" | "profit">("sales");
+  const [profitReport, setProfitReport] = useState<DailyProfitReport | null>(null);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [profitLoading, setProfitLoading] = useState(false);
+  const salesLoadGeneration = useRef(0);
+  const profitLoadGeneration = useRef(0);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    const generation = ++salesLoadGeneration.current;
     try {
       const params = new URLSearchParams();
       if (tableDateRange.from) params.set("from", tableDateRange.from);
       if (tableDateRange.to) params.set("to", tableDateRange.to);
       params.set("limit", "100");
-      const res = await apiRequest<{ items: Entry[] }>(
-        `wash-entries?${params.toString()}`,
+      params.set("page", "1");
+      const firstPage = await apiRequest<{
+        items: Entry[];
+        pagination?: { pages?: number };
+      }>(`wash-entries?${params.toString()}`);
+      const pages = Math.max(1, Number(firstPage.pagination?.pages) || 1);
+      const remainingPages = await Promise.all(
+        Array.from({ length: pages - 1 }, (_, index) => {
+          const pageParams = new URLSearchParams(params);
+          pageParams.set("page", String(index + 2));
+          return apiRequest<{ items: Entry[] }>(`wash-entries?${pageParams.toString()}`);
+        }),
       );
-      setEntries(res.items || []);
+      if (generation === salesLoadGeneration.current) {
+        setEntries([
+          ...(firstPage.items || []),
+          ...remainingPages.flatMap((page) => page.items || []),
+        ]);
+      }
     } catch (e) {
+      if (generation !== salesLoadGeneration.current) return;
       toast.error(e instanceof ApiError ? e.message : "Could not load the day's sales.");
       setEntries([]);
     } finally {
-      setLoading(false);
+      if (generation === salesLoadGeneration.current) setLoading(false);
     }
   }, [tableDateRange.from, tableDateRange.to]);
 
+  const loadProfitAndExpenses = useCallback(async () => {
+    if (!canViewProfitTab) return;
+    const generation = ++profitLoadGeneration.current;
+    try {
+      const params = new URLSearchParams();
+      if (tableDateRange.from) params.set("from", tableDateRange.from);
+      if (tableDateRange.to) params.set("to", tableDateRange.to);
+      const expenseParams = new URLSearchParams(params);
+      expenseParams.set("status", "active");
+      expenseParams.set("limit", "100");
+      expenseParams.set("page", "1");
+
+      const [report, firstExpensePage] = await Promise.all([
+        apiRequest<DailyProfitReport>(`reports/profit-loss?${params.toString()}`),
+        apiRequest<{
+          items: ExpenseRecord[];
+          pagination?: { pages?: number };
+        }>(`expenses?${expenseParams.toString()}`),
+      ]);
+      const expensePages = Math.max(1, Number(firstExpensePage.pagination?.pages) || 1);
+      const remainingExpensePages = await Promise.all(
+        Array.from({ length: expensePages - 1 }, (_, index) => {
+          const pageParams = new URLSearchParams(expenseParams);
+          pageParams.set("page", String(index + 2));
+          return apiRequest<{ items: ExpenseRecord[] }>(`expenses?${pageParams.toString()}`);
+        }),
+      );
+      if (generation === profitLoadGeneration.current) {
+        setProfitReport(report);
+        setExpenses([
+          ...(firstExpensePage.items || []),
+          ...remainingExpensePages.flatMap((page) => page.items || []),
+        ]);
+      }
+    } catch (error) {
+      if (generation !== profitLoadGeneration.current) return;
+      toast.error(error instanceof ApiError ? error.message : "Could not load profit and expenses.");
+      setProfitReport(null);
+      setExpenses([]);
+    } finally {
+      if (generation === profitLoadGeneration.current) setProfitLoading(false);
+    }
+  }, [canViewProfitTab, tableDateRange.from, tableDateRange.to]);
+
   useEffect(() => {
+    // The request updates state only after the network promise resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
+  useEffect(() => {
+    // The report and expense requests update state only after the network promise resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (activeTab === "profit") void loadProfitAndExpenses();
+  }, [activeTab, loadProfitAndExpenses]);
+
   // Keep the register in sync when washes are created or updated elsewhere.
-  useAutoRefresh(load);
+  const refresh = useCallback(() => {
+    void load();
+    if (activeTab === "profit") void loadProfitAndExpenses();
+  }, [activeTab, load, loadProfitAndExpenses]);
+  useAutoRefresh(refresh);
 
   const filteredEntries = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -125,6 +226,28 @@ export default function DailySalesPage() {
     });
   }, [entries, search, paymentFilter]);
 
+  const filteredExpenses = useMemo(() => {
+    const query = search.toLowerCase().trim();
+    if (!query) return expenses;
+    return expenses.filter((expense) =>
+      [expense.category, expense.description, expense.paymentMode]
+        .some((value) => String(value || "").toLowerCase().includes(query)),
+    );
+  }, [expenses, search]);
+
+  const profitAccountRows = useMemo<ProfitLossAccountRow[]>(() => [
+    ...(profitReport?.incomes ?? []).map((account) => ({ ...account, category: "Income" as const })),
+    ...(profitReport?.expenses ?? []).map((account) => ({ ...account, category: "Expense" as const })),
+  ].filter((account) => Number(account.amount) !== 0), [profitReport]);
+  const filteredProfitAccountRows = useMemo(() => {
+    const query = search.toLowerCase().trim();
+    if (!query) return profitAccountRows;
+    return profitAccountRows.filter((account) =>
+      [account.category, account.code, account.name]
+        .some((value) => String(value || "").toLowerCase().includes(query)),
+    );
+  }, [profitAccountRows, search]);
+
   // Cancelled washes are reversed, so they do not count toward the day's sales.
   const liveEntries = useMemo(
     () => entries.filter((e) => String(e.status) !== "cancelled"),
@@ -132,7 +255,7 @@ export default function DailySalesPage() {
   );
 
   const totalSales = useMemo(
-    () => liveEntries.reduce((sum, e) => sum + Number(e.savedRate || 0), 0),
+    () => liveEntries.reduce((sum, e) => sum + Number(e.totalAmount ?? e.savedRate ?? 0), 0),
     [liveEntries],
   );
 
@@ -140,7 +263,7 @@ export default function DailySalesPage() {
     () =>
       liveEntries
         .filter((e) => String(e.paymentType) === "immediate")
-        .reduce((sum, e) => sum + Number(e.savedRate || 0), 0),
+        .reduce((sum, e) => sum + Number(e.totalAmount ?? e.savedRate ?? 0), 0),
     [liveEntries],
   );
 
@@ -153,7 +276,7 @@ export default function DailySalesPage() {
         ? "SELECTED DAY"
         : "IN RANGE";
 
-  const stats = [
+  const salesStats = [
     { label: `WASHES ${periodLabel}`, value: liveEntries.length },
     { label: "CANCELLED", value: cancelledCount, color: "danger" as const },
     // Money tiles are hidden from no-price roles (e.g. washers).
@@ -165,6 +288,18 @@ export default function DailySalesPage() {
         ]
       : []),
   ];
+  const profitStats = profitReport
+    ? [
+        { label: "TOTAL INCOME", value: money(profitReport.totalIncome), color: "teal" as const },
+        { label: "TOTAL EXPENSE", value: money(profitReport.totalExpense), color: "inactive" as const },
+        {
+          label: profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS",
+          value: money(Math.abs(profitReport.netProfit)),
+          color: profitReport.netProfit >= 0 ? "active" as const : "danger" as const,
+        },
+      ]
+    : [];
+  const stats = activeTab === "profit" ? profitStats : salesStats;
 
   /** Row menu Print: this wash slip rather than the whole register. */
   function printEntrySlip(row: Entry) {
@@ -226,8 +361,8 @@ export default function DailySalesPage() {
       header: "Amount",
       align: "right" as const,
       cell: (row: Entry) => (
-        <span className="erp-cell-number" style={{ fontWeight: 600, color: "#0f766e" }}>
-          {money(Number(row.savedRate || 0))}
+        <span className="erp-cell-number" style={{ fontWeight: 600, color: "#920364" }}>
+          {money(Number(row.totalAmount ?? row.savedRate ?? 0))}
         </span>
       ),
     },
@@ -253,6 +388,86 @@ export default function DailySalesPage() {
     },
   ];
 
+  const expenseTableColumns = [
+    {
+      id: "date",
+      header: "Expense Date",
+      cell: (expense: ExpenseRecord) =>
+        expense.expenseDate
+          ? new Date(expense.expenseDate).toLocaleDateString("en-IN")
+          : "-",
+    },
+    {
+      id: "category",
+      header: "Category",
+      cell: (expense: ExpenseRecord) => expense.category || "-",
+    },
+    {
+      id: "description",
+      header: "Description",
+      cell: (expense: ExpenseRecord) => expense.description || "-",
+    },
+    {
+      id: "paymentMode",
+      header: "Payment Mode",
+      cell: (expense: ExpenseRecord) => expense.paymentMode || "-",
+    },
+    {
+      id: "amount",
+      header: "Amount",
+      align: "right" as const,
+      cell: (expense: ExpenseRecord) => (
+        <span className="erp-cell-number" style={{ fontWeight: 600, color: "#b91c1c" }}>
+          {money(Number(expense.amount || 0))}
+        </span>
+      ),
+    },
+  ];
+
+  const profitAccountTableColumns = [
+    {
+      id: "category",
+      header: "Type",
+      cell: (account: ProfitLossAccountRow) => (
+        <span
+          className="erp-pill"
+          style={{
+            color: account.category === "Income" ? "#047857" : "#b91c1c",
+            background: account.category === "Income" ? "#ecfdf5" : "#fef2f2",
+          }}
+        >
+          {account.category}
+        </span>
+      ),
+    },
+    {
+      id: "code",
+      header: "Code",
+      cell: (account: ProfitLossAccountRow) => account.code || "-",
+    },
+    {
+      id: "name",
+      header: "Income / Expense Account",
+      cell: (account: ProfitLossAccountRow) => account.name,
+    },
+    {
+      id: "amount",
+      header: "Amount",
+      align: "right" as const,
+      cell: (account: ProfitLossAccountRow) => (
+        <span
+          className="erp-cell-number"
+          style={{
+            fontWeight: 600,
+            color: account.category === "Income" ? "#047857" : "#b91c1c",
+          }}
+        >
+          {money(Number(account.amount || 0))}
+        </span>
+      ),
+    },
+  ];
+
   function buildRows() {
     return filteredEntries.map((row) => [
       `#${String(row.entryNumber || "-")}`,
@@ -260,7 +475,7 @@ export default function DailySalesPage() {
       refField(row.customerId, "name") || "-",
       refField(row.washTypeId, "name") || "-",
       String(row.paymentType) === "credit" ? "Credit" : `Immediate (${String(row.paymentMethod || "-")})`,
-      money(Number(row.savedRate || 0)),
+      money(Number(row.totalAmount ?? row.savedRate ?? 0)),
       String(row.status || "booked").toUpperCase(),
     ]);
   }
@@ -275,6 +490,43 @@ export default function DailySalesPage() {
     { id: "status", header: "Status", align: "center" },
   ];
 
+  const expenseColumns: PrintColumn[] = [
+    { id: "date", header: "Date / Source", align: "left" },
+    { id: "category", header: "Category / Type", align: "left" },
+    { id: "description", header: "Description", align: "left" },
+    { id: "paymentMode", header: "Payment Mode / Code", align: "left" },
+    { id: "amount", header: "Amount (₹)", align: "right" },
+  ];
+
+  function expenseRows(): (string | number)[][] {
+    return filteredExpenses.map((expense) => [
+      expense.expenseDate
+        ? new Date(expense.expenseDate).toLocaleDateString("en-IN")
+        : "-",
+      expense.category || "-",
+      expense.description || "-",
+      expense.paymentMode || "-",
+      money(Number(expense.amount || 0)),
+    ]);
+  }
+
+  function profitExportRows(): (string | number)[][] {
+    if (!profitReport) return [];
+    return [
+      ...filteredProfitAccountRows.map((account) => [
+        "Period total",
+        account.category,
+        account.name,
+        account.code || "-",
+        money(Number(account.amount || 0)),
+      ]),
+      ...expenseRows(),
+      ["", "", "", "TOTAL INCOME", money(profitReport.totalIncome)],
+      ["", "", "", "TOTAL EXPENSE", money(profitReport.totalExpense)],
+      ["", "", "", profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS", money(Math.abs(profitReport.netProfit))],
+    ];
+  }
+
   function handleExportCsv(format: "csv" | "excel" = "csv") {
     if (!filteredEntries.length) return;
     (format === "excel" ? exportToExcel : exportToCsv)(
@@ -284,8 +536,25 @@ export default function DailySalesPage() {
     );
   }
 
+  function handleProfitExportCsv(format: "csv" | "excel" = "csv") {
+    if (!profitReport) return;
+    (format === "excel" ? exportToExcel : exportToCsv)(
+      `daily_profit_expenses_${tableDateRange.from || "all"}_${tableDateRange.to || "dates"}`,
+      expenseColumns.map((column) => column.header),
+      profitExportRows(),
+    );
+  }
+
   function exportDocument(action: "pdf" | "print") {
     if (!filteredEntries.length) return;
+    const exportLiveEntries = filteredEntries.filter((entry) => String(entry.status) !== "cancelled");
+    const exportSales = exportLiveEntries.reduce(
+      (sum, entry) => sum + Number(entry.totalAmount ?? entry.savedRate ?? 0),
+      0,
+    );
+    const exportCollected = exportLiveEntries
+      .filter((entry) => String(entry.paymentType) === "immediate")
+      .reduce((sum, entry) => sum + Number(entry.totalAmount ?? entry.savedRate ?? 0), 0);
     printDataDocument({
       title: "Daily Sales & Wash Register",
       subtitle: `Wash operations for ${formatDateRange(tableDateRange.from, tableDateRange.to)}`,
@@ -297,10 +566,34 @@ export default function DailySalesPage() {
       columns: printColumns,
       rows: buildRows(),
       summaryRows: [
-        { label: "Washes", value: liveEntries.length },
-        { label: "Sales Value", value: money(totalSales) },
-        { label: "Collected", value: money(collectedAmount) },
-        { label: "On Credit", value: money(creditAmount) },
+        { label: "Washes", value: exportLiveEntries.length },
+        { label: "Sales Value", value: money(exportSales) },
+        { label: "Collected", value: money(exportCollected) },
+        { label: "On Credit", value: money(exportSales - exportCollected) },
+      ],
+      action,
+    });
+  }
+
+  function exportProfitDocument(action: "pdf" | "print") {
+    if (!profitReport) return;
+    printDataDocument({
+      title: "Daily Profit & Expense Summary",
+      subtitle: `Financial results for ${formatDateRange(tableDateRange.from, tableDateRange.to)}`,
+      metadata: {
+        "Date from": tableDateRange.from || undefined,
+        "Date to": tableDateRange.to || undefined,
+        "Search Query": search || undefined,
+      },
+      columns: expenseColumns,
+      rows: profitExportRows(),
+      summaryRows: [
+        { label: "Total Income", value: money(profitReport.totalIncome) },
+        { label: "Total Expense", value: money(profitReport.totalExpense) },
+        {
+          label: profitReport.netProfit >= 0 ? "Net Profit" : "Net Loss",
+          value: money(Math.abs(profitReport.netProfit)),
+        },
       ],
       action,
     });
@@ -310,25 +603,68 @@ export default function DailySalesPage() {
     <div className="erp-module">
       <ErpPageHeader
         title="Daily Sales & Wash Register"
-        description="Wash activity, collections, and credit totals for the selected date range."
+        description="Track wash activity, collections, expenses, and daily net profit."
         backHref="/"
         backLabel="Dashboard"
       />
 
+      {canViewProfitTab && (
+        <ErpTabs
+          activeTab={activeTab}
+          onChange={(tab) => {
+            if (tab !== "sales" && tab !== "profit") return;
+            setActiveTab(tab);
+            if (tab === "profit") {
+              setProfitLoading(true);
+              setProfitReport(null);
+              setExpenses([]);
+            }
+          }}
+          tabs={[
+            { id: "sales", label: "Sales Register", count: liveEntries.length },
+            { id: "profit", label: "Profit & Expenses", count: expenses.length },
+          ]}
+        />
+      )}
+
       <ErpStatsGrid stats={stats} />
+
+      {activeTab === "profit" && (
+        <div className="erp-alert erp-alert--info" role="status">
+          Profit and loss totals include all posted accounting income and expense accounts. The
+          account breakdown includes Wash Income; the table below also lists recorded operating
+          expense vouchers.
+        </div>
+      )}
 
       <ErpToolbar
         search={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search entry, vehicle, customer, or wash type..."
-        onExportCsv={filteredEntries.length > 0 ? handleExportCsv : undefined}
-        onExportPdf={filteredEntries.length > 0 ? () => exportDocument("pdf") : undefined}
-        onExportExcel={filteredEntries.length > 0 ? () => handleExportCsv("excel") : undefined}
-        activeFilterCount={paymentFilter === "all" ? 0 : 1}
-        onFilterOpen={() => setPaymentFilterDraft(paymentFilter)}
-        onClearFilters={() => setPaymentFilterDraft("all")}
-        onApplyFilters={() => setPaymentFilter(paymentFilterDraft)}
-        extraFilters={
+        searchPlaceholder={
+          activeTab === "sales"
+            ? "Search entry, vehicle, customer, or wash type..."
+            : "Search income/expense account or expense voucher..."
+        }
+        onExportCsv={
+          activeTab === "sales"
+            ? filteredEntries.length > 0 ? handleExportCsv : undefined
+            : profitReport ? handleProfitExportCsv : undefined
+        }
+        onExportPdf={
+          activeTab === "sales"
+            ? filteredEntries.length > 0 ? () => exportDocument("pdf") : undefined
+            : profitReport ? () => exportProfitDocument("pdf") : undefined
+        }
+        onExportExcel={
+          activeTab === "sales"
+            ? filteredEntries.length > 0 ? () => handleExportCsv("excel") : undefined
+            : profitReport ? () => handleProfitExportCsv("excel") : undefined
+        }
+        activeFilterCount={activeTab === "sales" && paymentFilter !== "all" ? 1 : 0}
+        onFilterOpen={activeTab === "sales" ? () => setPaymentFilterDraft(paymentFilter) : undefined}
+        onClearFilters={activeTab === "sales" ? () => setPaymentFilterDraft("all") : undefined}
+        onApplyFilters={activeTab === "sales" ? () => setPaymentFilter(paymentFilterDraft) : undefined}
+        extraFilters={activeTab === "sales" ? (
           <div className="erp-toolbar-filter-control">
             <label htmlFor="sales-payment-filter">Payment type</label>
             <ErpSelect
@@ -342,29 +678,94 @@ export default function DailySalesPage() {
               ]}
             />
           </div>
-        }
+        ) : undefined}
         dateRange={tableDateRange}
-        onDateRangeChange={setTableDateRange}
+        onDateRangeChange={(range) => {
+          setTableDateRange(range);
+          setLoading(true);
+          if (activeTab === "profit") {
+            setProfitLoading(true);
+            setProfitReport(null);
+            setExpenses([]);
+          }
+        }}
       />
+
+      {activeTab === "profit" && (
+        <div className="erp-card" style={{ padding: "14px 16px" }}>
+          <div className="dashboard-panel__title">
+            <h3 style={{ margin: 0 }}>Profit & Loss by Account</h3>
+          </div>
+          <DataTable
+            caption="Profit and Loss Income and Expense Accounts"
+            columns={profitAccountTableColumns}
+            loading={profitLoading}
+            emptyMessage={
+              profitLoading
+                ? "Loading income and expense accounts..."
+                : "No income or expense account activity in the selected date range."
+            }
+            getRowKey={(account) => `${account.category}-${account.code || account.name}`}
+            paginated={false}
+            rows={filteredProfitAccountRows}
+          />
+        </div>
+      )}
 
       <div className="erp-card">
         <div className="erp-table-container">
-          <DataTable
-            caption="Daily Sales Register"
-            columns={canSeePrices ? columns : columns.filter((c) => c.id !== "amount" && c.id !== "payment")}
-            loading={loading}
-            dateRange={tableDateRange}
-            emptyMessage={
-              loading
-                ? "Loading daily sales..."
-                : tableDateRange.from === todayStr() && tableDateRange.to === todayStr()
-                  ? "No washes recorded yet today."
-                  : "No washes were recorded in the selected date range."
-            }
-            getRowKey={(row) => String(row._id)}
-            rows={filteredEntries}
-          />
+          {activeTab === "sales" ? (
+            <DataTable
+              caption="Daily Sales Register"
+              columns={canSeePrices ? columns : columns.filter((c) => c.id !== "amount" && c.id !== "payment")}
+              loading={loading}
+              dateRange={tableDateRange}
+              emptyMessage={
+                loading
+                  ? "Loading daily sales..."
+                  : tableDateRange.from === todayStr() && tableDateRange.to === todayStr()
+                    ? "No washes recorded yet today."
+                    : "No washes were recorded in the selected date range."
+              }
+              getRowKey={(row) => String(row._id)}
+              rows={filteredEntries}
+            />
+          ) : (
+            <DataTable
+              caption="Daily Expenses"
+              columns={expenseTableColumns}
+              loading={profitLoading}
+              dateRange={tableDateRange}
+              emptyMessage={
+                profitLoading
+                  ? "Loading profit and expenses..."
+                  : "No expenses recorded in the selected date range."
+              }
+              getRowKey={(expense) => expense._id}
+              rows={filteredExpenses}
+            />
+          )}
         </div>
+        {activeTab === "profit" && profitReport && !profitLoading && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "flex-end",
+              gap: "18px",
+              padding: "14px 18px",
+              borderTop: "1px solid #e2e8f0",
+              color: "#334155",
+              fontSize: "13px",
+            }}
+          >
+            <span>Total income: <strong>{money(profitReport.totalIncome)}</strong></span>
+            <span>Total expenses: <strong>{money(profitReport.totalExpense)}</strong></span>
+            <strong style={{ color: profitReport.netProfit >= 0 ? "#047857" : "#b91c1c" }}>
+              {profitReport.netProfit >= 0 ? "Net profit" : "Net loss"}: {money(Math.abs(profitReport.netProfit))}
+            </strong>
+          </div>
+        )}
       </div>
       {viewEntry && (
         <div className="modal-overlay" onClick={() => setViewEntry(null)}>

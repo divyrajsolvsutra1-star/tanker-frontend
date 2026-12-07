@@ -104,7 +104,7 @@ function AuthenticatedApp({
   }
 
   const requiredModule = routeModules[router.pathname];
-  const dashboardDenied = router.pathname === "/" && Boolean(user?.employeeId);
+  const dashboardDenied = router.pathname === "/dashboard" && Boolean(user?.employeeId);
   const permissionDenied =
     Boolean(user) &&
     !isPublicRoute &&

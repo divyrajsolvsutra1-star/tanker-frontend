@@ -76,7 +76,7 @@ export default function ActivatePage() {
       <div style={{ width: "100%", maxWidth: "440px" }}>
         <div style={{ textAlign: "center", marginBottom: "20px" }}>
           <Link href="/" style={{ textDecoration: "none", display: "inline-flex", flexDirection: "column", alignItems: "center" }}>
-            <span style={{ fontSize: "20px", fontWeight: 800, color: "#0f766e", letterSpacing: "1px" }}>
+            <span style={{ fontSize: "20px", fontWeight: 800, color: "#920364", letterSpacing: "1px" }}>
               TANKER
             </span>
             <span style={{ fontSize: "11px", fontWeight: 700, color: "#64748b", letterSpacing: "1.5px", marginTop: "2px" }}>
@@ -101,7 +101,7 @@ export default function ActivatePage() {
                 height: "36px",
                 borderRadius: "8px",
                 background: "#f0fdfa",
-                color: "#0f766e",
+                color: "#920364",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",

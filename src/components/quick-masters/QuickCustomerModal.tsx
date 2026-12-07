@@ -106,7 +106,6 @@ export default function QuickCustomerModal({
     if (gst && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gst)) {
       errs.gstNumber = "Enter a valid 15-character GSTIN format.";
     }
-
     if (formData.paymentTerms === "other" && Number(formData.creditPeriod) < 1) {
       errs.creditPeriod = "Enter at least 1 credit day for Other Terms.";
     }
@@ -340,10 +339,13 @@ export default function QuickCustomerModal({
                           type="number"
                           min="0"
                           className="erp-input"
-                          placeholder="0"
+                          placeholder="Set a positive limit to allow credit"
                           value={formData.creditLimit || ""}
                           onChange={(e) => setFormData((p) => ({ ...p, creditLimit: Number(e.target.value) }))}
                         />
+                        <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                          A positive limit is required before this customer can use credit. 0 blocks credit.
+                        </span>
                       </div>
 
                       <div className="erp-field-group">

@@ -18,7 +18,7 @@ type SalaryTransaction = {
   amount: number;
   month: string;
   paymentDate: string;
-  paymentMethod: "cash" | "bank";
+  paymentMethod: "cash" | "upi" | "bank";
   note?: string;
   bankAccountId?: { bankName?: string; accountName?: string } | null;
   createdBy?: { displayName?: string } | null;
@@ -145,10 +145,10 @@ export default function SalaryPage() {
       errors.paymentMethod = "Payment mode is required.";
     }
     // The server rejects a bank payment that does not say which account.
-    if (tx.paymentMethod === "bank" && !tx.bankAccountId) {
-      errors.bankAccountId = "Select which bank account this is paid from.";
+    if (tx.paymentMethod !== "cash" && !tx.bankAccountId) {
+      errors.bankAccountId = "Select which bank account this payment is paid from.";
     }
-    if (tx.paymentMethod === "bank" && !canRecordBankPayments) {
+    if (tx.paymentMethod !== "cash" && !canRecordBankPayments) {
       errors.paymentMethod = "Cash & Bank create permission is required for bank payments.";
     }
 
@@ -314,7 +314,10 @@ export default function SalaryPage() {
   const paymentMethodOptions = [
     { value: "cash", label: "Cash Counter" },
     ...(canRecordBankPayments
-      ? [{ value: "bank", label: "Bank / NEFT Transfer" }]
+      ? [
+          { value: "bank", label: "Bank / NEFT Transfer" },
+          { value: "upi", label: "UPI / QR Code" },
+        ]
       : []),
   ];
 
@@ -512,9 +515,9 @@ export default function SalaryPage() {
             {fieldErrors.paymentMethod && <span className="erp-field-error-msg">{fieldErrors.paymentMethod}</span>}
           </div>
 
-          {tx.paymentMethod === "bank" && canRecordBankPayments && (
+          {tx.paymentMethod !== "cash" && canRecordBankPayments && (
             <div className={`erp-field-group ${fieldErrors.bankAccountId ? "erp-field-group--error" : ""}`}>
-              <label>Pay From Bank Account <span className="erp-required-star">*</span></label>
+              <label>{tx.paymentMethod === "upi" ? "UPI Paid From Account" : "Pay From Bank Account"} <span className="erp-required-star">*</span></label>
               <ErpSelect
                 value={tx.bankAccountId || ""}
                 hasError={Boolean(fieldErrors.bankAccountId)}
@@ -699,8 +702,8 @@ export default function SalaryPage() {
                                   {t.paymentMethod === "cash"
                                     ? "Cash"
                                     : t.bankAccountId?.bankName
-                                      ? `Bank — ${t.bankAccountId.bankName}`
-                                      : "Bank"}
+                                      ? `${t.paymentMethod === "upi" ? "UPI" : "Bank"} — ${t.bankAccountId.bankName}`
+                                      : t.paymentMethod === "upi" ? "UPI" : "Bank"}
                                 </td>
                                 <td className="data-table__cell" style={{ color: "#64748b" }}>
                                   {t.createdBy?.displayName || "-"}

@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
-/* Color Scheme - Teal/Dark Professional Theme */
+/* Croma Quality Service brand palette */
 :root {
   /* Primary Colors */
-  --primary: #0f766e;
-  --primary-light: #14b8a6;
-  --primary-dark: #0d5c54;
+  --primary: #920364;
+  --primary-light: #008acb;
+  --primary-dark: #74004f;
 
   /* Secondary */
-  --secondary: #64748b;
-  --secondary-light: #64748b;
+  --secondary: #008acb;
+  --secondary-light: #39a9dc;
 
   /* Semantic Colors */
   --success: #10b981;
@@ -48,7 +48,7 @@
   --sidebar-bg: #1f2937;
   --sidebar-text: #f3f4f6;
   --sidebar-hover: #374151;
-  --sidebar-active: #0f766e;
+  --sidebar-active: #920364;
 }
 
 @theme inline {
@@ -62,7 +62,7 @@
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
-  scrollbar-color: #0f766e #e2e8f0;
+  scrollbar-color: #920364 #e2e8f0;
 }
 
 *::-webkit-scrollbar {
@@ -76,13 +76,13 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background: #0f766e;
+  background: #920364;
   border: 2px solid #e2e8f0;
   border-radius: 999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: #14b8a6;
+  background: #008acb;
 }
 
 html,
@@ -143,7 +143,7 @@ main.app-layout {
   z-index: 100;
   display: flex;
   flex-direction: column;
-  scrollbar-color: #14b8a6 #0b1722;
+  scrollbar-color: #008acb #0b1722;
 }
 
 .sidebar::-webkit-scrollbar-track {
@@ -151,12 +151,12 @@ main.app-layout {
 }
 
 .sidebar::-webkit-scrollbar-thumb {
-  background: #0f766e;
+  background: #920364;
   border-color: #0b1722;
 }
 
 .sidebar::-webkit-scrollbar-thumb:hover {
-  background: #14b8a6;
+  background: #008acb;
 }
 
 .sidebar-logo {
@@ -173,14 +173,14 @@ main.app-layout {
 
 .sidebar-logo-icon {
   font-size: 20px;
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  background: linear-gradient(135deg, #920364, #008acb);
   width: 38px;
   height: 38px;
   border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(20, 184, 166, 0.3);
+  box-shadow: 0 4px 12px rgba(0, 138, 203, 0.3);
   flex-shrink: 0;
 }
 
@@ -254,10 +254,10 @@ main.app-layout {
 }
 
 .sidebar-link.active {
-  background: #0f766e;
+  background: #920364;
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.35);
+  box-shadow: 0 2px 8px rgba(146, 3, 100, 0.35);
 }
 
 .sidebar-icon {
@@ -291,22 +291,22 @@ main.app-layout {
   height: 42px;
   align-items: center;
   justify-content: center;
-  border: 1px solid #0d5c54;
+  border: 1px solid #74004f;
   border-radius: 12px;
-  background: #0f766e;
+  background: #920364;
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+  box-shadow: 0 4px 12px rgba(146, 3, 100, 0.25);
   cursor: pointer;
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .scroll-top-button:hover {
-  background: #0d5c54;
-  box-shadow: 0 5px 14px rgba(15, 118, 110, 0.32);
+  background: #74004f;
+  box-shadow: 0 5px 14px rgba(146, 3, 100, 0.32);
 }
 
 .scroll-top-button:focus-visible {
-  outline: 3px solid rgba(20, 184, 166, 0.4);
+  outline: 3px solid rgba(0, 138, 203, 0.4);
   outline-offset: 3px;
 }
 
@@ -387,7 +387,7 @@ main.app-layout {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
+  background: linear-gradient(135deg, #920364, #008acb);
   color: white;
   display: flex;
   align-items: center;
@@ -484,7 +484,7 @@ main.app-layout {
 }
 
 .erp-back-btn:hover {
-  color: #0f766e;
+  color: #920364;
 }
 
 .erp-title {
@@ -522,15 +522,15 @@ main.app-layout {
 }
 
 .erp-btn--primary {
-  background: #0f766e;
+  background: #920364;
   color: #ffffff;
   border: none;
-  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.25);
+  box-shadow: 0 2px 6px rgba(146, 3, 100, 0.25);
 }
 
 .erp-btn--primary:hover {
-  background: #0d5c54;
-  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.35);
+  background: #74004f;
+  box-shadow: 0 4px 12px rgba(146, 3, 100, 0.35);
 }
 
 .erp-btn--secondary {
@@ -587,7 +587,7 @@ main.app-layout {
 }
 
 .erp-stat-value--teal {
-  color: #0f766e;
+  color: #920364;
 }
 
 /* Tabs */
@@ -618,7 +618,7 @@ main.app-layout {
 }
 
 .erp-tab--active {
-  color: #0f766e;
+  color: #920364;
 }
 
 .erp-tab--active::after {
@@ -628,7 +628,7 @@ main.app-layout {
   left: 0;
   right: 0;
   height: 2.5px;
-  background: #0f766e;
+  background: #920364;
   border-radius: 2px 2px 0 0;
 }
 
@@ -698,8 +698,8 @@ main.app-layout {
 }
 
 .erp-search-input:focus {
-  border-color: #0f766e;
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+  border-color: #920364;
+  box-shadow: 0 0 0 3px rgba(146, 3, 100, 0.15);
 }
 
 .erp-search-clear {
@@ -969,8 +969,8 @@ main.app-layout {
 }
 
 .erp-input:focus {
-  border-color: #0f766e;
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  border-color: #920364;
+  box-shadow: 0 0 0 3px rgba(146, 3, 100, 0.12);
 }
 
 .erp-select {
@@ -1186,8 +1186,8 @@ main.app-layout {
 .form-select:focus,
 .form-textarea:focus {
   outline: none;
-  border-color: #0f766e;
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  border-color: #920364;
+  box-shadow: 0 0 0 3px rgba(146, 3, 100, 0.12);
 }
 
 /* Modal/Dialog */
@@ -1539,7 +1539,7 @@ main.app-layout {
 /* Brand teal - the same value as the sidebar's active item and the primary
    buttons, so the whole app reads as one palette. */
 .data-table th {
-  background: #0f766e;
+  background: #920364;
   color: #ffffff;
   font-size: 13px;
   font-weight: 700;
@@ -1977,7 +1977,7 @@ main.app-layout {
 
 .login-showcase {
   background:
-    radial-gradient(circle at 85% 15%, rgba(20, 184, 166, 0.18), transparent 35%),
+    radial-gradient(circle at 85% 15%, rgba(0, 138, 203, 0.18), transparent 35%),
     radial-gradient(circle at 15% 85%, rgba(37, 99, 235, 0.22), transparent 45%),
     linear-gradient(145deg, #090e17 0%, #0d192b 45%, #0f243d 100%);
   color: #ffffff;
@@ -2032,7 +2032,7 @@ main.app-layout {
 
 .login-brand__icon {
   align-items: center;
-  background: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%);
+  background: linear-gradient(135deg, #920364 0%, #008acb 100%);
   border-radius: 12px;
   color: #ffffff;
   display: inline-flex;
@@ -2040,7 +2040,7 @@ main.app-layout {
   height: 44px;
   justify-content: center;
   width: 44px;
-  box-shadow: 0 4px 14px rgba(20, 184, 166, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 138, 203, 0.35);
 }
 
 .login-brand__text {
@@ -2073,7 +2073,7 @@ main.app-layout {
 }
 
 .login-eyebrow {
-  color: #14b8a6;
+  color: #008acb;
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.18em;
@@ -2168,7 +2168,7 @@ main.app-layout {
   padding: clamp(28px, 5vw, 64px);
   width: 100%;
   background:
-    radial-gradient(circle at 90% 8%, rgba(20, 184, 166, 0.06), transparent 30%),
+    radial-gradient(circle at 90% 8%, rgba(0, 138, 203, 0.06), transparent 30%),
     linear-gradient(145deg, #ffffff 0%, #f8fafc 100%);
 }
 
@@ -2262,7 +2262,7 @@ main.app-layout {
 
 .login-input-wrap input:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3.5px rgba(15, 118, 110, 0.15);
+  box-shadow: 0 0 0 3.5px rgba(146, 3, 100, 0.15);
 }
 
 .login-input-wrap input::placeholder {
@@ -2308,7 +2308,7 @@ main.app-layout {
 
 .login-submit {
   align-items: center;
-  background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+  background: linear-gradient(135deg, #920364 0%, #066e9f 100%);
   border: 0;
   border-radius: 10px;
   color: #ffffff;
@@ -2323,17 +2323,17 @@ main.app-layout {
   padding: 0 20px;
   transition: all 0.2s ease;
   gap: 10px;
-  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+  box-shadow: 0 4px 12px rgba(146, 3, 100, 0.25);
   width: 100%;
 }
 
 .login-submit:hover {
-  background: linear-gradient(135deg, #115e59 0%, #0d4a46 100%);
-  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.35);
+  background: linear-gradient(135deg, #066e9f 0%, #0d4a46 100%);
+  box-shadow: 0 6px 16px rgba(146, 3, 100, 0.35);
 }
 
 .login-submit:active {
-  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.2);
+  box-shadow: 0 2px 6px rgba(146, 3, 100, 0.2);
 }
 
 .login-submit:disabled {

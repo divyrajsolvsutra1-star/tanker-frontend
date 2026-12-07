@@ -24,16 +24,6 @@ export default function CustomersPage() {
           placeholder: "e.g. Gujarat Roadways Pvt Ltd",
         },
         {
-          name: "ownerName",
-          label: "Owner Name",
-          placeholder: "Name of the business owner",
-        },
-        {
-          name: "contactPerson",
-          label: "Contact Person Name",
-          placeholder: "Person we speak to at this company",
-        },
-        {
           name: "mobileNumber",
           label: "Contact Person Mobile",
           type: "tel",
@@ -52,6 +42,24 @@ export default function CustomersPage() {
           validationMessage: "Enter a valid 15-character GSTIN.",
         },
         {
+          name: "creditLimit",
+          label: "Credit Limit (₹)",
+          type: "number",
+          min: 0,
+          placeholder: "Set a positive limit to allow credit",
+          helpText: "A positive limit is required before this customer can use credit. 0 blocks credit.",
+        },
+        {
+          name: "ownerName",
+          label: "Owner Name",
+          placeholder: "Name of the business owner",
+        },
+        {
+          name: "contactPerson",
+          label: "Contact Person Name",
+          placeholder: "Person we speak to at this company",
+        },
+        {
           name: "address",
           label: "Address",
           placeholder: "Billing / site address",
@@ -62,13 +70,6 @@ export default function CustomersPage() {
           type: "number",
           min: 0,
           placeholder: "Amount already due before using this system",
-        },
-        {
-          name: "creditLimit",
-          label: "Credit Limit (₹)",
-          type: "number",
-          min: 0,
-          placeholder: "0 means no limit is enforced",
         },
         {
           name: "paymentTerms",

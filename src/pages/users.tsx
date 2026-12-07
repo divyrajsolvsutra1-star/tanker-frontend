@@ -1012,7 +1012,7 @@ export default function UsersPage() {
                 borderColor: "#99f6e4",
               }}
             >
-              <p style={{ margin: "0 0 6px", fontSize: "13px", fontWeight: 700, color: "#0f766e" }}>
+              <p style={{ margin: "0 0 6px", fontSize: "13px", fontWeight: 700, color: "#920364" }}>
                 Activation Link Generated:
               </p>
               <div
@@ -1023,7 +1023,7 @@ export default function UsersPage() {
                   borderRadius: "6px",
                   border: "1px solid #ccfbf1",
                   fontSize: "12px",
-                  color: "#0f766e",
+                  color: "#920364",
                   fontWeight: 600,
                 }}
               >
@@ -1210,7 +1210,7 @@ export default function UsersPage() {
             <div className="modal-header">
               <div>
                 <h2 className="modal-title" style={{ fontSize: "15px", fontWeight: 700, color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
-                  <LockIcon size={16} color="#0f766e" />
+                  <LockIcon size={16} color="#920364" />
                   Reset Staff Password
                 </h2>
                 <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#64748b" }}>
@@ -1298,7 +1298,7 @@ export default function UsersPage() {
                           type="submit"
                           className="erp-btn erp-btn--primary"
                           disabled={isResettingPassword}
-                          style={{ background: "#0f766e", color: "#fff" }}
+                          style={{ background: "#920364", color: "#fff" }}
                         >
                           {isResettingPassword ? "Updating Password..." : "Update Password"}
                         </button>

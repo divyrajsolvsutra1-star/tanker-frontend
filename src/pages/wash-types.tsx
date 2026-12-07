@@ -326,7 +326,7 @@ export default function WashTypesPage() {
       cell: (r: WashType) => {
         const base = Number(r.baseRate ?? 0);
         return base > 0 ? (
-          <span className="erp-cell-number" style={{ fontWeight: 600, color: "#0f766e" }}>
+          <span className="erp-cell-number" style={{ fontWeight: 600, color: "#920364" }}>
             ₹ {base.toLocaleString("en-IN")}
           </span>
         ) : (
@@ -511,8 +511,8 @@ export default function WashTypesPage() {
                 fontWeight: 600,
                 cursor: "pointer",
                 border: "1px solid",
-                backgroundColor: drawerFilter === "all" ? "#0f766e" : "#ffffff",
-                borderColor: drawerFilter === "all" ? "#0f766e" : "#cbd5e1",
+                backgroundColor: drawerFilter === "all" ? "#920364" : "#ffffff",
+                borderColor: drawerFilter === "all" ? "#920364" : "#cbd5e1",
                 color: drawerFilter === "all" ? "#ffffff" : "#475569",
               }}
             >
@@ -528,8 +528,8 @@ export default function WashTypesPage() {
                 fontWeight: 600,
                 cursor: "pointer",
                 border: "1px solid",
-                backgroundColor: drawerFilter === "configured" ? "#0f766e" : "#ffffff",
-                borderColor: drawerFilter === "configured" ? "#0f766e" : "#cbd5e1",
+                backgroundColor: drawerFilter === "configured" ? "#920364" : "#ffffff",
+                borderColor: drawerFilter === "configured" ? "#920364" : "#cbd5e1",
                 color: drawerFilter === "configured" ? "#ffffff" : "#475569",
               }}
             >
@@ -545,8 +545,8 @@ export default function WashTypesPage() {
                 fontWeight: 600,
                 cursor: "pointer",
                 border: "1px solid",
-                backgroundColor: drawerFilter === "unset" ? "#0f766e" : "#ffffff",
-                borderColor: drawerFilter === "unset" ? "#0f766e" : "#cbd5e1",
+                backgroundColor: drawerFilter === "unset" ? "#920364" : "#ffffff",
+                borderColor: drawerFilter === "unset" ? "#920364" : "#cbd5e1",
                 color: drawerFilter === "unset" ? "#ffffff" : "#475569",
               }}
             >

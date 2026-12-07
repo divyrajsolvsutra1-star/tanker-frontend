@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import type { FormEvent } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
@@ -7,24 +7,44 @@ import { ErpTableSkeleton } from "@/components/common/ErpSkeleton";
 import Button from "@/components/common/Button";
 import ErpSelect from "@/components/common/ErpSelect";
 import DataTable from "@/components/common/DataTable";
+import IconActionButton from "@/components/common/IconActionButton";
 import { DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
-import { ApiError, apiRequest, getBusinessResource } from "@/lib/api";
+import { ApiError, apiRequest, deleteBusinessResource, getBusinessResource } from "@/lib/api";
 import { QuickCustomerModal, QuickBankAccountModal } from "@/components/quick-masters";
 import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
+import { useAuth } from "@/lib/auth-context";
 
 type Ledger = {
   customer?: Record<string, unknown>;
-  lines?: { date: string; type: string; reference: string; debit: number; credit: number; balance: number }[];
-  pendingEntries?: { _id: string; entryNumber: string; savedRate: number; outstanding: number; entryDate: string }[];
+  lines?: {
+    date: string;
+    type: string;
+    reference: string;
+    debit: number;
+    credit: number;
+    balance: number;
+    paymentId?: string;
+    washEntryId?: string;
+  }[];
+  pendingEntries?: { _id: string; entryNumber: string; savedRate: number; totalAmount?: number; outstanding: number; entryDate: string }[];
   advance?: number;
   outstanding?: number;
   creditLimit?: number;
   creditPeriod?: number;
 };
 
+function formatRunningBalance(balance: number): string {
+  const amount = Number(balance) || 0;
+  if (amount === 0) return "₹ 0";
+  const sign = amount > 0 ? "+" : "-";
+  const side = amount > 0 ? "Dr" : "Cr";
+  return `${sign} ₹ ${Math.abs(amount).toLocaleString("en-IN")} ${side}`;
+}
+
 export default function LedgerPage() {
+  const { can } = useAuth();
   const [customers, setCustomers] = useState<Record<string, unknown>[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Record<string, unknown>[]>([]);
   const [customerId, setCustomerId] = useState("");
@@ -37,6 +57,7 @@ export default function LedgerPage() {
   });
   const [paymentErrors, setPaymentErrors] = useState<Record<string, string>>({});
   const [allocationsMap, setAllocationsMap] = useState<Record<string, number>>({});
+  const [deletingWashEntryId, setDeletingWashEntryId] = useState<string | null>(null);
 
 
   const [loading, setLoading] = useState(false);
@@ -52,9 +73,10 @@ export default function LedgerPage() {
   function handleCustomerCreated(created: Record<string, unknown>) {
     const newId = String(created._id || (created as { id?: string }).id || "");
     if (!newId) return;
+    hasAutoSelectedCustomer.current = true;
     setCustomers((prev) => [created, ...prev.filter((c) => String(c._id || (c as { id?: string }).id) !== newId)]);
     setCustomerId(newId);
-    void load(newId);
+    void loadRef.current(newId);
   }
 
   function handleBankCreated(created: Record<string, unknown>) {
@@ -64,21 +86,7 @@ export default function LedgerPage() {
     setPayment((prev) => ({ ...prev, bankAccountId: newId }));
   }
 
-  useEffect(() => {
-    getBusinessResource<Record<string, unknown>>("customers", { limit: 100 })
-      .then((res) => {
-        setCustomers("items" in res ? res.items : []);
-      })
-      .catch(() => { });
-    getBusinessResource<Record<string, unknown>>("bank-accounts", { limit: 100 })
-      .then((res) => {
-        setBankAccounts("items" in res ? res.items : []);
-      })
-      .catch(() => { });
-  }, []);
-
-  const load = useCallback(async (targetId?: string) => {
-    const idToLoad = targetId || customerId;
+  const loadRef = useRef(async (idToLoad: string) => {
     if (!idToLoad) return;
     setLoading(true);
     try {
@@ -90,30 +98,44 @@ export default function LedgerPage() {
     } finally {
       setLoading(false);
     }
-  }, [customerId]);
+  });
 
   useEffect(() => {
-    if (hasAutoSelectedCustomer.current) return;
-    if (customerId) {
-      hasAutoSelectedCustomer.current = true;
-      return;
-    }
-
-    const firstCustomer = customers[0];
-    if (!firstCustomer) return;
-    const firstCustomerId = String(
-      firstCustomer._id || (firstCustomer as { id?: string }).id || "",
-    );
-    if (!firstCustomerId) return;
-
-    hasAutoSelectedCustomer.current = true;
-    setCustomerId(firstCustomerId);
-    void load(firstCustomerId);
-  }, [customers, customerId, load]);
+    let active = true;
+    getBusinessResource<Record<string, unknown>>("customers", { limit: 100 })
+      .then((res) => {
+        if (!active) return;
+        const loadedCustomers = "items" in res ? res.items : [];
+        setCustomers(loadedCustomers);
+        if (!hasAutoSelectedCustomer.current && loadedCustomers[0]) {
+          const firstCustomer = loadedCustomers[0];
+          const firstCustomerId = String(
+            firstCustomer._id || (firstCustomer as { id?: string }).id || "",
+          );
+          if (firstCustomerId) {
+            hasAutoSelectedCustomer.current = true;
+            setCustomerId(firstCustomerId);
+            void loadRef.current(firstCustomerId);
+          }
+        }
+      })
+      .catch(() => { });
+    getBusinessResource<Record<string, unknown>>("bank-accounts", { limit: 100 })
+      .then((res) => {
+        if (active) setBankAccounts("items" in res ? res.items : []);
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // No manual Refresh button: the statement re-reads itself when another screen
   // writes data and when this tab regains focus.
-  useAutoRefresh(load, { intervalMs: 0, enabled: Boolean(customerId) });
+  useAutoRefresh(
+    () => (customerId ? loadRef.current(customerId) : undefined),
+    { intervalMs: 0, enabled: Boolean(customerId) },
+  );
 
   async function receive(e: FormEvent) {
     e.preventDefault();
@@ -152,25 +174,63 @@ export default function LedgerPage() {
       setPayment({ paymentMethod: "cash", amount: "", bankAccountId: "" });
       setPaymentErrors({});
       setAllocationsMap({});
-      await load();
+      await loadRef.current(customerId);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Could not record payment.");
     }
   }
 
+  async function deletePayment(paymentId: string) {
+    if (!window.confirm("Cancel this payment? The ledger and accounts will be reversed, and the audit history will be kept.")) return;
+    try {
+      await apiRequest(`ledger/payments/${paymentId}`, { method: "DELETE" });
+      toast.success("Payment cancelled and accounting entries reversed.");
+      await loadRef.current(customerId);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not cancel payment.");
+    }
+  }
+
+  async function deleteWashEntryFromLedger(entryId: string, reference: string) {
+    if (!window.confirm(
+      `Delete wash entry ${reference}? Its accounting records and any linked receipt allocations will be adjusted.`,
+    )) return;
+    setDeletingWashEntryId(entryId);
+    try {
+      await deleteBusinessResource("wash-entries", entryId);
+      toast.success(`Wash entry ${reference} deleted and linked ledger records adjusted.`);
+      await loadRef.current(customerId);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Could not delete wash entry.");
+    } finally {
+      setDeletingWashEntryId(null);
+    }
+  }
+
+  const ledgerLines = ledger?.lines;
   const filteredLines = useMemo(() => {
-    if (!ledger?.lines) return [];
-    if (!statementSearch.trim()) return ledger.lines;
+    if (!ledgerLines) return [];
     const q = statementSearch.toLowerCase().trim();
-    return ledger.lines.filter((l) =>
-      (l.reference && l.reference.toLowerCase().includes(q)) ||
-      (l.type && l.type.toLowerCase().includes(q)) ||
-      (l.date && l.date.toLowerCase().includes(q)) ||
-      String(l.debit).includes(q) ||
-      String(l.credit).includes(q) ||
-      String(l.balance).includes(q)
+    return ledgerLines.filter((l) =>
+      {
+        const parsedDate = l.date ? new Date(l.date) : null;
+        const rowDate = parsedDate && Number.isFinite(parsedDate.getTime())
+          ? parsedDate.toISOString().slice(0, 10)
+          : "";
+        const matchesDate =
+          (!statementDateRange.from || rowDate >= statementDateRange.from) &&
+          (!statementDateRange.to || rowDate <= statementDateRange.to);
+        const matchesSearch = !q ||
+          (l.reference && l.reference.toLowerCase().includes(q)) ||
+          (l.type && l.type.toLowerCase().includes(q)) ||
+          (l.date && l.date.toLowerCase().includes(q)) ||
+          String(l.debit).includes(q) ||
+          String(l.credit).includes(q) ||
+          String(l.balance).includes(q);
+        return matchesDate && matchesSearch;
+      }
     );
-  }, [ledger?.lines, statementSearch]);
+  }, [ledgerLines, statementSearch, statementDateRange]);
 
   function prepareLedgerData() {
     if (!ledger || !ledger.customer) return null;
@@ -191,20 +251,23 @@ export default function LedgerPage() {
       l.reference,
       l.debit > 0 ? `₹ ${Number(l.debit).toLocaleString("en-IN")}` : "-",
       l.credit > 0 ? `₹ ${Number(l.credit).toLocaleString("en-IN")}` : "-",
-      `₹ ${Number(l.balance).toLocaleString("en-IN")}`,
+      formatRunningBalance(l.balance),
     ]);
     const metadata = {
       "Customer / Company": customerName,
       "Contact Person": String(cust.contactPerson || cust.ownerName || "-"),
       "Mobile": String(cust.mobileNumber || "-"),
+      "Statement Period": statementDateRange.from || statementDateRange.to
+        ? `${statementDateRange.from || "Beginning"} to ${statementDateRange.to || "Today"}`
+        : "All transactions",
       "Credit Limit": `₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}`,
       "Credit Period": `${Number(ledger.creditPeriod || 0)} Days`,
       "Advance Balance": `₹ ${Number(ledger.advance || 0).toLocaleString("en-IN")}`,
-      "Total Outstanding": `₹ ${Number(ledger.outstanding || 0).toLocaleString("en-IN")}`,
+      "Total Outstanding": `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}`,
     };
     const summaryRows = [
       { label: "Total Transactions", value: lines.length },
-      { label: "Current Outstanding Due", value: `₹ ${Number(ledger.outstanding || 0).toLocaleString("en-IN")}` },
+      { label: "Current Outstanding Due", value: `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}` },
     ];
     return { customerName, columns, rows, metadata, summaryRows };
   }
@@ -276,23 +339,23 @@ export default function LedgerPage() {
     ? [
       {
         label: "OUTSTANDING BALANCE",
-        value: `₹ ${Number(ledger.outstanding || 0).toLocaleString("en-IN")}`,
-        color: isOverLimit ? ("inactive" as const) : ("active" as const),
+        value: `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}`,
+        color: isOverLimit ? ("inactive" as const) : ("teal" as const),
       },
       {
         label: "CREDIT LIMIT",
         value: `₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}`,
-        color: "teal" as const,
+        color: "blue" as const,
       },
       {
         label: "ADVANCE BALANCE",
         value: `₹ ${Number(ledger.advance || 0).toLocaleString("en-IN")}`,
-        color: "active" as const,
+        color: "teal" as const,
       },
     ]
     : [
       { label: "REGISTERED CUSTOMERS", value: customers.length, color: "teal" as const },
-      { label: "BANK ACCOUNTS", value: bankAccounts.length, color: "default" as const },
+      { label: "BANK ACCOUNTS", value: bankAccounts.length, color: "blue" as const },
     ];
 
   const statementCols = [
@@ -326,7 +389,7 @@ export default function LedgerPage() {
       header: "Payment / Credit",
       align: "right" as const,
       cell: (r: { credit: number }) => r.credit > 0 ? (
-        <span style={{ color: "#0f766e", fontWeight: 600 }}>
+        <span style={{ color: "#920364", fontWeight: 600 }}>
           ₹ {Number(r.credit).toLocaleString("en-IN")}
         </span>
       ) : "-",
@@ -336,11 +399,44 @@ export default function LedgerPage() {
       header: "Running Balance",
       align: "right" as const,
       cell: (r: { balance: number }) => (
-        <span className="erp-cell-number" style={{ fontWeight: 700 }}>
-          ₹ {Number(r.balance).toLocaleString("en-IN")}
+        <span
+          className="erp-cell-number"
+          style={{ color: r.balance < 0 ? "#920364" : "#0f172a", fontWeight: 700, whiteSpace: "nowrap" }}
+          title={r.balance < 0 ? "Credit balance / customer advance" : r.balance > 0 ? "Debit balance / customer due" : "Settled"}
+        >
+          {formatRunningBalance(r.balance)}
         </span>
       ),
     },
+    ...(can("customerLedger", "delete") || can("washEntries", "delete") ? [{
+      id: "actions",
+      header: "Actions",
+      align: "right" as const,
+      cell: (r: { paymentId?: string; washEntryId?: string; reference?: string }) => {
+        const canDeletePayment = Boolean(r.paymentId && can("customerLedger", "delete"));
+        const canDeleteWashEntry = Boolean(r.washEntryId && can("washEntries", "delete"));
+        if (!canDeletePayment && !canDeleteWashEntry) return "—";
+        return (
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
+            {canDeletePayment && r.paymentId && (
+              <IconActionButton
+                action="delete"
+                title="Cancel payment and reverse its accounting entry"
+                onClick={() => void deletePayment(r.paymentId!)}
+              />
+            )}
+            {canDeleteWashEntry && r.washEntryId && (
+              <IconActionButton
+                action="delete"
+                title="Delete wash entry and adjust linked accounting records"
+                disabled={deletingWashEntryId === r.washEntryId}
+                onClick={() => void deleteWashEntryFromLedger(r.washEntryId!, String(r.reference || ""))}
+              />
+            )}
+          </div>
+        );
+      },
+    }] : []),
   ];
 
   return (
@@ -405,9 +501,10 @@ export default function LedgerPage() {
                 }}
                 addNewLabel="Add New Customer"
                 onChange={(val) => {
+                  hasAutoSelectedCustomer.current = true;
                   setCustomerId(val);
                   if (val) {
-                    void load(val);
+                    void loadRef.current(val);
                   } else {
                     setLedger(null);
                   }
@@ -550,7 +647,7 @@ export default function LedgerPage() {
                             <div>
                               <strong>#{pe.entryNumber}</strong>
                               <div style={{ color: "#64748b", fontSize: "12px" }}>
-                                Total: ₹{pe.savedRate} | Due: <span style={{ color: "#b91c1c" }}>₹{pe.outstanding}</span>
+                                Total: ₹{pe.totalAmount ?? pe.savedRate} | Due: <span style={{ color: "#b91c1c" }}>₹{pe.outstanding}</span>
                               </div>
                             </div>
                             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -605,13 +702,17 @@ export default function LedgerPage() {
                     onDateRangeChange={setStatementDateRange}
                   />
 
+                  <div className="erp-alert erp-alert--info" role="note" style={{ marginTop: "12px" }}>
+                    <strong>Balance guide:</strong> + / Dr means the customer owes this amount; - / Cr means customer advance.
+                    Counter-paid washes show equal debit and credit, so they do not change the running due.
+                  </div>
+
                   <div className="erp-card" style={{ marginTop: "20px" }}>
                     <div className="erp-table-container">
                       <DataTable
                         caption="Ledger Statement"
                         columns={statementCols}
                         loading={loading}
-                        dateRange={statementDateRange}
                         rows={filteredLines}
                         emptyMessage={
                           statementSearch

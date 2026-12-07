@@ -424,7 +424,7 @@ export default function BankAccountsPage() {
                             <span
                               aria-hidden="true"
                               style={{
-                                color: "#0f766e",
+                                color: "#920364",
                                 fontSize: "10px",
                                 transform: isOpen ? "rotate(90deg)" : "none",
                                 transition: "transform 0.15s ease",
@@ -777,7 +777,7 @@ export default function BankAccountsPage() {
                 <span
                   style={{
                     fontWeight: 700,
-                    color: (selectedPassbookAccount.closingBalance || 0) < 0 ? "#dc2626" : "#0f766e",
+                    color: (selectedPassbookAccount.closingBalance || 0) < 0 ? "#dc2626" : "#920364",
                     fontSize: "15px",
                   }}
                 >
@@ -878,9 +878,9 @@ export default function BankAccountsPage() {
                   − {money(selectedPassbookAccount.totalOut || 0)}
                 </div>
               </div>
-              <div style={{ background: "#ffffff", border: "1.5px solid #0f766e", borderRadius: "10px", padding: "12px 16px", boxShadow: "0 1px 3px rgba(15, 118, 110, 0.08)" }}>
-                <span style={{ fontSize: "11px", fontWeight: 700, color: "#0f766e", letterSpacing: "0.03em" }}>NET BALANCE</span>
-                <div style={{ fontSize: "17px", fontWeight: 800, color: "#0f766e", marginTop: "4px" }}>
+              <div style={{ background: "#ffffff", border: "1.5px solid #920364", borderRadius: "10px", padding: "12px 16px", boxShadow: "0 1px 3px rgba(146, 3, 100, 0.08)" }}>
+                <span style={{ fontSize: "11px", fontWeight: 700, color: "#920364", letterSpacing: "0.03em" }}>NET BALANCE</span>
+                <div style={{ fontSize: "17px", fontWeight: 800, color: "#920364", marginTop: "4px" }}>
                   {money(selectedPassbookAccount.closingBalance || 0)}
                 </div>
               </div>
@@ -931,8 +931,8 @@ export default function BankAccountsPage() {
                         fontWeight: 600,
                         cursor: "pointer",
                         border: "1px solid",
-                        backgroundColor: isSel ? "#0f766e" : "#f1f5f9",
-                        borderColor: isSel ? "#0f766e" : "#e2e8f0",
+                        backgroundColor: isSel ? "#920364" : "#f1f5f9",
+                        borderColor: isSel ? "#920364" : "#e2e8f0",
                         color: isSel ? "#ffffff" : "#475569",
                         transition: "all 0.15s ease",
                       }}

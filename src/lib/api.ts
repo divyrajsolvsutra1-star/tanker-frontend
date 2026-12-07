@@ -422,6 +422,7 @@ export function shareReceiptOnWhatsApp(
   payload: {
     pdfBase64: string;
     filename: string;
+    receiptFormat: "thermal" | "a4" | "certificate";
     caption?: string;
     targets: ("company" | "driver" | "customer")[];
   },

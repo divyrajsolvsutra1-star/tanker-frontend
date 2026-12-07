@@ -7,6 +7,8 @@ export interface RowActionItem {
   onClick: () => void;
   /** Red styling for destructive items. */
   danger?: boolean;
+  /** Accent styling for important workflow actions. */
+  highlight?: boolean;
   disabled?: boolean;
   title?: string;
 }
@@ -55,10 +57,7 @@ export default function ErpRowActions({
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
-    if (!isOpen) {
-      setMenuPosition(null);
-      return;
-    }
+    if (!isOpen) return;
 
     function updateMenuPosition() {
       const anchor = triggerRef.current?.getBoundingClientRect();
@@ -124,7 +123,10 @@ export default function ErpRowActions({
           aria-haspopup="menu"
           aria-expanded={isOpen}
           title={triggerTitle}
-          onClick={() => setIsOpen((open) => !open)}
+          onClick={() => {
+            if (!isOpen) setMenuPosition(null);
+            setIsOpen((open) => !open);
+          }}
         >
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
             <circle cx="5" cy="12" r="1.8" />
@@ -148,7 +150,7 @@ export default function ErpRowActions({
                 key={entry.label}
                 type="button"
                 role="menuitem"
-                className={`erp-action-menu__item ${entry.danger ? "erp-action-menu__item--danger" : ""}`}
+                className={`erp-action-menu__item ${entry.danger ? "erp-action-menu__item--danger" : ""} ${entry.highlight ? "erp-action-menu__item--highlight" : ""}`}
                 disabled={entry.disabled}
                 title={entry.title}
                 onClick={() => {

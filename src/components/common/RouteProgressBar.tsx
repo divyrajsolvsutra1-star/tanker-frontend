@@ -74,8 +74,8 @@ export default function RouteProgressBar() {
         style={{
           width: `${progress}%`,
           height: "100%",
-          background: "linear-gradient(90deg, #0f766e 0%, #14b8a6 50%, #2dd4bf 100%)",
-          boxShadow: "0 0 12px rgba(20, 184, 166, 0.8), 0 0 6px rgba(15, 118, 110, 0.6)",
+          background: "linear-gradient(90deg, #920364 0%, #008acb 100%)",
+          boxShadow: "0 0 12px rgba(0, 138, 203, 0.8), 0 0 6px rgba(146, 3, 100, 0.6)",
           transition: progress === 100 ? "width 0.15s ease-out" : "width 0.22s cubic-bezier(0.1, 0.05, 0.2, 1)",
           position: "relative",
         }}
@@ -88,7 +88,7 @@ export default function RouteProgressBar() {
             top: "-2px",
             width: "60px",
             height: "7px",
-            background: "radial-gradient(ellipse at center, #5eead4 0%, rgba(94, 234, 212, 0) 70%)",
+            background: "radial-gradient(ellipse at center, #39a9dc 0%, rgba(57, 169, 220, 0) 70%)",
             opacity: 0.85,
           }}
         />

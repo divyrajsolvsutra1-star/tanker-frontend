@@ -346,7 +346,7 @@ export function printDataDocument(options: PrintDataOptions) {
         letter-spacing: 0.5px;
         color: #0f172a;
         background: #f1f5f9;
-        border-bottom: 2px solid #0f766e;
+        border-bottom: 2px solid #920364;
         border-top: 1px solid #cbd5e1;
         border-left: 1px solid #e2e8f0;
         border-right: 1px solid #e2e8f0;
@@ -388,7 +388,7 @@ export function printDataDocument(options: PrintDataOptions) {
               (s, idx) => `
             <tr style="${idx === summaryRows.length - 1 ? 'background: #f0fdfa;' : idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
               <td style="padding: 7px 14px; font-size: 12px; font-weight: 600; color: #475569; text-align: left; border-bottom: 1px solid #e2e8f0;">${s.label}:</td>
-              <td style="padding: 7px 14px; font-size: 13px; font-weight: 700; color: ${idx === summaryRows.length - 1 ? '#0f766e' : '#0f172a'}; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.value}</td>
+              <td style="padding: 7px 14px; font-size: 13px; font-weight: 700; color: ${idx === summaryRows.length - 1 ? '#920364' : '#0f172a'}; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.value}</td>
             </tr>`
             )
             .join("")}
@@ -449,7 +449,7 @@ export function printDataDocument(options: PrintDataOptions) {
       <div class="no-print" style="
         position: sticky;
         top: 0;
-        background: #0f766e;
+        background: #920364;
         color: #ffffff;
         padding: 10px 16px;
         margin: -16px -20px 20px -20px;
@@ -465,7 +465,7 @@ export function printDataDocument(options: PrintDataOptions) {
         <div style="display: flex; gap: 8px;">
           <button onclick="window.print()" style="
             background: #ffffff;
-            color: #0f766e;
+            color: #920364;
             border: none;
             padding: 6px 14px;
             font-size: 12px;
@@ -495,7 +495,7 @@ export function printDataDocument(options: PrintDataOptions) {
         justify-content: space-between;
         align-items: flex-start;
         padding-bottom: 12px;
-        border-bottom: 2px solid #0f766e;
+        border-bottom: 2px solid #920364;
         margin-bottom: 14px;
       ">
         <div>
@@ -503,7 +503,7 @@ export function printDataDocument(options: PrintDataOptions) {
             <div style="
               width: 28px;
               height: 28px;
-              background: #0f766e;
+              background: #920364;
               border-radius: 6px;
               display: inline-flex;
               align-items: center;

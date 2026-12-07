@@ -51,7 +51,7 @@ export default function QuickMasterPaletteModal({
       description: "Quick tanker check-in & counter slip",
       icon: <WashEntriesIcon size={20} />,
       shortcut: "Alt + W",
-      color: "#0f766e",
+      color: "#920364",
       onClick: () => {
         onClose();
         void router.push("/wash-entries?action=new");

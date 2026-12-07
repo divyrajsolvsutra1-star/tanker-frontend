@@ -81,7 +81,7 @@ export default function ReturnsPage() {
   }, [items, search, paymentFilter]);
 
   const totalValue = useMemo(
-    () => filteredItems.reduce((sum, r) => sum + Number(r.savedRate || 0), 0),
+    () => filteredItems.reduce((sum, r) => sum + Number(r.totalAmount ?? r.savedRate ?? 0), 0),
     [filteredItems],
   );
 
@@ -135,7 +135,7 @@ export default function ReturnsPage() {
       align: "right" as const,
       cell: (row: Entry) => (
         <span className="erp-cell-number">
-          ₹ {Number(row.savedRate || 0).toLocaleString("en-IN")}
+          ₹ {Number(row.totalAmount ?? row.savedRate ?? 0).toLocaleString("en-IN")}
         </span>
       ),
     },
@@ -154,7 +154,7 @@ export default function ReturnsPage() {
       refField(r.vehicleId, "vehicleNumber"),
       refField(r.washTypeId, "name"),
       cancelReason(r),
-      `₹ ${Number(r.savedRate || 0).toLocaleString("en-IN")}`,
+      `₹ ${Number(r.totalAmount ?? r.savedRate ?? 0).toLocaleString("en-IN")}`,
     ]);
   }
 
