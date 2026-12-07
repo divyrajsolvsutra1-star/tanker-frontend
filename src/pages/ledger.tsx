@@ -35,6 +35,11 @@ type Ledger = {
   creditPeriod?: number;
 };
 
+type LedgerActionDialog =
+  | { kind: "payment"; id: string; reference: string }
+  | { kind: "wash"; id: string; reference: string }
+  | { kind: "info"; title: string; message: string };
+
 function formatRunningBalance(balance: number): string {
   const amount = Number(balance) || 0;
   if (amount === 0) return "₹ 0";
@@ -57,8 +62,8 @@ export default function LedgerPage() {
   });
   const [paymentErrors, setPaymentErrors] = useState<Record<string, string>>({});
   const [allocationsMap, setAllocationsMap] = useState<Record<string, number>>({});
-  const [deletingWashEntryId, setDeletingWashEntryId] = useState<string | null>(null);
-
+  const [pendingLedgerAction, setPendingLedgerAction] = useState<LedgerActionDialog | null>(null);
+  const [isDeletingLedgerAction, setIsDeletingLedgerAction] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [statementSearch, setStatementSearch] = useState("");
@@ -180,30 +185,29 @@ export default function LedgerPage() {
     }
   }
 
-  async function deletePayment(paymentId: string) {
-    if (!window.confirm("Cancel this payment? The ledger and accounts will be reversed, and the audit history will be kept.")) return;
+  async function confirmLedgerAction() {
+    if (!pendingLedgerAction || pendingLedgerAction.kind === "info") return;
+    setIsDeletingLedgerAction(true);
     try {
-      await apiRequest(`ledger/payments/${paymentId}`, { method: "DELETE" });
-      toast.success("Payment cancelled and accounting entries reversed.");
+      if (pendingLedgerAction.kind === "payment") {
+        await apiRequest(`ledger/payments/${pendingLedgerAction.id}`, { method: "DELETE" });
+        toast.success("Payment cancelled and accounting entries reversed.");
+      } else {
+        await deleteBusinessResource("wash-entries", pendingLedgerAction.id);
+        toast.success(`Wash entry ${pendingLedgerAction.reference} deleted and linked ledger records adjusted.`);
+      }
+      setPendingLedgerAction(null);
       await loadRef.current(customerId);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Could not cancel payment.");
-    }
-  }
-
-  async function deleteWashEntryFromLedger(entryId: string, reference: string) {
-    if (!window.confirm(
-      `Delete wash entry ${reference}? Its accounting records and any linked receipt allocations will be adjusted.`,
-    )) return;
-    setDeletingWashEntryId(entryId);
-    try {
-      await deleteBusinessResource("wash-entries", entryId);
-      toast.success(`Wash entry ${reference} deleted and linked ledger records adjusted.`);
-      await loadRef.current(customerId);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Could not delete wash entry.");
+      toast.error(
+        e instanceof ApiError
+          ? e.message
+          : pendingLedgerAction.kind === "payment"
+            ? "Could not cancel payment."
+            : "Could not delete wash entry.",
+      );
     } finally {
-      setDeletingWashEntryId(null);
+      setIsDeletingLedgerAction(false);
     }
   }
 
@@ -412,27 +416,68 @@ export default function LedgerPage() {
       id: "actions",
       header: "Actions",
       align: "right" as const,
-      cell: (r: { paymentId?: string; washEntryId?: string; reference?: string }) => {
-        const canDeletePayment = Boolean(r.paymentId && can("customerLedger", "delete"));
-        const canDeleteWashEntry = Boolean(r.washEntryId && can("washEntries", "delete"));
-        if (!canDeletePayment && !canDeleteWashEntry) return "—";
+      cell: (r: { paymentId?: string; washEntryId?: string; reference?: string; type?: string }) => {
+        function handleDeleteClick() {
+          if (r.paymentId) {
+            if (!can("customerLedger", "delete")) {
+              setPendingLedgerAction({
+                kind: "info",
+                title: "Payment cannot be cancelled",
+                message: "Your role does not have permission to cancel customer payments.",
+              });
+              return;
+            }
+            setPendingLedgerAction({
+              kind: "payment",
+              id: r.paymentId,
+              reference: String(r.reference || ""),
+            });
+            return;
+          }
+          if (r.washEntryId) {
+            if (!can("washEntries", "delete")) {
+              setPendingLedgerAction({
+                kind: "info",
+                title: "Wash entry cannot be deleted",
+                message: "Your role does not have permission to delete wash entries.",
+              });
+              return;
+            }
+            setPendingLedgerAction({
+              kind: "wash",
+              id: r.washEntryId,
+              reference: String(r.reference || ""),
+            });
+            return;
+          }
+          if (r.type === "Opening Balance") {
+            setPendingLedgerAction({
+              kind: "info",
+              title: "Opening balance is protected",
+              message: "Opening Balance belongs to the customer record and cannot be deleted from the ledger history.",
+            });
+          } else if (r.type?.startsWith("Payment Reversal")) {
+            setPendingLedgerAction({
+              kind: "info",
+              title: "Payment reversal is protected",
+              message: "This reversal is part of the payment audit history and cannot be deleted separately.",
+            });
+          } else {
+            setPendingLedgerAction({
+              kind: "info",
+              title: "Ledger history is protected",
+              message: "This transaction is retained as accounting history and cannot be deleted separately.",
+            });
+          }
+        }
+
         return (
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
-            {canDeletePayment && r.paymentId && (
-              <IconActionButton
-                action="delete"
-                title="Cancel payment and reverse its accounting entry"
-                onClick={() => void deletePayment(r.paymentId!)}
-              />
-            )}
-            {canDeleteWashEntry && r.washEntryId && (
-              <IconActionButton
-                action="delete"
-                title="Delete wash entry and adjust linked accounting records"
-                disabled={deletingWashEntryId === r.washEntryId}
-                onClick={() => void deleteWashEntryFromLedger(r.washEntryId!, String(r.reference || ""))}
-              />
-            )}
+            <IconActionButton
+              action="delete"
+              title="Delete or view transaction options"
+              onClick={handleDeleteClick}
+            />
           </div>
         );
       },
@@ -739,6 +784,65 @@ export default function LedgerPage() {
                 onSuccess={handleBankCreated}
                 initialName={bankSearch}
               />
+
+              {pendingLedgerAction && (
+                <div
+                  className="modal-overlay"
+                  onClick={() => !isDeletingLedgerAction && setPendingLedgerAction(null)}
+                >
+                  <section
+                    aria-describedby="ledger-action-description"
+                    aria-labelledby="ledger-action-title"
+                    aria-modal="true"
+                    className="modal"
+                    onClick={(event) => event.stopPropagation()}
+                    role={pendingLedgerAction.kind === "info" ? "dialog" : "alertdialog"}
+                  >
+                    <div className="modal-header">
+                      <h2 id="ledger-action-title">
+                        {pendingLedgerAction.kind === "info"
+                          ? pendingLedgerAction.title
+                          : pendingLedgerAction.kind === "payment"
+                            ? "Cancel this payment?"
+                            : "Delete this wash entry?"}
+                      </h2>
+                    </div>
+                    <div className="modal-body">
+                      <p id="ledger-action-description" style={{ marginTop: 0 }}>
+                        {pendingLedgerAction.kind === "info"
+                          ? pendingLedgerAction.message
+                          : pendingLedgerAction.kind === "payment"
+                            ? `Payment ${pendingLedgerAction.reference} will be reversed in the ledger and accounts. Its audit history will be kept.`
+                            : `Wash entry ${pendingLedgerAction.reference} and its linked accounting records and receipt allocations will be adjusted.`}
+                      </p>
+                    </div>
+                    <div className="modal-footer">
+                      <button
+                        className="btn btn-secondary"
+                        type="button"
+                        disabled={isDeletingLedgerAction}
+                        onClick={() => setPendingLedgerAction(null)}
+                      >
+                        {pendingLedgerAction.kind === "info" ? "Close" : "Cancel"}
+                      </button>
+                      {pendingLedgerAction.kind !== "info" && (
+                        <button
+                          className="btn btn-danger"
+                          type="button"
+                          disabled={isDeletingLedgerAction}
+                          onClick={() => void confirmLedgerAction()}
+                        >
+                          {isDeletingLedgerAction
+                            ? "Processing..."
+                            : pendingLedgerAction.kind === "payment"
+                              ? "Cancel payment"
+                              : "Delete wash entry"}
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              )}
             </div>
             );
 }

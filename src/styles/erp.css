@@ -132,9 +132,8 @@ main.app-layout {
 }
 
 .sidebar-brand-logo-shell--compact {
-  width: 48px;
-  height: 38px;
-  overflow: hidden;
+  width: 58px;
+  height: 40px;
 }
 
 .sidebar-brand-logo {
@@ -145,10 +144,10 @@ main.app-layout {
 }
 
 .sidebar-brand-logo-shell--compact .sidebar-brand-logo {
-  width: 40px;
-  height: 34px;
-  object-fit: cover;
-  object-position: left center;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
 }
 
 .sidebar-brand-text {

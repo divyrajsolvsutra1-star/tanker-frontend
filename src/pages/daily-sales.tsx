@@ -510,7 +510,7 @@ export default function DailySalesPage() {
     ]);
   }
 
-  function profitExportRows(): (string | number)[][] {
+  function profitDetailRows(): (string | number)[][] {
     if (!profitReport) return [];
     return [
       ...filteredProfitAccountRows.map((account) => [
@@ -521,6 +521,13 @@ export default function DailySalesPage() {
         money(Number(account.amount || 0)),
       ]),
       ...expenseRows(),
+    ];
+  }
+
+  function profitExportRows(): (string | number)[][] {
+    if (!profitReport) return [];
+    return [
+      ...profitDetailRows(),
       ["", "", "", "TOTAL INCOME", money(profitReport.totalIncome)],
       ["", "", "", "TOTAL EXPENSE", money(profitReport.totalExpense)],
       ["", "", "", profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS", money(Math.abs(profitReport.netProfit))],
@@ -586,7 +593,7 @@ export default function DailySalesPage() {
         "Search Query": search || undefined,
       },
       columns: expenseColumns,
-      rows: profitExportRows(),
+      rows: profitDetailRows(),
       summaryRows: [
         { label: "Total Income", value: money(profitReport.totalIncome) },
         { label: "Total Expense", value: money(profitReport.totalExpense) },

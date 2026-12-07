@@ -207,7 +207,6 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
-
       {canViewTargets && activeTab === "targets" ? (
         <div
           role="tabpanel"

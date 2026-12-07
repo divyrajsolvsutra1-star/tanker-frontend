@@ -72,7 +72,7 @@ export async function exportToPdf(options: PrintDataOptions) {
   })} at ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })}`;
 
   // Letterhead Top Banner
-  doc.setFillColor(15, 118, 110);
+  doc.setFillColor(146, 3, 100);
   doc.rect(marginX, 32, 20, 20, "F");
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold").setFontSize(12);
@@ -89,11 +89,13 @@ export async function exportToPdf(options: PrintDataOptions) {
   doc.text(`Generated: ${generatedAt}`, pageWidth - marginX, 43, { align: "right" });
   doc.text(`Total Records: ${rows.length}`, pageWidth - marginX, 54, { align: "right" });
 
-  doc.setDrawColor(15, 118, 110).setLineWidth(1.2);
+  doc.setDrawColor(146, 3, 100).setLineWidth(1.2);
   doc.line(marginX, 64, pageWidth - marginX, 64);
+  doc.setDrawColor(0, 138, 203).setLineWidth(1.2);
+  doc.line(pageWidth - marginX - 42, 64, pageWidth - marginX, 64);
 
   // Document Title
-  doc.setFont("helvetica", "bold").setFontSize(12).setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold").setFontSize(12).setTextColor(146, 3, 100);
   doc.text(sanitizePdfText(title), marginX, 80);
 
   let cursorY = 88;
@@ -133,7 +135,7 @@ export async function exportToPdf(options: PrintDataOptions) {
     cursorY += metaBoxHeight + 8;
   }
 
-  // Data Table with signature Dark Teal headers & clean borders
+  // Data Table with signature magenta headers & clean borders
   autoTable(doc, {
     startY: cursorY + 4,
     head: [columns.map((c) => sanitizePdfText(c.header))],
@@ -147,7 +149,7 @@ export async function exportToPdf(options: PrintDataOptions) {
       lineWidth: 0.5,
     },
     headStyles: {
-      fillColor: [15, 118, 110], // Primary brand dark teal
+      fillColor: [146, 3, 100],
       textColor: [255, 255, 255],
       fontStyle: "bold",
       fontSize: 8,
@@ -185,8 +187,8 @@ export async function exportToPdf(options: PrintDataOptions) {
       didParseCell: (data) => {
         // Highlight the final total/closing balance row
         if (data.row.index === summaryRows.length - 1) {
-          data.cell.styles.fillColor = [240, 253, 250]; // Soft teal
-          data.cell.styles.textColor = [15, 118, 110]; // Brand teal
+          data.cell.styles.fillColor = [252, 231, 243];
+          data.cell.styles.textColor = [146, 3, 100];
           data.cell.styles.fontSize = 8.5;
         }
       },
@@ -386,7 +388,7 @@ export function printDataDocument(options: PrintDataOptions) {
           ${summaryRows
             .map(
               (s, idx) => `
-            <tr style="${idx === summaryRows.length - 1 ? 'background: #f0fdfa;' : idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
+            <tr style="${idx === summaryRows.length - 1 ? 'background: #fce7f3;' : idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
               <td style="padding: 7px 14px; font-size: 12px; font-weight: 600; color: #475569; text-align: left; border-bottom: 1px solid #e2e8f0;">${s.label}:</td>
               <td style="padding: 7px 14px; font-size: 13px; font-weight: 700; color: ${idx === summaryRows.length - 1 ? '#920364' : '#0f172a'}; text-align: right; border-bottom: 1px solid #e2e8f0;">${s.value}</td>
             </tr>`
