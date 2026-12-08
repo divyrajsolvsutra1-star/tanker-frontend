@@ -47,7 +47,7 @@ import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { toast } from "react-toastify";
 
 type Item = Record<string, unknown>;
-type WashStatus = "all" | "booked" | "washing" | "completed" | "delivered" | "cancelled";
+type WashStatus = "all" | "booked" | "washing" | "completed" | "delivered" | "finished" | "cancelled";
 type BillingModeFilter = "all" | "gst" | "non_gst";
 type CertificateVerificationRecord = {
   answers?: unknown[];
@@ -323,22 +323,52 @@ export default function WashEntriesPage() {
   }, [router.query.action, canCreateEntry]);
 
   const load = useCallback(async () => {
+    if (!router.isReady) return;
     setLoading(true);
     try {
-      const r = await apiRequest<{ items: Item[] }>("wash-entries?limit=100");
-      setItems(r.items || []);
+      const query = new URLSearchParams({ limit: "100", page: "1" });
+      const from = typeof router.query.from === "string" ? router.query.from : "";
+      const to = typeof router.query.to === "string" ? router.query.to : "";
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
+
+      const firstPage = await apiRequest<{
+        items: Item[];
+        pagination?: { pages?: number };
+      }>(`wash-entries?${query.toString()}`);
+      const allItems = firstPage.items || [];
+      const pages = Math.max(1, Number(firstPage.pagination?.pages) || 1);
+      for (let page = 2; page <= pages; page += 1) {
+        query.set("page", String(page));
+        const nextPage = await apiRequest<{ items: Item[] }>(`wash-entries?${query.toString()}`);
+        allItems.push(...(nextPage.items || []));
+      }
+      setItems(allItems);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Could not load wash entries.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router.isReady, router.query.from, router.query.to]);
+
+  useEffect(() => {
+    if (!router.isReady) return;
+    void Promise.resolve().then(() => {
+      const status = typeof router.query.status === "string" ? router.query.status : "";
+      const initialTab: WashStatus = status === "finished" ? "finished" : "all";
+      setActiveTab(initialTab);
+      setDraftWashStatusFilter(initialTab);
+    });
+  }, [router.isReady, router.query.status]);
 
   // The queue changes constantly, so keep this list in sync with the server.
   useAutoRefresh(load, { intervalMs: 45_000 });
 
   useEffect(() => {
     void Promise.resolve().then(load);
+  }, [load]);
+
+  useEffect(() => {
     getBusinessResource<Item>("customers", { limit: 100 })
       .then((res) => setCustomers("items" in res ? res.items : []))
       .catch(() => { });
@@ -451,16 +481,14 @@ export default function WashEntriesPage() {
       taxLabel,
     };
   }, [business.gstNumber, form.gstRate, form.savedRate, selectedCustomer, selectedBillMode]);
-  const creditUsed = selectedCreditStatus
-    ? Number(selectedCreditStatus.creditUsed ?? Math.max(0, selectedCreditStatus.outstanding))
-    : 0;
   const projectedCreditOutstanding =
     (selectedCreditStatus?.outstanding ?? 0) + billingPreview.totalAmount;
-  const projectedCreditUsed = Math.max(0, projectedCreditOutstanding);
+  const projectedCreditUsed =
+    (selectedCreditStatus?.creditUsed ?? 0) + billingPreview.totalAmount;
   const exceedsCreditLimit = Boolean(
     selectedCreditStatus &&
     (selectedCreditStatus.creditLimit <= 0 ||
-      projectedCreditOutstanding > selectedCreditStatus.creditLimit),
+      projectedCreditUsed > selectedCreditStatus.creditLimit),
   );
   const projectedCreditRemaining = selectedCreditStatus && selectedCreditStatus.creditLimit > 0
     ? Math.max(0, selectedCreditStatus.creditLimit - projectedCreditUsed)
@@ -468,8 +496,11 @@ export default function WashEntriesPage() {
   const projectedCreditOverage = selectedCreditStatus
     ? Math.max(0, projectedCreditUsed - selectedCreditStatus.creditLimit)
     : 0;
-  const creditAddedByWash = Math.max(0, projectedCreditUsed - creditUsed);
-
+  const creditSubmissionBlocked = Boolean(
+    !editingEntry &&
+    form.paymentType === "credit" &&
+    (isCreditStatusLoading || selectedCreditStatusError || !selectedCreditStatus || exceedsCreditLimit),
+  );
   async function saveCreditLimit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedCreditCustomerId || creditLimitEditCustomerId !== selectedCreditCustomerId) return;
@@ -489,7 +520,7 @@ export default function WashEntriesPage() {
           ? {
               ...current,
               creditLimit: limit,
-              remaining: Math.max(0, limit - Math.max(0, current.outstanding)),
+              remaining: Math.max(0, limit - current.creditUsed),
             }
           : current,
       );
@@ -1211,7 +1242,9 @@ export default function WashEntriesPage() {
   const filteredItems = useMemo(() => {
     return items.filter((row) => {
       const st = String(row.status || "").toLowerCase();
-      if (activeTab !== "all" && st !== activeTab) return false;
+      if (activeTab === "finished") {
+        if (st !== "completed" && st !== "delivered") return false;
+      } else if (activeTab !== "all" && st !== activeTab) return false;
       if (washTypeFilter !== "all") {
         const rowWashType = row.washTypeId;
         const rowWashTypeId =
@@ -1262,6 +1295,7 @@ export default function WashEntriesPage() {
     () => items.filter((r) => String(r.status).toLowerCase() === "delivered").length,
     [items]
   );
+  const finishedCount = completedCount + deliveredCount;
   const cancelledCount = useMemo(
     () => items.filter((r) => String(r.status).toLowerCase() === "cancelled").length,
     [items]
@@ -1270,6 +1304,7 @@ export default function WashEntriesPage() {
     { id: "all", label: "All Washes", count: items.length },
     { id: "booked", label: "Booked Queue", count: bookedCount },
     { id: "washing", label: "Washing Bay", count: activeWashCount },
+    { id: "finished", label: "Finished", count: finishedCount },
     { id: "completed", label: "Ready", count: completedCount },
     { id: "delivered", label: "Delivered", count: deliveredCount },
     { id: "cancelled", label: "Cancelled", count: cancelledCount },
@@ -2687,12 +2722,13 @@ export default function WashEntriesPage() {
                 options={paymentTypeOptions}
                 onChange={(val) => {
                   setForm((prev) => ({ ...prev, paymentType: val }));
+                  if (val !== "credit") setCreditLimitEditCustomerId(null);
                   if (val === "credit" && !editingEntry && canUpdateCustomer && selectedCreditCustomerId) {
                     const currentLimit = Number(
                       selectedCreditStatus?.creditLimit ?? selectedCustomer?.creditLimit ?? 0,
                     );
                     setCreditLimitDraft(currentLimit > 0 ? String(currentLimit) : "");
-                    setCreditLimitEditCustomerId(selectedCreditCustomerId);
+                    setCreditLimitEditCustomerId(currentLimit > 0 ? null : selectedCreditCustomerId);
                   }
                   if (fieldErrors.paymentType) {
                     setFieldErrors((prev) => {
@@ -2831,15 +2867,38 @@ export default function WashEntriesPage() {
               </section>
             </div>
 
-            {form.customerId && (
+            {form.customerId &&
+              form.paymentType === "immediate" &&
+              selectedCreditStatus &&
+              Math.abs(selectedCreditStatus.outstanding) >= 0.005 && (
               <div
-                className="wash-credit-status erp-field-group--full"
+                className="wash-credit-status wash-credit-status--compact erp-field-group--full"
                 role="status"
                 aria-live="polite"
               >
-                <div className="wash-credit-status__heading">Customer credit position</div>
+                {selectedCreditStatus.outstanding > 0 ? (
+                  <span>
+                    Previous amount still due:{" "}
+                    <strong>₹{selectedCreditStatus.outstanding.toLocaleString("en-IN")}</strong>.
+                    This counter payment is for today&apos;s wash; collect the previous due separately.
+                  </span>
+                ) : selectedCreditStatus.outstanding < 0 ? (
+                  <span>
+                    Customer advance:{" "}
+                    <strong>₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}</strong>.
+                  </span>
+                ) : null}
+              </div>
+            )}
+
+            {form.customerId && form.paymentType === "credit" && (
+              <div
+                className="wash-credit-status wash-credit-status--compact erp-field-group--full"
+                role="status"
+                aria-live="polite"
+              >
                 {isCreditStatusLoading ? (
-                  <p className="wash-credit-status__message">Loading current credit balance…</p>
+                  <span className="wash-credit-status__message">Checking customer due and credit limit…</span>
                 ) : selectedCreditStatusError ? (
                   <div className="wash-credit-status__error">
                     <span>{selectedCreditStatusError}</span>
@@ -2855,45 +2914,32 @@ export default function WashEntriesPage() {
                   </div>
                 ) : selectedCreditStatus ? (
                   <>
-                    <div className="wash-credit-status__grid">
-                      <div className="wash-credit-status__metric">
-                        <span>Credit limit</span>
-                        <strong>
-                          {selectedCreditStatus.creditLimit > 0
-                            ? `₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")}`
-                            : "Not set"}
-                        </strong>
-                      </div>
-                      <div className="wash-credit-status__metric">
-                        <span>Credit used</span>
-                        <strong>₹{creditUsed.toLocaleString("en-IN")}</strong>
-                      </div>
-                      <div
-                        className={`wash-credit-status__metric ${selectedCreditStatus.creditLimit <= 0 || creditUsed >= selectedCreditStatus.creditLimit
-                            ? "wash-credit-status__metric--over"
-                            : "wash-credit-status__metric--available"
-                          }`}
-                      >
-                        <span>Credit remaining</span>
-                        <strong>
-                          {selectedCreditStatus.remaining === null
-                            ? "Not configured"
-                            : `₹${selectedCreditStatus.remaining.toLocaleString("en-IN")}`}
-                        </strong>
-                      </div>
+                    <div className="wash-credit-status__summary">
+                      <span>
+                        Limit: <strong>{selectedCreditStatus.creditLimit > 0
+                          ? `₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")}`
+                          : "Not set"}</strong>
+                      </span>
+                      <span>
+                        Previous due: <strong>₹{Math.max(0, selectedCreditStatus.outstanding).toLocaleString("en-IN")}</strong>
+                      </span>
+                      <span>
+                        Credit used after this wash: <strong>₹{projectedCreditUsed.toLocaleString("en-IN")}</strong>
+                      </span>
+                      <span>
+                        Available after this wash: <strong>{projectedCreditRemaining === null
+                          ? "Not set"
+                          : `₹${projectedCreditRemaining.toLocaleString("en-IN")}`}</strong>
+                      </span>
+                      {selectedCreditStatus.outstanding < 0 && (
+                        <span>
+                          Advance: <strong>₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}</strong>
+                        </span>
+                      )}
                     </div>
-                    {selectedCreditStatus.remaining === null ? (
+                    {selectedCreditStatus.remaining === null && (
                       <p className="wash-credit-status__message">
-                        Credit is blocked until a positive limit is set for this customer.
-                      </p>
-                    ) : selectedCreditStatus.outstanding < 0 ? (
-                      <p className="wash-credit-status__message">
-                        Advance available: ₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}.
-                      </p>
-                    ) : null}
-                    {form.paymentType === "credit" && !editingEntry && canUpdateCustomer && (
-                      <p className="wash-credit-status__message">
-                        Set or confirm this customer&apos;s limit below, then save it before registering the wash.
+                        Set a credit limit before registering this wash on credit.
                       </p>
                     )}
                     {canUpdateCustomer && (
@@ -2906,13 +2952,13 @@ export default function WashEntriesPage() {
                             min="0.01"
                             step="0.01"
                             required
-                            autoFocus={form.paymentType === "credit"}
+                            autoFocus
                             value={creditLimitDraft}
                             onChange={(event) => setCreditLimitDraft(event.target.value)}
                             className="erp-input"
                           />
                           <span className="erp-field-hint">
-                            This limit is saved on the customer and applies to future credit washes too.
+                            New credit washes reduce the available limit. Payments do not restore it automatically; adjust the limit manually.
                           </span>
                           <div className="wash-credit-status__limit-actions">
                             <Button
@@ -2950,30 +2996,21 @@ export default function WashEntriesPage() {
                         </Button>
                       )
                     )}
-                    {form.paymentType === "credit" && !editingEntry && Number(form.savedRate) > 0 && selectedCreditStatus.remaining !== null ? (
+                    {!editingEntry && Number(form.savedRate) > 0 && selectedCreditStatus.remaining !== null && (
                       <p
                         className={`wash-credit-status__after ${exceedsCreditLimit
                             ? "wash-credit-status__after--over"
                             : ""
                           }`}
                       >
-                        This wash uses ₹{creditAddedByWash.toLocaleString("en-IN")} of credit.
-                        After this wash: ₹{projectedCreditUsed.toLocaleString("en-IN")} used ·
-                        ₹{projectedCreditRemaining?.toLocaleString("en-IN") ?? "0"} remaining.
-                        {exceedsCreditLimit &&
-                          ` This is ₹${projectedCreditOverage.toLocaleString("en-IN")} over the ₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")} limit, so this wash cannot be saved on credit. Choose Immediate payment or increase the limit.`}
+                        Total customer due after this wash will be ₹{projectedCreditOutstanding.toLocaleString("en-IN")}.
+                        {exceedsCreditLimit
+                          ? ` Credit usage would exceed the limit by ₹${projectedCreditOverage.toLocaleString("en-IN")}. Increase the limit manually to use credit.`
+                          : ` ₹${projectedCreditRemaining?.toLocaleString("en-IN") ?? "0"} credit will remain. Existing due is separate; payments do not restore credit automatically.`}
                       </p>
-                    ) : form.paymentType === "immediate" ? (
-                      <p className="wash-credit-status__message">
-                        Immediate payment does not use this customer&apos;s credit limit. Choose Credit Line to use available credit.
-                      </p>
-                    ) : null}
+                    )}
                   </>
-                ) : (
-                  <p className="wash-credit-status__message">
-                    Select a customer to see their available credit.
-                  </p>
-                )}
+                ) : null}
               </div>
             )}
 
@@ -3024,7 +3061,7 @@ export default function WashEntriesPage() {
             >
               Cancel
             </button>
-            <Button type="submit" disabled={isSubmitting} className="erp-btn erp-btn--primary">
+            <Button type="submit" disabled={isSubmitting || creditSubmissionBlocked} className="erp-btn erp-btn--primary">
               {isSubmitting
                 ? "Saving..."
                 : editingEntry

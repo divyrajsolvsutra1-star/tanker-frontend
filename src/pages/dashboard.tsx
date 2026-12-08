@@ -36,6 +36,43 @@ function isPreset(value: string): value is Exclude<DashboardPeriod, "custom"> {
   return value === "today" || value === "last30" || value === "month" || value === "year" || value === "all";
 }
 
+function localDateString(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function dashboardDateRange(
+  period: DashboardPeriod,
+  customFrom: string,
+  customTo: string,
+  now = new Date(),
+): { from?: string; to?: string } {
+  const to = localDateString(now);
+  if (period === "custom") {
+    return { ...(customFrom && { from: customFrom }), ...(customTo && { to: customTo }) };
+  }
+  if (period === "all") return {};
+  if (period === "today") return { from: to, to };
+
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (period === "last30") from.setDate(from.getDate() - 29);
+  if (period === "month") from.setDate(1);
+  if (period === "year") {
+    from.setMonth(0, 1);
+  }
+  return { from: localDateString(from), to };
+}
+
+function linkWithQuery(path: string, values: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => {
+    if (value) query.set(key, value);
+  });
+  return query.size ? `${path}?${query.toString()}` : path;
+}
+
 type DashboardTab = "overview" | "targets";
 
 const DASHBOARD_TABS: { id: DashboardTab; label: string }[] = [
@@ -96,6 +133,7 @@ export default function DashboardPage() {
       setMetrics(data);
       setErrorMessage("");
     } catch (error: unknown) {
+      setMetrics(null);
       setErrorMessage(error instanceof Error ? error.message : "Could not load dashboard data.");
     } finally {
       setLoadingKey(requestKey);
@@ -103,7 +141,7 @@ export default function DashboardPage() {
   }, [period, customFrom, customTo, requestKey]);
 
   useEffect(() => {
-    void fetchSummary();
+    void Promise.resolve().then(fetchSummary);
   }, [fetchSummary, retryCount]);
 
   // Re-sync when any screen writes data, when the tab regains focus, and
@@ -261,6 +299,15 @@ export default function DashboardPage() {
     displayedPeriod === "custom" && customFrom && customTo
       ? `${formatDate(customFrom)} - ${formatDate(customTo)}`
       : periodLabels[displayedPeriod];
+  const selectedDateRange = dashboardDateRange(period, customFrom, customTo);
+  const monthlyDateRange = dashboardDateRange("month", "", "");
+  const washEntriesHref = linkWithQuery("/wash-entries", selectedDateRange);
+  const finishedEntriesHref = linkWithQuery("/wash-entries", {
+    ...selectedDateRange,
+    status: "finished",
+  });
+  const reportHref = (report: string, range: { from?: string; to?: string } = selectedDateRange) =>
+    linkWithQuery("/reports", { report, ...range });
 
   return shell(
     <>
@@ -288,7 +335,7 @@ export default function DashboardPage() {
           subtitle="Entries created within the selected date range"
           icon={<WashEntriesIcon size={22} color="#920364" />}
           color="#920364"
-          href="/wash-entries"
+          href={washEntriesHref}
           linkHint="Open Wash Entries"
         />
         <KPICard
@@ -297,17 +344,17 @@ export default function DashboardPage() {
           subtitle="Completed or delivered wash entries in this period"
           icon={<CheckCircleIcon size={22} color="#10b981" />}
           color="#10b981"
-          href="/wash-entries"
+          href={finishedEntriesHref}
           linkHint="Open Wash Entries"
         />
         <KPICard
           title={`Collections - ${periodLabel}`}
           value={formatMoney(metrics.todayCollections)}
-          subtitle="Customer payments received in this period"
+          subtitle="Customer payments and counter washes received in this period"
           icon={<AccountingIcon size={22} color="#008acb" />}
           color="#008acb"
-          href="/daily-sales"
-          linkHint="Open Daily Sales"
+          href={reportHref("reports/collections")}
+          linkHint="Open Collections"
         />
         <KPICard
           title="Monthly Collection"
@@ -315,8 +362,8 @@ export default function DashboardPage() {
           subtitle="Collected so far this calendar month"
           icon={<LedgerIcon size={22} color="#920364" />}
           color="#920364"
-          href="/daily-sales"
-          linkHint="Open Daily Sales"
+          href={reportHref("reports/collections", monthlyDateRange)}
+          linkHint="Open Monthly Collections"
         />
         <KPICard
           title="Outstanding Balance"
@@ -324,8 +371,8 @@ export default function DashboardPage() {
           subtitle="Current total customer dues (all time)"
           icon={<AlertTriangleIcon size={22} color="#d97706" />}
           color="#d97706"
-          href="/ledger"
-          linkHint="Open Customer Ledger"
+          href={reportHref("reports/customer-wise", {})}
+          linkHint="Open Customer Dues"
         />
         <KPICard
           title={`Expenses - ${periodLabel}`}
@@ -333,7 +380,7 @@ export default function DashboardPage() {
           subtitle="Operating spend posted in this period"
           icon={<ExpensesIcon size={22} color="#dc2626" />}
           color="#dc2626"
-          href="/expenses"
+          href={reportHref("reports/expenses")}
           linkHint="Open Expenses"
         />
       </div>

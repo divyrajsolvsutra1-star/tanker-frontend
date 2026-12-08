@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { useRouter } from "next/router";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
@@ -132,14 +133,35 @@ const REPORT_DEFINITIONS: ReportDef[] = [
 ];
 
 export default function ReportsPage() {
+  const router = useRouter();
   const [activeCategory, setActiveCategory] = useState<ReportCategory>("operations");
   const [selectedReport, setSelectedReport] = useState("reports/wash");
+  const [queryInitialized, setQueryInitialized] = useState(false);
   const [activePreset, setActivePreset] = useState<string>("all"); // Default: ALL records
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [reportSearch, setReportSearch] = useState("");
   const [data, setData] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reportError, setReportError] = useState("");
+
+  useEffect(() => {
+    if (!router.isReady) return;
+    void Promise.resolve().then(() => {
+      const reportValue = typeof router.query.report === "string" ? router.query.report : "";
+      const definition = REPORT_DEFINITIONS.find((report) => report.value === reportValue);
+      if (definition) {
+        setSelectedReport(definition.value);
+        setActiveCategory(definition.category);
+      }
+      const queryFrom = typeof router.query.from === "string" ? router.query.from : "";
+      const queryTo = typeof router.query.to === "string" ? router.query.to : "";
+      setFrom(queryFrom);
+      setTo(queryTo);
+      setActivePreset(queryFrom || queryTo ? "custom" : "all");
+      setQueryInitialized(true);
+    });
+  }, [router.isReady, router.query.report, router.query.from, router.query.to]);
 
   // Quick Preset Handlers (Defaults to "All Time")
   const applyPreset = useCallback((preset: string) => {
@@ -177,7 +199,9 @@ export default function ReportsPage() {
   }, []);
 
   const loadReport = useCallback(async () => {
+    if (!queryInitialized) return;
     setLoading(true);
+    setReportError("");
     setReportSearch("");
     try {
       const q = new URLSearchParams();
@@ -187,16 +211,18 @@ export default function ReportsPage() {
         `${selectedReport}${q.size ? "?" + q.toString() : ""}`
       );
       setData(res);
-    } catch {
+    } catch (error) {
       setData(null);
+      setReportError(error instanceof Error ? error.message : "Could not load this report.");
     } finally {
       setLoading(false);
     }
-  }, [selectedReport, from, to]);
+  }, [queryInitialized, selectedReport, from, to]);
 
   useEffect(() => {
+    if (!queryInitialized) return;
     void Promise.resolve().then(loadReport);
-  }, [loadReport]);
+  }, [loadReport, queryInitialized]);
 
   // No manual Refresh button: this screen re-reads itself when another screen
   // writes data and when this tab regains focus.
@@ -232,7 +258,53 @@ export default function ReportsPage() {
     let rows: (string | number)[][] = [];
     let summaryRows: { label: string; value: string | number }[] = [];
 
-    if (Array.isArray(data.items)) {
+    if (selectedReport === "reports/collections" && Array.isArray(data.lines)) {
+      columns = [
+        { id: "date", header: "Date", align: "left" },
+        { id: "receipt", header: "Receipt / Slip", align: "left" },
+        { id: "customer", header: "Customer / Company", align: "left" },
+        { id: "source", header: "Collection Type", align: "left" },
+        { id: "method", header: "Payment Method", align: "center" },
+        { id: "amount", header: "Amount (₹)", align: "right" },
+        { id: "allocated", header: "Allocated (₹)", align: "right" },
+        { id: "unallocated", header: "Unallocated (₹)", align: "right" },
+      ];
+      rows = (data.lines as Record<string, unknown>[]).map((line) => [
+        line.date ? new Date(String(line.date)).toLocaleDateString("en-IN") : "-",
+        String(line.receiptNumber || "-"),
+        String(line.customerName || "-"),
+        String(line.source || "-"),
+        String(line.paymentMethod || "-").toUpperCase(),
+        `₹ ${Number(line.amount || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(line.allocated || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(line.unallocated || 0).toLocaleString("en-IN")}`,
+      ]);
+      const totals = data.totals as { count?: number; amount?: number } | undefined;
+      if (totals) {
+        summaryRows = [
+          { label: "Total Receipts", value: totals.count ?? rows.length },
+          { label: "Total Collections", value: `₹ ${Number(totals.amount || 0).toLocaleString("en-IN")}` },
+        ];
+      }
+    } else if (selectedReport === "reports/expenses" && Array.isArray(data.details)) {
+      columns = [
+        { id: "date", header: "Date", align: "left" },
+        { id: "category", header: "Category", align: "left" },
+        { id: "description", header: "Description", align: "left" },
+        { id: "payment", header: "Payment Method", align: "center" },
+        { id: "amount", header: "Amount (₹)", align: "right" },
+      ];
+      rows = (data.details as Record<string, unknown>[]).map((expense) => [
+        expense.expenseDate ? new Date(String(expense.expenseDate)).toLocaleDateString("en-IN") : "-",
+        String(expense.category || "-"),
+        String(expense.description || "-"),
+        String(expense.paymentMode || "-").toUpperCase(),
+        `₹ ${Number(expense.amount || 0).toLocaleString("en-IN")}`,
+      ]);
+      summaryRows = [
+        { label: "Total Expenses", value: `₹ ${Number(data.totalExpense || 0).toLocaleString("en-IN")}` },
+      ];
+    } else if (Array.isArray(data.items)) {
       columns = [
         { id: "slip", header: "Slip / No", align: "left" },
         { id: "date", header: "Date", align: "left" },
@@ -264,7 +336,7 @@ export default function ReportsPage() {
           { label: "Total Revenue / Amount", value: `₹ ${Number(totals.amount || 0).toLocaleString("en-IN")}` },
         ];
       }
-    } else if (Array.isArray(data.lines)) {
+    } else if (Array.isArray(data.lines) && selectedReport !== "reports/customer-wise") {
       columns = [
         { id: "code", header: "Code", align: "left" },
         { id: "name", header: "Account / Particulars", align: "left" },
@@ -308,7 +380,13 @@ export default function ReportsPage() {
         { label: "Total Services", value: rows.length },
         { label: "Net Revenue", value: `₹ ${totalRev.toLocaleString("en-IN")}` },
       ];
-    } else if (Array.isArray(data.byCustomer)) {
+    } else if (
+      selectedReport === "reports/customer-wise" &&
+      (Array.isArray(data.byCustomer) || Array.isArray(data.lines))
+    ) {
+      const customerRows = Array.isArray(data.byCustomer)
+        ? data.byCustomer as Record<string, unknown>[]
+        : data.lines as Record<string, unknown>[];
       columns = [
         { id: "customer", header: "Customer / Company", align: "left" },
         { id: "count", header: "Total Washes", align: "right" },
@@ -316,13 +394,21 @@ export default function ReportsPage() {
         { id: "paid", header: "Paid / Received (₹)", align: "right" },
         { id: "outstanding", header: "Outstanding Due (₹)", align: "right" },
       ];
-      rows = (data.byCustomer as Record<string, unknown>[]).map((row) => [
+      rows = customerRows.map((row) => [
         String(row.customerName || row.name || "-"),
         Number(row.count || 0),
-        `₹ ${Number(row.turnover || row.amount || 0).toLocaleString("en-IN")}`,
-        `₹ ${Number(row.paid || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(row.turnover ?? row.totalAmount ?? row.amount ?? 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(row.paid ?? row.payments ?? 0).toLocaleString("en-IN")}`,
         `₹ ${Number(row.outstanding || 0).toLocaleString("en-IN")}`,
       ]);
+      const summary = data.summary as Record<string, unknown> | undefined;
+      if (summary) {
+        summaryRows = [
+          { label: "Current Customer Dues", value: `₹ ${Number(summary.totalOutstanding || 0).toLocaleString("en-IN")}` },
+          { label: "Turnover in Period", value: `₹ ${Number(summary.totalAmount || 0).toLocaleString("en-IN")}` },
+          { label: "Payments in Period", value: `₹ ${Number(summary.totalPayments || 0).toLocaleString("en-IN")}` },
+        ];
+      }
     }
 
     return { title, subtitle, columns, rows, summaryRows };
@@ -372,7 +458,13 @@ export default function ReportsPage() {
   // Filtered in-table items based on reportSearch
   const displayItems = useMemo(() => {
     if (!data) return [];
-    const rawList = Array.isArray(data.items)
+    const rawList = selectedReport === "reports/customer-wise" && Array.isArray(data.byCustomer)
+      ? (data.byCustomer as Record<string, unknown>[])
+      : selectedReport === "reports/customer-wise" && Array.isArray(data.lines)
+      ? (data.lines as Record<string, unknown>[])
+      : selectedReport === "reports/expenses" && Array.isArray(data.details)
+      ? (data.details as Record<string, unknown>[])
+      : Array.isArray(data.items)
       ? (data.items as Record<string, unknown>[])
       : Array.isArray(data.lines)
       ? (data.lines as Record<string, unknown>[])
@@ -396,7 +488,7 @@ export default function ReportsPage() {
         return String(val).toLowerCase().includes(q);
       });
     });
-  }, [data, reportSearch]);
+  }, [data, reportSearch, selectedReport]);
 
   const stats = [
     { label: "REPORT CATEGORY", value: activeCategory.toUpperCase(), color: "teal" as const },
@@ -593,10 +685,108 @@ export default function ReportsPage() {
           <ErpTableSkeleton columns={6} rows={8} caption="Compiling report" />
         ) : !data ? (
           <div style={{ padding: "40px 20px", textAlign: "center", color: "#64748b" }}>
-            No records found for the selected period. Try selecting &quot;All Time&quot; to see all historical entries.
+            {reportError || "No records found for the selected period. Try selecting \"All Time\" to see all historical entries."}
           </div>
         ) : (
           <div>
+            {selectedReport === "reports/customer-wise" && Boolean(data.summary) && (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", padding: "16px" }}>
+                {[
+                  { label: "Current customer dues", amount: Number((data.summary as Record<string, unknown>).totalOutstanding) || 0 },
+                  { label: "Turnover in this period", amount: Number((data.summary as Record<string, unknown>).totalAmount) || 0 },
+                  { label: "Payments in this period", amount: Number((data.summary as Record<string, unknown>).totalPayments) || 0 },
+                ].map(({ label, amount }) => (
+                  <div key={String(label)} style={{ border: "1px solid #e2e8f0", borderRadius: "8px", padding: "12px" }}>
+                    <div style={{ color: "#64748b", fontSize: "12px" }}>{label}</div>
+                    <strong style={{ display: "block", marginTop: "4px", color: "#0f172a" }}>
+                      ₹ {amount.toLocaleString("en-IN")}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selectedReport === "reports/collections" && Array.isArray(data.lines) && (
+              <div className="erp-table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="data-table__cell">DATE</th>
+                      <th className="data-table__cell">RECEIPT / SLIP</th>
+                      <th className="data-table__cell">CUSTOMER / COMPANY</th>
+                      <th className="data-table__cell">COLLECTION TYPE</th>
+                      <th className="data-table__cell">PAYMENT METHOD</th>
+                      <th className="data-table__cell data-table__cell--right">AMOUNT</th>
+                      <th className="data-table__cell data-table__cell--right">ALLOCATED</th>
+                      <th className="data-table__cell data-table__cell--right">UNALLOCATED</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayItems.length === 0 ? (
+                      <tr><td colSpan={8} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>No collections match this period.</td></tr>
+                    ) : (displayItems as Record<string, unknown>[]).map((line, index) => (
+                      <tr key={`${String(line.receiptNumber)}-${index}`}>
+                        <td className="data-table__cell">{line.date != null && String(line.date) ? new Date(String(line.date)).toLocaleDateString("en-IN") : "-"}</td>
+                        <td className="data-table__cell">{String(line.receiptNumber || "-")}</td>
+                        <td className="data-table__cell">{String(line.customerName || "-")}</td>
+                        <td className="data-table__cell">{String(line.source || "Customer payment")}</td>
+                        <td className="data-table__cell">{String(line.paymentMethod || "-").toUpperCase()}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number(line.amount || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number(line.allocated || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number(line.unallocated || 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {Boolean(data.totals) && (
+                    <tfoot>
+                      <tr style={{ background: "#f1f5f9", fontWeight: "bold" }}>
+                        <td colSpan={5} style={{ padding: "12px 14px" }}>
+                          TOTAL ({Number((data.totals as Record<string, unknown>).count || 0)} receipts)
+                        </td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).amount || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).allocated || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).unallocated || 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+
+            {selectedReport === "reports/expenses" && Array.isArray(data.details) && (
+              <div className="erp-table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="data-table__cell">DATE</th>
+                      <th className="data-table__cell">CATEGORY</th>
+                      <th className="data-table__cell">DESCRIPTION</th>
+                      <th className="data-table__cell">PAYMENT METHOD</th>
+                      <th className="data-table__cell data-table__cell--right">AMOUNT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayItems.length === 0 ? (
+                      <tr><td colSpan={5} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>No expenses match this period.</td></tr>
+                    ) : (displayItems as Record<string, unknown>[]).map((expense, index) => (
+                      <tr key={String(expense._id || index)}>
+                        <td className="data-table__cell">{expense.expenseDate != null && String(expense.expenseDate) ? new Date(String(expense.expenseDate)).toLocaleDateString("en-IN") : "-"}</td>
+                        <td className="data-table__cell">{String(expense.category || "-")}</td>
+                        <td className="data-table__cell">{String(expense.description || "-")}</td>
+                        <td className="data-table__cell">{String(expense.paymentMode || "-").toUpperCase()}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number(expense.amount || 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr style={{ background: "#f1f5f9", fontWeight: "bold" }}>
+                      <td colSpan={4} style={{ padding: "12px 14px" }}>TOTAL EXPENSES</td>
+                      <td className="data-table__cell data-table__cell--right">₹ {Number(data.totalExpense || 0).toLocaleString("en-IN")}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
 
             {/* Wash Items / Log Display */}
             {Array.isArray(data.items) && (
@@ -682,7 +872,9 @@ export default function ReportsPage() {
             )}
 
             {/* Trial Balance / Lines Display */}
-            {Array.isArray(data.lines) && (
+            {selectedReport !== "reports/collections" &&
+              selectedReport !== "reports/customer-wise" &&
+              Array.isArray(data.lines) && (
               <div className="erp-table-container">
                 <table className="data-table">
                   <thead>
@@ -793,7 +985,8 @@ export default function ReportsPage() {
             )}
 
             {/* Customer Wise Breakdown Display */}
-            {Array.isArray(data.byCustomer) && (
+            {selectedReport === "reports/customer-wise" &&
+              (Array.isArray(data.byCustomer) || Array.isArray(data.lines)) && (
               <div className="erp-table-container">
                 <table className="data-table">
                   <thead>
@@ -813,10 +1006,10 @@ export default function ReportsPage() {
                         </td>
                         <td className="data-table__cell data-table__cell--right">{Number(row.count || 0)}</td>
                         <td className="data-table__cell data-table__cell--right">
-                          ₹ {Number(row.turnover || row.amount || 0).toLocaleString("en-IN")}
+                          ₹ {Number(row.turnover ?? row.totalAmount ?? row.amount ?? 0).toLocaleString("en-IN")}
                         </td>
                         <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>
-                          ₹ {Number(row.paid || 0).toLocaleString("en-IN")}
+                          ₹ {Number(row.paid ?? row.payments ?? 0).toLocaleString("en-IN")}
                         </td>
                         <td className="data-table__cell data-table__cell--right">
                           <span

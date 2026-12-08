@@ -42,6 +42,8 @@ type Ledger = {
   advance?: number;
   outstanding?: number;
   creditLimit?: number;
+  creditUsed?: number;
+  creditRemaining?: number | null;
   creditPeriod?: number;
 };
 
@@ -52,9 +54,9 @@ type LedgerActionDialog =
 
 function formatRunningBalance(balance: number): string {
   const amount = Number(balance) || 0;
-  if (amount === 0) return "₹ 0 — settled";
+  if (Math.abs(amount) < 0.005) return "Settled";
   const formattedAmount = `₹ ${Math.abs(amount).toLocaleString("en-IN")}`;
-  return amount > 0 ? `− ${formattedAmount} due` : `+ ${formattedAmount} advance`;
+  return amount > 0 ? `${formattedAmount} still due` : `${formattedAmount} advance`;
 }
 
 function formatLedgerType(type: string): string {
@@ -434,10 +436,10 @@ export default function LedgerPage() {
   const isOverLimit = Boolean(
     ledger &&
     Number(ledger.creditLimit || 0) > 0 &&
-    Number(ledger.outstanding || 0) > Number(ledger.creditLimit || 0)
+    Number(ledger.creditUsed || 0) > Number(ledger.creditLimit || 0)
   );
   const overLimitAmount = isOverLimit && ledger
-    ? Number(ledger.outstanding || 0) - Number(ledger.creditLimit || 0)
+    ? Number(ledger.creditUsed || 0) - Number(ledger.creditLimit || 0)
     : 0;
   const openingBalance = Number(ledger?.customer?.openingBalance || 0);
 
@@ -449,9 +451,21 @@ export default function LedgerPage() {
         color: isOverLimit ? ("inactive" as const) : ("teal" as const),
       },
       {
-        label: "MAXIMUM CREDIT ALLOWED",
+        label: "CREDIT LIMIT",
         value: `₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}`,
         color: "blue" as const,
+      },
+      {
+        label: "CREDIT USED",
+        value: `₹ ${Number(ledger.creditUsed || 0).toLocaleString("en-IN")}`,
+        color: "inactive" as const,
+      },
+      {
+        label: "AVAILABLE CREDIT",
+        value: ledger.creditRemaining === null || ledger.creditRemaining === undefined
+          ? "Not set"
+          : `₹ ${Number(ledger.creditRemaining).toLocaleString("en-IN")}`,
+        color: "teal" as const,
       },
       {
         label: "EXTRA PAYMENT (ADVANCE)",
@@ -691,7 +705,7 @@ export default function LedgerPage() {
 
       {isOverLimit && (
         <div className="erp-alert erp-alert--error" role="alert" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <strong>Credit limit exceeded:</strong> Customer owes ₹{Number(ledger?.outstanding).toLocaleString("en-IN")}, which is ₹{overLimitAmount.toLocaleString("en-IN")} above the ₹{Number(ledger?.creditLimit).toLocaleString("en-IN")} limit. Reduce the due or increase the limit before adding another credit wash.
+          <strong>Credit limit exceeded:</strong> New credit usage is ₹{Number(ledger?.creditUsed).toLocaleString("en-IN")}, which is ₹{overLimitAmount.toLocaleString("en-IN")} above the ₹{Number(ledger?.creditLimit).toLocaleString("en-IN")} limit. Increase the limit manually before adding another credit wash.
         </div>
       )}
 
@@ -924,12 +938,7 @@ export default function LedgerPage() {
                     onDateRangeChange={setStatementDateRange}
                   />
 
-                  <div className="erp-alert erp-alert--info" role="note" style={{ marginTop: "12px" }}>
-                    <strong>Balance guide:</strong> − means the customer still owes this amount. + means extra money was received and is kept as customer advance.
-                    Counter-paid washes appear once under “Paid at Counter” and do not change the amount still due.
-                  </div>
-
-                  <div className="erp-card" style={{ marginTop: "20px" }}>
+                  <div className="erp-card" style={{ marginTop: "12px" }}>
                     <div className="erp-table-container">
                       <DataTable
                         caption="Ledger Statement"

@@ -1855,10 +1855,20 @@ main.app-layout {
 
 .wash-credit-status {
   min-width: 0;
-  padding: 12px;
+  padding: 8px 10px;
   border: 1px solid #99f6e4;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #f0fdfa, #ffffff);
+  border-radius: 7px;
+  background: #f8fffe;
+  color: #334155;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.wash-credit-status--compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 
 .wash-billing-preview {
@@ -1920,67 +1930,22 @@ main.app-layout {
   line-height: 1.4;
 }
 
-.wash-credit-status__heading {
-  margin-bottom: 9px;
+.wash-credit-status__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  width: 100%;
+}
+
+.wash-credit-status__summary strong {
   color: #0f172a;
   font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.wash-credit-status__grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.wash-credit-status__metric {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 7px;
-  background: #ffffff;
-}
-
-.wash-credit-status__metric span {
-  color: #475569;
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.wash-credit-status__metric strong {
-  overflow: hidden;
-  color: #0f172a;
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.wash-credit-status__metric--available {
-  border-color: #99f6e4;
-  background: #f0fdfa;
-}
-
-.wash-credit-status__metric--available strong {
-  color: #920364;
-}
-
-.wash-credit-status__metric--over {
-  border-color: #fecaca;
-  background: #fef2f2;
-}
-
-.wash-credit-status__metric--over strong {
-  color: #b91c1c;
 }
 
 .wash-credit-status__message,
 .wash-credit-status__after {
-  margin: 8px 0 0;
+  margin: 0;
   color: #334155;
   font-size: 11px;
   line-height: 1.4;
@@ -1992,8 +1957,8 @@ main.app-layout {
   align-items: stretch;
   gap: 8px;
   width: 100%;
-  max-width: 460px;
-  margin-top: 12px;
+  max-width: 360px;
+  margin-top: 4px;
 }
 
 .wash-credit-status__limit-form label {

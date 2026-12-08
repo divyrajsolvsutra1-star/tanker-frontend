@@ -344,10 +344,10 @@ export default function AccountingPage() {
     { label: "INCOME EARNED", value: formatAmount(typeTotals.income), color: "active" as const },
     { label: "EXPENSES RECORDED", value: formatAmount(typeTotals.expense), color: "default" as const },
     {
-      label: "ENTRY CHECK",
+      label: "RECORD CHECK",
       value: ledgerTotals.balanced
-        ? "Entries match"
-        : `Needs review: ${formatAmount(Math.abs(ledgerTotals.debit - ledgerTotals.credit))}`,
+        ? "Totals match"
+        : `Difference: ${formatAmount(Math.abs(ledgerTotals.debit - ledgerTotals.credit))}`,
       color: ledgerTotals.balanced ? ("active" as const) : ("inactive" as const),
     },
   ];
@@ -940,37 +940,6 @@ export default function AccountingPage() {
       />
 
       <ErpStatsGrid stats={stats} />
-
-      <section
-        aria-label="Simple accounting guide"
-        style={{
-          margin: "14px 0 18px",
-          padding: "16px 18px",
-          border: "1px solid #cbd5e1",
-          borderLeft: "4px solid #920364",
-          borderRadius: "8px",
-          background: "#fff",
-          color: "#334155",
-          fontSize: "13px",
-          lineHeight: 1.6,
-        }}
-      >
-        <strong style={{ color: "#0f172a" }}>Simple summary guide</strong>
-        <div style={{ marginTop: "6px" }}>
-          <strong>Customer balance</strong> shows what customers owe (or any advance they have paid).
-          <strong> Cash in hand</strong> and <strong>Bank balance</strong> show amounts recorded in
-          the books. A negative bank amount means recorded payments are more than recorded deposits.
-        </div>
-        <div style={{ marginTop: "6px" }}>
-          <strong>Income earned</strong> is money earned from washes; <strong>Expenses recorded</strong>
-          are business costs. In the account list, “increased” or “decreased” tells how a transaction
-          changed each account.
-        </div>
-        <div style={{ marginTop: "6px", color: "#64748b" }}>
-          “Entries match” means each transaction has equal amounts recorded on both sides. It does not
-          guarantee the bank balance is positive or that the correct account was selected.
-        </div>
-      </section>
 
       {unusualBalances.length > 0 && (
         <section
