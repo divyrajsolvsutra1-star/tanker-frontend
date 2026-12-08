@@ -145,6 +145,7 @@ export default function LedgerPage() {
   const [bankAccounts, setBankAccounts] = useState<Record<string, unknown>[]>([]);
   const [customerId, setCustomerId] = useState("");
   const hasAutoSelectedCustomer = useRef(false);
+  const lastQueryCustomerId = useRef("");
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [payment, setPayment] = useState<Record<string, string>>({
     paymentMethod: "cash",
@@ -205,23 +206,32 @@ export default function LedgerPage() {
 
   useEffect(() => {
     if (!router.isReady) return;
+    const requestedCustomerId = typeof router.query.customerId === "string"
+      ? router.query.customerId
+      : "";
+    if (!requestedCustomerId) {
+      lastQueryCustomerId.current = "";
+      return;
+    }
+    if (requestedCustomerId === lastQueryCustomerId.current) return;
+    lastQueryCustomerId.current = requestedCustomerId;
+    hasAutoSelectedCustomer.current = true;
+    setCustomerId(requestedCustomerId);
+    void loadRef.current(requestedCustomerId);
+  }, [router.isReady, router.query.customerId]);
+
+  useEffect(() => {
+    if (!router.isReady) return;
     let active = true;
     getBusinessResource<Record<string, unknown>>("customers", { limit: 100 })
       .then((res) => {
         if (!active) return;
         const loadedCustomers = "items" in res ? res.items : [];
         setCustomers(loadedCustomers);
-        const requestedCustomerId = typeof router.query.customerId === "string"
-          ? router.query.customerId
-          : "";
-        if (!hasAutoSelectedCustomer.current && (requestedCustomerId || loadedCustomers[0])) {
-          const firstCustomer = requestedCustomerId
-            ? loadedCustomers.find((item) =>
-              String(item._id || (item as { id?: string }).id || "") === requestedCustomerId
-            )
-            : loadedCustomers[0];
+        if (!hasAutoSelectedCustomer.current && loadedCustomers[0]) {
+          const firstCustomer = loadedCustomers[0];
           const firstCustomerId = String(
-            requestedCustomerId || firstCustomer?._id || (firstCustomer as { id?: string } | undefined)?.id || "",
+            firstCustomer._id || (firstCustomer as { id?: string }).id || "",
           );
           if (firstCustomerId) {
             hasAutoSelectedCustomer.current = true;
@@ -239,7 +249,7 @@ export default function LedgerPage() {
     return () => {
       active = false;
     };
-  }, [router.isReady, router.query.customerId]);
+  }, [router.isReady]);
 
   // No manual Refresh button: the statement re-reads itself when another screen
   // writes data and when this tab regains focus.
