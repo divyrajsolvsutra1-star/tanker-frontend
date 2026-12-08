@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import type { FormEvent } from "react";
+import { useRouter } from "next/router";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
@@ -28,6 +29,13 @@ type Ledger = {
     balance: number;
     paymentId?: string;
     washEntryId?: string;
+    vehicleNumber?: string;
+    washTypeName?: string;
+    allocationDetails?: {
+      entryNumber: string;
+      vehicleNumber: string;
+      amount: number;
+    }[];
   }[];
   pendingEntries?: {
     _id: string;
@@ -38,6 +46,11 @@ type Ledger = {
     entryDate: string;
     dueDate?: string;
     overdue?: boolean;
+    vehicleNumber?: string;
+    washTypeName?: string;
+    allocatedAmount?: number;
+    ageDays?: number;
+    daysOverdue?: number;
   }[];
   advance?: number;
   outstanding?: number;
@@ -127,6 +140,7 @@ function getCustomerPaymentTerm(ledger: Ledger): string {
 
 export default function LedgerPage() {
   const { can } = useAuth();
+  const router = useRouter();
   const [customers, setCustomers] = useState<Record<string, unknown>[]>([]);
   const [bankAccounts, setBankAccounts] = useState<Record<string, unknown>[]>([]);
   const [customerId, setCustomerId] = useState("");
@@ -174,6 +188,13 @@ export default function LedgerPage() {
     try {
       const data = await apiRequest<Ledger>(`ledger/${idToLoad}`);
       setLedger(data);
+      if (data.customer) {
+        const ledgerCustomer = data.customer;
+        const ledgerCustomerId = String(ledgerCustomer._id || idToLoad);
+        setCustomers((previous) => previous.some((item) =>
+          String(item._id || (item as { id?: string }).id || "") === ledgerCustomerId
+        ) ? previous : [ledgerCustomer, ...previous]);
+      }
       setAllocationsMap({});
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Could not load ledger.");
@@ -183,16 +204,24 @@ export default function LedgerPage() {
   });
 
   useEffect(() => {
+    if (!router.isReady) return;
     let active = true;
     getBusinessResource<Record<string, unknown>>("customers", { limit: 100 })
       .then((res) => {
         if (!active) return;
         const loadedCustomers = "items" in res ? res.items : [];
         setCustomers(loadedCustomers);
-        if (!hasAutoSelectedCustomer.current && loadedCustomers[0]) {
-          const firstCustomer = loadedCustomers[0];
+        const requestedCustomerId = typeof router.query.customerId === "string"
+          ? router.query.customerId
+          : "";
+        if (!hasAutoSelectedCustomer.current && (requestedCustomerId || loadedCustomers[0])) {
+          const firstCustomer = requestedCustomerId
+            ? loadedCustomers.find((item) =>
+              String(item._id || (item as { id?: string }).id || "") === requestedCustomerId
+            )
+            : loadedCustomers[0];
           const firstCustomerId = String(
-            firstCustomer._id || (firstCustomer as { id?: string }).id || "",
+            requestedCustomerId || firstCustomer?._id || (firstCustomer as { id?: string } | undefined)?.id || "",
           );
           if (firstCustomerId) {
             hasAutoSelectedCustomer.current = true;
@@ -210,7 +239,7 @@ export default function LedgerPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [router.isReady, router.query.customerId]);
 
   // No manual Refresh button: the statement re-reads itself when another screen
   // writes data and when this tab regains focus.
@@ -307,6 +336,12 @@ export default function LedgerPage() {
           (!statementDateRange.to || rowDate <= statementDateRange.to);
         const matchesSearch = !q ||
           (l.reference && l.reference.toLowerCase().includes(q)) ||
+          (l.vehicleNumber && l.vehicleNumber.toLowerCase().includes(q)) ||
+          (l.washTypeName && l.washTypeName.toLowerCase().includes(q)) ||
+          (l.allocationDetails || []).some((allocation) =>
+            allocation.vehicleNumber.toLowerCase().includes(q) ||
+            allocation.entryNumber.toLowerCase().includes(q)
+          ) ||
           (l.type && l.type.toLowerCase().includes(q)) ||
           (l.date && l.date.toLowerCase().includes(q)) ||
           String(l.debit).includes(q) ||
@@ -327,6 +362,7 @@ export default function LedgerPage() {
       { id: "date", header: "Date", align: "left" },
       { id: "type", header: "What happened", align: "left" },
       { id: "reference", header: "Reference", align: "left" },
+      { id: "vehicle", header: "Vehicle / wash", align: "left" },
       { id: "startingBalance", header: "Starting balance", align: "right" },
       { id: "debit", header: "Wash provided on credit", align: "right" },
       { id: "credit", header: "Payment received", align: "right" },
@@ -342,6 +378,11 @@ export default function LedgerPage() {
         l.date ? new Date(l.date).toLocaleDateString("en-IN") : "-",
         formatLedgerType(l.type),
         l.reference,
+        l.vehicleNumber
+          ? [l.vehicleNumber, l.washTypeName].filter(Boolean).join(" · ")
+          : (l.allocationDetails || []).map((allocation) =>
+            `${allocation.entryNumber ? `#${allocation.entryNumber}` : "Wash"}${allocation.vehicleNumber ? ` · ${allocation.vehicleNumber}` : ""} · ₹ ${Number(allocation.amount).toLocaleString("en-IN")}`
+          ).join("; ") || "-",
         amounts.startingBalance,
         amounts.washOnCredit > 0 ? `₹ ${amounts.washOnCredit.toLocaleString("en-IN")}` : "-",
         amounts.paymentReceived > 0 ? `₹ ${amounts.paymentReceived.toLocaleString("en-IN")}` : "-",
@@ -498,6 +539,36 @@ export default function LedgerPage() {
       id: "reference",
       header: "Reference",
       cell: (r: { reference: string }) => <span className="erp-cell-number">{r.reference}</span>,
+    },
+    {
+      id: "vehicle",
+      header: "Vehicle / wash",
+      cell: (r: {
+        vehicleNumber?: string;
+        washTypeName?: string;
+        allocationDetails?: { entryNumber: string; vehicleNumber: string; amount: number }[];
+      }) => {
+        if (r.vehicleNumber) {
+          return (
+            <div style={{ fontSize: "12px", lineHeight: 1.5 }}>
+              <strong>{r.vehicleNumber}</strong>
+              {r.washTypeName && <div style={{ color: "#64748b" }}>{r.washTypeName}</div>}
+            </div>
+          );
+        }
+        if (!r.allocationDetails?.length) return "-";
+        return (
+          <div style={{ fontSize: "12px", lineHeight: 1.5 }}>
+            {r.allocationDetails.map((allocation, index) => (
+              <div key={`${allocation.entryNumber}-${index}`}>
+                {allocation.entryNumber ? `#${allocation.entryNumber}` : "Wash"}
+                {allocation.vehicleNumber ? ` · ${allocation.vehicleNumber}` : ""}
+                {" · "}₹ {Number(allocation.amount).toLocaleString("en-IN")}
+              </div>
+            ))}
+          </div>
+        );
+      },
     },
     {
       id: "startingBalance",
@@ -878,12 +949,23 @@ export default function LedgerPage() {
                           >
                             <div>
                               <strong>#{pe.entryNumber}</strong>
+                              <div style={{ color: "#0f172a", fontSize: "13px", marginTop: "2px" }}>
+                                Vehicle: {pe.vehicleNumber || "Not recorded"}
+                                {pe.washTypeName ? ` · ${pe.washTypeName}` : ""}
+                              </div>
                               <div style={{ color: "#64748b", fontSize: "12px" }}>
-                                Wash amount: ₹{Number(pe.totalAmount ?? pe.savedRate).toLocaleString("en-IN")} | Still due:{" "}
+                                Wash date: {new Date(pe.entryDate).toLocaleDateString("en-IN")} ·
+                                {" "}Bill: ₹{Number(pe.totalAmount ?? pe.savedRate).toLocaleString("en-IN")}
+                                {Number(pe.allocatedAmount || 0) > 0
+                                  ? ` · Payment linked: ₹${Number(pe.allocatedAmount).toLocaleString("en-IN")}`
+                                  : ""}
+                                {" "}· Still due:{" "}
                                 <span style={{ color: "#b91c1c" }}>₹{Number(pe.outstanding).toLocaleString("en-IN")}</span>
                               </div>
                               <div style={{ color: "#64748b", fontSize: "12px", marginTop: "3px" }}>
                                 {getWashDueDetails(pe.entryDate, pe.dueDate)}
+                                {typeof pe.ageDays === "number" && ` · Unpaid for ${pe.ageDays} days`}
+                                {Number(pe.daysOverdue || 0) > 0 && ` · ${pe.daysOverdue} days overdue`}
                               </div>
                             </div>
                             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
