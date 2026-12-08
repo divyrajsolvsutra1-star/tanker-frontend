@@ -167,8 +167,10 @@ export default function ReportsPage() {
   // Quick Preset Handlers (Defaults to "All Time")
   const applyPreset = useCallback((preset: string) => {
     setActivePreset(preset);
+    const toLocalYmd = (date: Date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = toLocalYmd(now);
 
     if (preset === "all") {
       setFrom("");
@@ -179,22 +181,22 @@ export default function ReportsPage() {
     } else if (preset === "yesterday") {
       const y = new Date();
       y.setDate(y.getDate() - 1);
-      const yStr = y.toISOString().slice(0, 10);
+      const yStr = toLocalYmd(y);
       setFrom(yStr);
       setTo(yStr);
     } else if (preset === "week") {
       const w = new Date();
       w.setDate(w.getDate() - 7);
-      setFrom(w.toISOString().slice(0, 10));
+      setFrom(toLocalYmd(w));
       setTo(todayStr);
     } else if (preset === "month") {
       const m = new Date(now.getFullYear(), now.getMonth(), 1);
-      setFrom(m.toISOString().slice(0, 10));
+      setFrom(toLocalYmd(m));
       setTo(todayStr);
     } else if (preset === "last30") {
       const l30 = new Date();
       l30.setDate(l30.getDate() - 30);
-      setFrom(l30.toISOString().slice(0, 10));
+      setFrom(toLocalYmd(l30));
       setTo(todayStr);
     }
   }, []);
@@ -327,7 +329,7 @@ export default function ReportsPage() {
           v?.vehicleNumber || String(item.vehicleNumber || "-"),
           w?.name || String(item.washType || item.category || "-"),
           String(item.paymentType || item.paymentMethod || item.type || "CASH").toUpperCase(),
-          `₹ ${Number(item.savedRate || item.amount || 0).toLocaleString("en-IN")}`,
+          `₹ ${Number(item.totalAmount ?? item.savedRate ?? item.amount ?? 0).toLocaleString("en-IN")}`,
         ];
       });
       const totals = data.totals as { amount?: number; count?: number } | undefined;
@@ -337,6 +339,179 @@ export default function ReportsPage() {
           { label: "Total Revenue / Amount", value: `₹ ${Number(totals.amount || 0).toLocaleString("en-IN")}` },
         ];
       }
+    } else if ((selectedReport === "reports/cash-book" || selectedReport === "reports/bank-book") && Array.isArray(data.lines)) {
+      const isBank = selectedReport === "reports/bank-book";
+      columns = [
+        { id: "date", header: "Date", align: "left" },
+        { id: "particulars", header: "Particulars", align: "left" },
+        { id: "inflow", header: isBank ? "Deposit (₹)" : "Receipt (₹)", align: "right" },
+        { id: "outflow", header: isBank ? "Withdrawal (₹)" : "Payment (₹)", align: "right" },
+        { id: "balance", header: "Balance (₹)", align: "right" },
+      ];
+      rows = (data.lines as Record<string, unknown>[]).map((l) => {
+        const inflow = Number(isBank ? l.deposit : l.receipt) || 0;
+        const outflow = Number(isBank ? l.withdrawal : l.payment) || 0;
+        return [
+          l.date ? new Date(String(l.date)).toLocaleDateString("en-IN") : "-",
+          String(l.particulars || "-"),
+          inflow > 0 ? `₹ ${inflow.toLocaleString("en-IN")}` : "-",
+          outflow > 0 ? `₹ ${outflow.toLocaleString("en-IN")}` : "-",
+          `₹ ${Number(l.balance || 0).toLocaleString("en-IN")}`,
+        ];
+      });
+      summaryRows = [
+        { label: "Closing Balance", value: `₹ ${Number(data.closingBalance || 0).toLocaleString("en-IN")}` },
+      ];
+    } else if (selectedReport === "reports/salary" && Array.isArray(data.lines)) {
+      columns = [
+        { id: "employeeName", header: "Employee Name", align: "left" },
+        { id: "mobile", header: "Mobile", align: "left" },
+        { id: "monthlySalary", header: "Monthly Salary (₹)", align: "right" },
+        { id: "advances", header: "Advances (₹)", align: "right" },
+        { id: "paid", header: "Salary Paid (₹)", align: "right" },
+        { id: "remaining", header: "Remaining Due (₹)", align: "right" },
+      ];
+      rows = (data.lines as Record<string, unknown>[]).map((l) => [
+        String(l.employeeName || "-"),
+        String(l.mobileNumber || "-"),
+        `₹ ${Number(l.monthlySalary || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(l.advances || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(l.paid || 0).toLocaleString("en-IN")}`,
+        `₹ ${Number(l.remaining || 0).toLocaleString("en-IN")}`,
+      ]);
+      const totals = data.totals as Record<string, unknown> | undefined;
+      if (totals) {
+        summaryRows = [
+          { label: "Total Monthly Salary", value: `₹ ${Number(totals.monthlySalary || 0).toLocaleString("en-IN")}` },
+          { label: "Total Advances", value: `₹ ${Number(totals.advances || 0).toLocaleString("en-IN")}` },
+          { label: "Total Paid", value: `₹ ${Number(totals.paid || 0).toLocaleString("en-IN")}` },
+          { label: "Total Remaining", value: `₹ ${Number(totals.remaining || 0).toLocaleString("en-IN")}` },
+        ];
+      }
+    } else if (selectedReport === "reports/overdue" && Array.isArray(data.lines)) {
+      columns = [
+        { id: "customerName", header: "Customer", align: "left" },
+        { id: "mobileNumber", header: "Mobile", align: "left" },
+        { id: "overdueCount", header: "Overdue Bills", align: "right" },
+        { id: "oldestDueDate", header: "Oldest Due Date", align: "left" },
+        { id: "overdueAmount", header: "Overdue Amount (₹)", align: "right" },
+      ];
+      rows = (data.lines as Record<string, unknown>[]).map((l) => [
+        String(l.customerName || "-"),
+        String(l.mobileNumber || "-"),
+        Number(l.overdueCount || 0),
+        l.oldestDueDate ? new Date(String(l.oldestDueDate)).toLocaleDateString("en-IN") : "-",
+        `₹ ${Number(l.overdueAmount || 0).toLocaleString("en-IN")}`,
+      ]);
+      const summary = data.summary as Record<string, unknown> | undefined;
+      if (summary) {
+        summaryRows = [
+          { label: "Total Overdue Entries", value: Number(summary.totalOverdueEntries || 0) },
+          { label: "Total Overdue Amount", value: `₹ ${Number(summary.totalOverdueAmount || 0).toLocaleString("en-IN")}` },
+        ];
+      }
+    } else if (selectedReport === "reports/vehicle-history" && Array.isArray(data.lines)) {
+      columns = [
+        { id: "vehicleNumber", header: "Vehicle No.", align: "left" },
+        { id: "customerName", header: "Customer", align: "left" },
+        { id: "washCount", header: "Washes", align: "right" },
+        { id: "lastWashDate", header: "Last Wash", align: "left" },
+        { id: "totalAmount", header: "Total Billed (₹)", align: "right" },
+      ];
+      rows = (data.lines as Record<string, unknown>[]).map((l) => [
+        String(l.vehicleNumber || "-"),
+        String(l.customerName || "-"),
+        Number(l.washCount || 0),
+        l.lastWashDate ? new Date(String(l.lastWashDate)).toLocaleDateString("en-IN") : "-",
+        `₹ ${Number(l.totalAmount || 0).toLocaleString("en-IN")}`,
+      ]);
+      const summary = data.summary as Record<string, unknown> | undefined;
+      if (summary) {
+        summaryRows = [
+          { label: "Total Vehicles", value: Number(summary.vehicles || rows.length) },
+          { label: "Total Washes", value: Number(summary.totalWashes || 0) },
+          { label: "Total Amount", value: `₹ ${Number(summary.totalAmount || 0).toLocaleString("en-IN")}` },
+        ];
+      }
+    } else if (selectedReport === "reports/employee-work" && Array.isArray(data.lines)) {
+      columns = [
+        { id: "employeeName", header: "Employee Name", align: "left" },
+        { id: "mobileNumber", header: "Mobile", align: "left" },
+        { id: "washCount", header: "Washes", align: "right" },
+        { id: "totalWashValue", header: "Wash Value (₹)", align: "right" },
+      ];
+      rows = (data.lines as Record<string, unknown>[]).map((l) => [
+        String(l.employeeName || "-"),
+        String(l.mobileNumber || "-"),
+        Number(l.washCount || 0),
+        `₹ ${Number(l.totalWashValue || 0).toLocaleString("en-IN")}`,
+      ]);
+      const summary = data.summary as Record<string, unknown> | undefined;
+      if (summary) {
+        summaryRows = [
+          { label: "Total Assignments", value: Number(summary.totalAssignments || 0) },
+          { label: "Total Wash Value", value: `₹ ${Number(summary.totalWashValue || 0).toLocaleString("en-IN")}` },
+        ];
+      }
+    } else if (selectedReport === "reports/profit-loss") {
+      columns = [
+        { id: "category", header: "Group", align: "left" },
+        { id: "code", header: "Code", align: "left" },
+        { id: "name", header: "Account", align: "left" },
+        { id: "amount", header: "Amount (₹)", align: "right" },
+      ];
+      const inc = Array.isArray(data.incomes) ? (data.incomes as Record<string, unknown>[]) : [];
+      const exp = Array.isArray(data.expenses) ? (data.expenses as Record<string, unknown>[]) : [];
+      rows = [
+        ...inc.map((a) => ["Income", String(a.code || "-"), String(a.name || "-"), `₹ ${Number(a.amount || 0).toLocaleString("en-IN")}`]),
+        ...exp.map((a) => ["Expense", String(a.code || "-"), String(a.name || "-"), `₹ ${Number(a.amount || 0).toLocaleString("en-IN")}`]),
+      ];
+      summaryRows = [
+        { label: "Total Income", value: `₹ ${Number(data.totalIncome || 0).toLocaleString("en-IN")}` },
+        { label: "Total Expenses", value: `₹ ${Number(data.totalExpense || 0).toLocaleString("en-IN")}` },
+        { label: "Net Profit / (Loss)", value: `₹ ${Number(data.netProfit || 0).toLocaleString("en-IN")}` },
+      ];
+    } else if (selectedReport === "reports/balance-sheet") {
+      columns = [
+        { id: "section", header: "Section", align: "left" },
+        { id: "code", header: "Code", align: "left" },
+        { id: "name", header: "Account", align: "left" },
+        { id: "amount", header: "Amount (₹)", align: "right" },
+      ];
+      const assets = Array.isArray(data.assets) ? (data.assets as Record<string, unknown>[]) : [];
+      const liab = Array.isArray(data.liabilities) ? (data.liabilities as Record<string, unknown>[]) : [];
+      const eq = Array.isArray(data.equity) ? (data.equity as Record<string, unknown>[]) : [];
+      rows = [
+        ...assets.map((a) => ["Asset", String(a.code || "-"), String(a.name || "-"), `₹ ${Number(a.amount || 0).toLocaleString("en-IN")}`]),
+        ...liab.map((a) => ["Liability", String(a.code || "-"), String(a.name || "-"), `₹ ${Number(a.amount || 0).toLocaleString("en-IN")}`]),
+        ...eq.map((a) => ["Equity", String(a.code || "-"), String(a.name || "-"), `₹ ${Number(a.amount || 0).toLocaleString("en-IN")}`]),
+      ];
+      summaryRows = [
+        { label: "Total Assets", value: `₹ ${Number(data.totalAssets || 0).toLocaleString("en-IN")}` },
+        { label: "Total Liabilities + Equity", value: `₹ ${(Number(data.totalLiabilities || 0) + Number(data.totalEquity || 0)).toLocaleString("en-IN")}` },
+      ];
+    } else if (selectedReport === "reports/cash-flow" && Array.isArray(data.activities)) {
+      columns = [
+        { id: "activity", header: "Activity", align: "left" },
+        { id: "date", header: "Date", align: "left" },
+        { id: "particulars", header: "Particulars", align: "left" },
+        { id: "inflow", header: "Inflow (₹)", align: "right" },
+        { id: "outflow", header: "Outflow (₹)", align: "right" },
+      ];
+      rows = (data.activities as { activity: string; amount: number; lines?: Record<string, unknown>[] }[]).flatMap((act) =>
+        (act.lines || []).map((l) => [
+          act.activity,
+          l.date ? new Date(String(l.date)).toLocaleDateString("en-IN") : "-",
+          String(l.particulars || l.account || "-"),
+          Number(l.inflow) > 0 ? `₹ ${Number(l.inflow).toLocaleString("en-IN")}` : "-",
+          Number(l.outflow) > 0 ? `₹ ${Number(l.outflow).toLocaleString("en-IN")}` : "-",
+        ]),
+      );
+      summaryRows = [
+        { label: "Opening Cash & Bank", value: `₹ ${Number(data.openingBalance || 0).toLocaleString("en-IN")}` },
+        { label: "Net Cash Flow", value: `₹ ${Number(data.netChange || 0).toLocaleString("en-IN")}` },
+        { label: "Closing Cash & Bank", value: `₹ ${Number(data.closingBalance || 0).toLocaleString("en-IN")}` },
+      ];
     } else if (Array.isArray(data.lines) && selectedReport !== "reports/customer-wise") {
       columns = [
         { id: "code", header: "Code", align: "left" },
@@ -462,18 +637,33 @@ export default function ReportsPage() {
     const rawList = selectedReport === "reports/customer-wise" && Array.isArray(data.byCustomer)
       ? (data.byCustomer as Record<string, unknown>[])
       : selectedReport === "reports/customer-wise" && Array.isArray(data.lines)
-      ? (data.lines as Record<string, unknown>[])
-      : selectedReport === "reports/expenses" && Array.isArray(data.details)
-      ? (data.details as Record<string, unknown>[])
-      : Array.isArray(data.items)
-      ? (data.items as Record<string, unknown>[])
-      : Array.isArray(data.lines)
-      ? (data.lines as Record<string, unknown>[])
-      : Array.isArray(data.byWashType)
-      ? (data.byWashType as Record<string, unknown>[])
-      : Array.isArray(data.byCustomer)
-      ? (data.byCustomer as Record<string, unknown>[])
-      : [];
+        ? (data.lines as Record<string, unknown>[])
+        : selectedReport === "reports/expenses" && Array.isArray(data.details)
+          ? (data.details as Record<string, unknown>[])
+          : Array.isArray(data.items)
+            ? (data.items as Record<string, unknown>[])
+            : Array.isArray(data.lines)
+              ? (data.lines as Record<string, unknown>[])
+              : Array.isArray(data.byWashType)
+                ? (data.byWashType as Record<string, unknown>[])
+                : Array.isArray(data.byCustomer)
+                  ? (data.byCustomer as Record<string, unknown>[])
+                  : selectedReport === "reports/profit-loss"
+                    ? [
+                      ...(Array.isArray(data.incomes) ? (data.incomes as Record<string, unknown>[]).map((a) => ({ ...a, section: "Income" })) : []),
+                      ...(Array.isArray(data.expenses) ? (data.expenses as Record<string, unknown>[]).map((a) => ({ ...a, section: "Expense" })) : []),
+                    ]
+                    : selectedReport === "reports/balance-sheet"
+                      ? [
+                        ...(Array.isArray(data.assets) ? (data.assets as Record<string, unknown>[]).map((a) => ({ ...a, section: "Asset" })) : []),
+                        ...(Array.isArray(data.liabilities) ? (data.liabilities as Record<string, unknown>[]).map((a) => ({ ...a, section: "Liability" })) : []),
+                        ...(Array.isArray(data.equity) ? (data.equity as Record<string, unknown>[]).map((a) => ({ ...a, section: "Equity" })) : []),
+                      ]
+                      : selectedReport === "reports/cash-flow" && Array.isArray(data.activities)
+                        ? (data.activities as { activity: string; lines?: Record<string, unknown>[] }[]).flatMap((act) =>
+                          (act.lines || []).map((line) => ({ ...line, activity: act.activity })),
+                        )
+                        : [];
 
     if (!reportSearch.trim()) return rawList;
     const q = reportSearch.toLowerCase().trim();
@@ -848,7 +1038,7 @@ export default function ReportsPage() {
                             </td>
                             <td className="data-table__cell data-table__cell--right">
                               <span className="erp-cell-number" style={{ fontWeight: 700, color: "#920364" }}>
-                                ₹ {Number(item.savedRate || item.amount || 0).toLocaleString("en-IN")}
+                                ₹ {Number(item.totalAmount ?? item.savedRate ?? item.amount ?? 0).toLocaleString("en-IN")}
                               </span>
                             </td>
                           </tr>
@@ -872,84 +1062,470 @@ export default function ReportsPage() {
               </div>
             )}
 
-            {/* Trial Balance / Lines Display */}
-            {selectedReport !== "reports/collections" &&
-              selectedReport !== "reports/customer-wise" &&
+              {/* Cash Book & Bank Book */ }
+            {(selectedReport === "reports/cash-book" || selectedReport === "reports/bank-book") &&
               Array.isArray(data.lines) && (
+                <div className="erp-table-container">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="data-table__cell">DATE</th>
+                        <th className="data-table__cell">PARTICULARS</th>
+                        <th className="data-table__cell data-table__cell--right">
+                          {selectedReport === "reports/bank-book" ? "DEPOSIT (₹)" : "RECEIPT (₹)"}
+                        </th>
+                        <th className="data-table__cell data-table__cell--right">
+                          {selectedReport === "reports/bank-book" ? "WITHDRAWAL (₹)" : "PAYMENT (₹)"}
+                        </th>
+                        <th className="data-table__cell data-table__cell--right">BALANCE (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(displayItems as Record<string, unknown>[]).map((l, i) => {
+                        const inflow = Number(selectedReport === "reports/bank-book" ? l.deposit : l.receipt) || 0;
+                        const outflow = Number(selectedReport === "reports/bank-book" ? l.withdrawal : l.payment) || 0;
+                        return (
+                          <tr key={i}>
+                            <td className="data-table__cell">
+                              {l.date ? new Date(String(l.date)).toLocaleDateString("en-IN") : "-"}
+                            </td>
+                            <td className="data-table__cell" style={{ fontWeight: 600, color: "#0f172a" }}>
+                              {String(l.particulars || "-")}
+                            </td>
+                            <td className="data-table__cell data-table__cell--right" style={{ color: "#059669", fontWeight: 600 }}>
+                              {inflow > 0 ? `₹ ${inflow.toLocaleString("en-IN")}` : "—"}
+                            </td>
+                            <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c", fontWeight: 600 }}>
+                              {outflow > 0 ? `₹ ${outflow.toLocaleString("en-IN")}` : "—"}
+                            </td>
+                            <td className="data-table__cell data-table__cell--right" style={{ fontWeight: 700, color: "#920364" }}>
+                              ₹ {Number(l.balance || 0).toLocaleString("en-IN")}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ background: "#f1f5f9", fontWeight: "bold" }}>
+                        <td colSpan={4} style={{ padding: "12px 14px" }}>CLOSING BALANCE</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#920364" }}>
+                          ₹ {Number(data.closingBalance || 0).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+
+            {/* Salary Register Report */}
+            {selectedReport === "reports/salary" && Array.isArray(data.lines) && (
               <div className="erp-table-container">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th className="data-table__cell">ACCOUNT CODE</th>
-                      <th className="data-table__cell">ACCOUNT NAME / DESCRIPTION</th>
-                      <th className="data-table__cell data-table__cell--center">TYPE</th>
-                      <th className="data-table__cell data-table__cell--right">DEBIT (₹)</th>
-                      <th className="data-table__cell data-table__cell--right">CREDIT (₹)</th>
+                      <th className="data-table__cell">EMPLOYEE NAME</th>
+                      <th className="data-table__cell">MOBILE</th>
+                      <th className="data-table__cell data-table__cell--right">MONTHLY SALARY</th>
+                      <th className="data-table__cell data-table__cell--right">ADVANCES</th>
+                      <th className="data-table__cell data-table__cell--right">SALARY PAID</th>
+                      <th className="data-table__cell data-table__cell--right">REMAINING DUE</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {displayItems.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>
-                          No accounts match your search filter.
-                        </td>
+                    {(displayItems as Record<string, unknown>[]).map((l, i) => (
+                      <tr key={i}>
+                        <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(l.employeeName || "-")}</td>
+                        <td className="data-table__cell">{String(l.mobileNumber || "-")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number(l.monthlySalary || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#d97706" }}>₹ {Number(l.advances || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>₹ {Number(l.paid || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c", fontWeight: 700 }}>₹ {Number(l.remaining || 0).toLocaleString("en-IN")}</td>
                       </tr>
-                    ) : (
-                      (displayItems as Record<string, unknown>[]).map((l, i) => (
-                        <tr key={i}>
-                          <td className="data-table__cell">
-                            <span className="erp-pill erp-pill--company" style={{ fontFamily: "monospace", fontWeight: 700 }}>
-                              {String(l.code || l.voucherNumber || "-")}
-                            </span>
-                          </td>
-                          <td className="data-table__cell" style={{ fontWeight: 600, color: "#0f172a" }}>
-                            {String(l.name || l.narration || l.accountName || "-")}
-                          </td>
-                          <td className="data-table__cell data-table__cell--center">
-                            <span className="erp-pill erp-pill--vehicle" style={{ textTransform: "uppercase" }}>
-                              {String(l.type || "-")}
-                            </span>
-                          </td>
-                          <td className="data-table__cell data-table__cell--right">
-                            {Number(l.debit) > 0 ? (
-                              <span style={{ color: "#b91c1c", fontWeight: 600 }}>
-                                ₹ {Number(l.debit).toLocaleString("en-IN")}
-                              </span>
-                            ) : (
-                              <span style={{ color: "#64748b" }}>—</span>
-                            )}
-                          </td>
-                          <td className="data-table__cell data-table__cell--right">
-                            {Number(l.credit) > 0 ? (
-                              <span style={{ color: "#920364", fontWeight: 600 }}>
-                                ₹ {Number(l.credit).toLocaleString("en-IN")}
-                              </span>
-                            ) : (
-                              <span style={{ color: "#64748b" }}>—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    )}
+                    ))}
                   </tbody>
-                  {typeof data.totalDebit === "number" && (
+                  {Boolean(data.totals) && (
                     <tfoot>
                       <tr style={{ background: "#f1f5f9", fontWeight: "bold" }}>
-                        <td colSpan={3} style={{ padding: "12px 14px" }}>
-                          TOTAL EQUILIBRIUM
-                        </td>
-                        <td style={{ padding: "12px 14px", textAlign: "right", color: "#b91c1c", fontSize: "14px" }}>
-                          ₹ {Number(data.totalDebit).toLocaleString("en-IN")}
-                        </td>
-                        <td style={{ padding: "12px 14px", textAlign: "right", color: "#920364", fontSize: "14px" }}>
-                          ₹ {Number(data.totalCredit).toLocaleString("en-IN")}
-                        </td>
+                        <td colSpan={2} style={{ padding: "12px 14px" }}>TOTAL</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).monthlySalary || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).advances || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).paid || 0).toLocaleString("en-IN")}</td>
+                        <td className="data-table__cell data-table__cell--right">₹ {Number((data.totals as Record<string, unknown>).remaining || 0).toLocaleString("en-IN")}</td>
                       </tr>
                     </tfoot>
                   )}
                 </table>
               </div>
             )}
+
+            {/* Overdue Aging Report */}
+            {selectedReport === "reports/overdue" && Array.isArray(data.lines) && (
+              <div className="erp-table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="data-table__cell">CUSTOMER</th>
+                      <th className="data-table__cell">MOBILE</th>
+                      <th className="data-table__cell data-table__cell--right">OVERDUE BILLS</th>
+                      <th className="data-table__cell">OLDEST DUE DATE</th>
+                      <th className="data-table__cell data-table__cell--right">OVERDUE AMOUNT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {displayItems.length === 0 ? (
+                      <tr><td colSpan={5} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>No overdue payments.</td></tr>
+                    ) : (displayItems as Record<string, unknown>[]).map((l, i) => (
+                      <tr key={i}>
+                        <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(l.customerName || "-")}</td>
+                        <td className="data-table__cell">{String(l.mobileNumber || "-")}</td>
+                        <td className="data-table__cell data-table__cell--right">{Number(l.overdueCount || 0)}</td>
+                        <td className="data-table__cell">{l.oldestDueDate ? new Date(String(l.oldestDueDate)).toLocaleDateString("en-IN") : "-"}</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c", fontWeight: 700 }}>₹ {Number(l.overdueAmount || 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Vehicle History Report */}
+            {selectedReport === "reports/vehicle-history" && Array.isArray(data.lines) && (
+              <div className="erp-table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="data-table__cell">VEHICLE NO.</th>
+                      <th className="data-table__cell">CUSTOMER</th>
+                      <th className="data-table__cell data-table__cell--right">WASHES</th>
+                      <th className="data-table__cell">LAST WASH DATE</th>
+                      <th className="data-table__cell data-table__cell--right">TOTAL BILLED</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(displayItems as Record<string, unknown>[]).map((l, i) => (
+                      <tr key={i}>
+                        <td className="data-table__cell"><span className="erp-pill erp-pill--vehicle">{String(l.vehicleNumber || "-")}</span></td>
+                        <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(l.customerName || "-")}</td>
+                        <td className="data-table__cell data-table__cell--right">{Number(l.washCount || 0)}</td>
+                        <td className="data-table__cell">{l.lastWashDate ? new Date(String(l.lastWashDate)).toLocaleDateString("en-IN") : "-"}</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ fontWeight: 700, color: "#920364" }}>₹ {Number(l.totalAmount || 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Employee Work Report */}
+            {selectedReport === "reports/employee-work" && Array.isArray(data.lines) && (
+              <div className="erp-table-container">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th className="data-table__cell">EMPLOYEE NAME</th>
+                      <th className="data-table__cell">MOBILE</th>
+                      <th className="data-table__cell data-table__cell--right">WASHES</th>
+                      <th className="data-table__cell data-table__cell--right">WASH VALUE (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(displayItems as Record<string, unknown>[]).map((l, i) => (
+                      <tr key={i}>
+                        <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(l.employeeName || "-")}</td>
+                        <td className="data-table__cell">{String(l.mobileNumber || "-")}</td>
+                        <td className="data-table__cell data-table__cell--right">{Number(l.washCount || 0)}</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ fontWeight: 700, color: "#920364" }}>₹ {Number(l.totalWashValue || 0).toLocaleString("en-IN")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Profit & Loss Statement */}
+            {selectedReport === "reports/profit-loss" && (
+              <div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", padding: "16px" }}>
+                  {[
+                    { label: "Total Income", value: Number(data.totalIncome || 0), color: "#059669" },
+                    { label: "Total Expenses", value: Number(data.totalExpense || 0), color: "#b91c1c" },
+                    { label: "Net Profit / (Loss)", value: Number(data.netProfit || 0), color: "#920364" },
+                  ].map((card) => (
+                    <div key={card.label} style={{ border: "1px solid #e2e8f0", borderRadius: "8px", padding: "12px" }}>
+                      <div style={{ color: "#64748b", fontSize: "12px" }}>{card.label}</div>
+                      <strong style={{ display: "block", marginTop: "4px", color: card.color }}>
+                        ₹ {card.value.toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+                <div className="erp-table-container">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="data-table__cell">SECTION</th>
+                        <th className="data-table__cell">CODE</th>
+                        <th className="data-table__cell">ACCOUNT</th>
+                        <th className="data-table__cell data-table__cell--right">AMOUNT (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(displayItems as Record<string, unknown>[]).map((row, i) => (
+                        <tr key={i}>
+                          <td className="data-table__cell"><span className="erp-pill erp-pill--company">{String(row.section || "-")}</span></td>
+                          <td className="data-table__cell" style={{ fontFamily: "monospace" }}>{String(row.code || "-")}</td>
+                          <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(row.name || "-")}</td>
+                          <td className="data-table__cell data-table__cell--right" style={{ fontWeight: 700 }}>
+                            ₹ {Number(row.amount || 0).toLocaleString("en-IN")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ background: "#f8fafc", fontWeight: 700, borderTop: "2px solid #e2e8f0" }}>
+                        <td colSpan={3} className="data-table__cell">TOTAL INCOME</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>
+                          ₹ {Number(data.totalIncome || 0).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                      <tr style={{ background: "#f8fafc", fontWeight: 700 }}>
+                        <td colSpan={3} className="data-table__cell">TOTAL EXPENSES</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c" }}>
+                          ₹ {Number(data.totalExpense || 0).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                      <tr
+                        style={{
+                          background: Number(data.netProfit || 0) >= 0 ? "#ecfdf5" : "#fef2f2",
+                          fontWeight: 800,
+                          fontSize: "14px",
+                        }}
+                      >
+                        <td
+                          colSpan={3}
+                          className="data-table__cell"
+                          style={{ color: Number(data.netProfit || 0) >= 0 ? "#065f46" : "#991b1b" }}
+                        >
+                          {Number(data.netProfit || 0) >= 0 ? "NET PROFIT" : "NET LOSS"}
+                        </td>
+                        <td
+                          className="data-table__cell data-table__cell--right"
+                          style={{ color: Number(data.netProfit || 0) >= 0 ? "#047857" : "#b91c1c" }}
+                        >
+                          ₹ {Math.abs(Number(data.netProfit || 0)).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Balance Sheet Statement */}
+            {selectedReport === "reports/balance-sheet" && (
+              <div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", padding: "16px" }}>
+                  {[
+                    { label: "Total Assets", value: `₹ ${Number(data.totalAssets || 0).toLocaleString("en-IN")}`, color: "#920364" },
+                    { label: "Total Liabilities", value: `₹ ${Number(data.totalLiabilities || 0).toLocaleString("en-IN")}`, color: "#b91c1c" },
+                    { label: "Total Equity (incl. Profit)", value: `₹ ${Number(data.totalEquity || 0).toLocaleString("en-IN")}`, color: "#059669" },
+                    { label: "Balance Check", value: data.balanced ? "Balanced" : "Mismatch", color: data.balanced ? "#059669" : "#b91c1c" },
+                  ].map((card) => (
+                    <div key={card.label} style={{ border: "1px solid #e2e8f0", borderRadius: "8px", padding: "12px" }}>
+                      <div style={{ color: "#64748b", fontSize: "12px" }}>{card.label}</div>
+                      <strong style={{ display: "block", marginTop: "4px", color: card.color }}>{card.value}</strong>
+                    </div>
+                  ))}
+                </div>
+                <div className="erp-table-container">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="data-table__cell">SECTION</th>
+                        <th className="data-table__cell">CODE</th>
+                        <th className="data-table__cell">ACCOUNT</th>
+                        <th className="data-table__cell data-table__cell--right">AMOUNT (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(displayItems as Record<string, unknown>[]).map((row, i) => (
+                        <tr key={i}>
+                          <td className="data-table__cell"><span className="erp-pill erp-pill--company">{String(row.section || "-")}</span></td>
+                          <td className="data-table__cell" style={{ fontFamily: "monospace" }}>{String(row.code || "-")}</td>
+                          <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(row.name || "-")}</td>
+                          <td className="data-table__cell data-table__cell--right" style={{ fontWeight: 700 }}>
+                            ₹ {Number(row.amount || 0).toLocaleString("en-IN")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ background: "#f8fafc", fontWeight: 700, borderTop: "2px solid #e2e8f0" }}>
+                        <td colSpan={3} className="data-table__cell">TOTAL INCOME</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>
+                          ₹ {Number(data.totalIncome || 0).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                      <tr style={{ background: "#f8fafc", fontWeight: 700 }}>
+                        <td colSpan={3} className="data-table__cell">TOTAL EXPENSES</td>
+                        <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c" }}>
+                          ₹ {Number(data.totalExpense || 0).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                      <tr
+                        style={{
+                          background: Number(data.netProfit || 0) >= 0 ? "#ecfdf5" : "#fef2f2",
+                          fontWeight: 800,
+                          fontSize: "14px",
+                        }}
+                      >
+                        <td
+                          colSpan={3}
+                          className="data-table__cell"
+                          style={{ color: Number(data.netProfit || 0) >= 0 ? "#065f46" : "#991b1b" }}
+                        >
+                          {Number(data.netProfit || 0) >= 0 ? "NET PROFIT" : "NET LOSS"}
+                        </td>
+                        <td
+                          className="data-table__cell data-table__cell--right"
+                          style={{ color: Number(data.netProfit || 0) >= 0 ? "#047857" : "#b91c1c" }}
+                        >
+                          ₹ {Math.abs(Number(data.netProfit || 0)).toLocaleString("en-IN")}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Cash Flow Statement */}
+            {selectedReport === "reports/cash-flow" && Array.isArray(data.activities) && (
+              <div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", padding: "16px" }}>
+                  {[
+                    { label: "Opening Cash & Bank", value: Number(data.openingBalance || 0) },
+                    { label: "Net Change", value: Number(data.netChange || 0) },
+                    { label: "Closing Cash & Bank", value: Number(data.closingBalance || 0) },
+                  ].map((card) => (
+                    <div key={card.label} style={{ border: "1px solid #e2e8f0", borderRadius: "8px", padding: "12px" }}>
+                      <div style={{ color: "#64748b", fontSize: "12px" }}>{card.label}</div>
+                      <strong style={{ display: "block", marginTop: "4px", color: "#0f172a" }}>
+                        ₹ {card.value.toLocaleString("en-IN")}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+                <div className="erp-table-container">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="data-table__cell">ACTIVITY</th>
+                        <th className="data-table__cell">DATE</th>
+                        <th className="data-table__cell">PARTICULARS</th>
+                        <th className="data-table__cell data-table__cell--right">INFLOW (₹)</th>
+                        <th className="data-table__cell data-table__cell--right">OUTFLOW (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(displayItems as Record<string, unknown>[]).map((l, i) => (
+                        <tr key={i}>
+                          <td className="data-table__cell">{String(l.activity || "-")}</td>
+                          <td className="data-table__cell">{l.date ? new Date(String(l.date)).toLocaleDateString("en-IN") : "-"}</td>
+                          <td className="data-table__cell" style={{ fontWeight: 600 }}>{String(l.particulars || l.account || "-")}</td>
+                          <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>
+                            {Number(l.inflow) > 0 ? `₹ ${Number(l.inflow).toLocaleString("en-IN")}` : "—"}
+                          </td>
+                          <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c" }}>
+                            {Number(l.outflow) > 0 ? `₹ ${Number(l.outflow).toLocaleString("en-IN")}` : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Trial Balance / Voucher & Day Book Display */}
+            {(selectedReport === "reports/trial-balance" ||
+              selectedReport === "reports/day-book" ||
+              selectedReport === "reports/voucher-register") &&
+              Array.isArray(data.lines) && (
+                <div className="erp-table-container">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="data-table__cell">ACCOUNT CODE</th>
+                        <th className="data-table__cell">ACCOUNT NAME / DESCRIPTION</th>
+                        <th className="data-table__cell data-table__cell--center">TYPE</th>
+                        <th className="data-table__cell data-table__cell--right">DEBIT (₹)</th>
+                        <th className="data-table__cell data-table__cell--right">CREDIT (₹)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {displayItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} style={{ padding: "32px", textAlign: "center", color: "#64748b" }}>
+                            No accounts match your search filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        (displayItems as Record<string, unknown>[]).map((l, i) => (
+                          <tr key={i}>
+                            <td className="data-table__cell">
+                              <span className="erp-pill erp-pill--company" style={{ fontFamily: "monospace", fontWeight: 700 }}>
+                                {String(l.code || l.accountCode || l.voucherNumber || "-")}
+                              </span>
+                            </td>
+                            <td className="data-table__cell" style={{ fontWeight: 600, color: "#0f172a" }}>
+                              {String(l.name || l.accountName || l.narration || "-")}
+                            </td>
+                            <td className="data-table__cell data-table__cell--center">
+                              <span className="erp-pill erp-pill--vehicle" style={{ textTransform: "uppercase" }}>
+                                {String(l.type || l.voucherType || "-")}
+                              </span>
+                            </td>
+                            <td className="data-table__cell data-table__cell--right">
+                              {Number(l.debit) > 0 ? (
+                                <span style={{ color: "#b91c1c", fontWeight: 600 }}>
+                                  ₹ {Number(l.debit).toLocaleString("en-IN")}
+                                </span>
+                              ) : (
+                                <span style={{ color: "#64748b" }}>—</span>
+                              )}
+                            </td>
+                            <td className="data-table__cell data-table__cell--right">
+                              {Number(l.credit) > 0 ? (
+                                <span style={{ color: "#920364", fontWeight: 600 }}>
+                                  ₹ {Number(l.credit).toLocaleString("en-IN")}
+                                </span>
+                              ) : (
+                                <span style={{ color: "#64748b" }}>—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    {typeof data.totalDebit === "number" && (
+                      <tfoot>
+                        <tr style={{ background: "#f1f5f9", fontWeight: "bold" }}>
+                          <td colSpan={3} style={{ padding: "12px 14px" }}>
+                            TOTAL EQUILIBRIUM
+                          </td>
+                          <td style={{ padding: "12px 14px", textAlign: "right", color: "#b91c1c", fontSize: "14px" }}>
+                            ₹ {Number(data.totalDebit).toLocaleString("en-IN")}
+                          </td>
+                          <td style={{ padding: "12px 14px", textAlign: "right", color: "#920364", fontSize: "14px" }}>
+                            ₹ {Number(data.totalCredit).toLocaleString("en-IN")}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                </div>
+              )}
 
             {/* Wash Type Breakdown Display */}
             {Array.isArray(data.byWashType) && (
@@ -988,61 +1564,61 @@ export default function ReportsPage() {
             {/* Customer Wise Breakdown Display */}
             {selectedReport === "reports/customer-wise" &&
               (Array.isArray(data.byCustomer) || Array.isArray(data.lines)) && (
-              <div className="erp-table-container">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th className="data-table__cell">CUSTOMER / COMPANY</th>
-                      <th className="data-table__cell data-table__cell--right">WASH COUNT</th>
-                      <th className="data-table__cell data-table__cell--right">TOTAL TURNOVER</th>
-                      <th className="data-table__cell data-table__cell--right">COLLECTIONS</th>
-                      <th className="data-table__cell data-table__cell--right">OUTSTANDING DUE</th>
-                      <th className="data-table__cell">DETAILS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(displayItems as Record<string, unknown>[]).map((row, i) => (
-                      <tr key={String(row.customerId || i)}>
-                        <td className="data-table__cell">
-                          <strong style={{ color: "#0f172a" }}>{String(row.customerName || row.name)}</strong>
-                        </td>
-                        <td className="data-table__cell data-table__cell--right">{Number(row.count || 0)}</td>
-                        <td className="data-table__cell data-table__cell--right">
-                          ₹ {Number(row.turnover ?? row.totalAmount ?? row.amount ?? 0).toLocaleString("en-IN")}
-                        </td>
-                        <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>
-                          ₹ {Number(row.paid ?? row.payments ?? 0).toLocaleString("en-IN")}
-                        </td>
-                        <td className="data-table__cell data-table__cell--right">
-                          <span
-                            className="erp-cell-number"
-                            style={{
-                              color: Number(row.outstanding || 0) > 0 ? "#b91c1c" : "#920364",
-                              fontWeight: 700,
-                            }}
-                          >
-                            ₹ {Number(row.outstanding || 0).toLocaleString("en-IN")}
-                          </span>
-                        </td>
-                        <td className="data-table__cell">
-                          {row.customerId ? (
-                            <Link
-                              href={`/ledger?customerId=${encodeURIComponent(String(row.customerId))}`}
-                              className="erp-btn erp-btn--secondary"
-                              style={{ padding: "5px 10px", fontSize: "12px", whiteSpace: "nowrap" }}
-                            >
-                              View vehicle-wise ledger
-                            </Link>
-                          ) : (
-                            <span style={{ color: "#64748b", fontSize: "12px" }}>Details unavailable</span>
-                          )}
-                        </td>
+                <div className="erp-table-container">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th className="data-table__cell">CUSTOMER / COMPANY</th>
+                        <th className="data-table__cell data-table__cell--right">WASH COUNT</th>
+                        <th className="data-table__cell data-table__cell--right">TOTAL TURNOVER</th>
+                        <th className="data-table__cell data-table__cell--right">COLLECTIONS</th>
+                        <th className="data-table__cell data-table__cell--right">OUTSTANDING DUE</th>
+                        <th className="data-table__cell">DETAILS</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody>
+                      {(displayItems as Record<string, unknown>[]).map((row, i) => (
+                        <tr key={String(row.customerId || i)}>
+                          <td className="data-table__cell">
+                            <strong style={{ color: "#0f172a" }}>{String(row.customerName || row.name)}</strong>
+                          </td>
+                          <td className="data-table__cell data-table__cell--right">{Number(row.count || 0)}</td>
+                          <td className="data-table__cell data-table__cell--right">
+                            ₹ {Number(row.turnover ?? row.totalAmount ?? row.amount ?? 0).toLocaleString("en-IN")}
+                          </td>
+                          <td className="data-table__cell data-table__cell--right" style={{ color: "#059669" }}>
+                            ₹ {Number(row.paid ?? row.payments ?? 0).toLocaleString("en-IN")}
+                          </td>
+                          <td className="data-table__cell data-table__cell--right">
+                            <span
+                              className="erp-cell-number"
+                              style={{
+                                color: Number(row.outstanding || 0) > 0 ? "#b91c1c" : "#920364",
+                                fontWeight: 700,
+                              }}
+                            >
+                              ₹ {Number(row.outstanding || 0).toLocaleString("en-IN")}
+                            </span>
+                          </td>
+                          <td className="data-table__cell">
+                            {row.customerId ? (
+                              <Link
+                                href={`/ledger?customerId=${encodeURIComponent(String(row.customerId))}`}
+                                className="erp-btn erp-btn--secondary"
+                                style={{ padding: "5px 10px", fontSize: "12px", whiteSpace: "nowrap" }}
+                              >
+                                View vehicle-wise ledger
+                              </Link>
+                            ) : (
+                              <span style={{ color: "#64748b", fontSize: "12px" }}>Details unavailable</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
           </div>
         )}
       </div>

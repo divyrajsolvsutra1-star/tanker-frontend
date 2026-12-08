@@ -312,6 +312,9 @@ export interface DashboardSummary {
   bankBalances:{id:string;name:string;bankName:string;balance:number}[];
   monthlyExpenses:number;
   monthlyCollections:number;
+  periodCreditAmount?:number;
+  periodCreditCount?:number;
+  periodCreditVehicles?:number;
   periodExpenses:number;
   /** Washer leaderboard for the selected period, best first. */
   topWashers?:{
@@ -340,6 +343,7 @@ export function getDashboardSummary(
     if (
       summary.period !== period ||
       !Number.isFinite(summary.periodExpenses) ||
+      !Number.isFinite(summary.periodCreditAmount) ||
       !Array.isArray(summary.trend)
     ) {
       throw new Error(

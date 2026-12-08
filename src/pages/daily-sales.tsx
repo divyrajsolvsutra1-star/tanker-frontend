@@ -33,7 +33,16 @@ type DailyProfitReport = {
   totalExpense: number;
   netProfit: number;
 };
-type ProfitLossAccountRow = ProfitLossAccount & { category: "Income" | "Expense" };
+type UnifiedProfitRow = {
+  id: string;
+  dateOrSource: string;
+  kind: "Income" | "Expense";
+  particulars: string;
+  subText?: string;
+  modeOrCode: string;
+  income: number;
+  expense: number;
+};
 type ExpenseRecord = {
   _id: string;
   expenseDate?: string;
@@ -226,27 +235,70 @@ export default function DailySalesPage() {
     });
   }, [entries, search, paymentFilter]);
 
-  const filteredExpenses = useMemo(() => {
-    const query = search.toLowerCase().trim();
-    if (!query) return expenses;
-    return expenses.filter((expense) =>
-      [expense.category, expense.description, expense.paymentMode]
-        .some((value) => String(value || "").toLowerCase().includes(query)),
-    );
-  }, [expenses, search]);
+    const unifiedProfitRows = useMemo<UnifiedProfitRow[]>(() => {
+      if (!profitReport) return [];
+      const incomeRows: UnifiedProfitRow[] = (profitReport.incomes ?? [])
+        .filter((acc) => Number(acc.amount) !== 0)
+        .map((acc) => ({
+          id: `inc-${acc.code || acc.name}`,
+          dateOrSource: "Period Summary",
+          kind: "Income",
+          particulars: acc.name,
+          modeOrCode: acc.code ? `Code ${acc.code}` : "-",
+          income: Number(acc.amount || 0),
+          expense: 0,
+        }));
 
-  const profitAccountRows = useMemo<ProfitLossAccountRow[]>(() => [
-    ...(profitReport?.incomes ?? []).map((account) => ({ ...account, category: "Income" as const })),
-    ...(profitReport?.expenses ?? []).map((account) => ({ ...account, category: "Expense" as const })),
-  ].filter((account) => Number(account.amount) !== 0), [profitReport]);
-  const filteredProfitAccountRows = useMemo(() => {
-    const query = search.toLowerCase().trim();
-    if (!query) return profitAccountRows;
-    return profitAccountRows.filter((account) =>
-      [account.category, account.code, account.name]
-        .some((value) => String(value || "").toLowerCase().includes(query)),
-    );
-  }, [profitAccountRows, search]);
+      const voucherExpenseRows: UnifiedProfitRow[] = expenses.map((exp) => ({
+        id: `exp-${exp._id}`,
+        dateOrSource: exp.expenseDate ? new Date(exp.expenseDate).toLocaleDateString("en-IN") : "-",
+        kind: "Expense",
+        particulars: exp.category || "Operating Expense",
+        subText: exp.description || undefined,
+        modeOrCode: String(exp.paymentMode || "-").toUpperCase(),
+        income: 0,
+        expense: Number(exp.amount || 0),
+      }));
+
+      const voucherTotal = expenses.reduce((sum, exp) => sum + Number(exp.amount || 0), 0);
+      const otherExpenseRows: UnifiedProfitRow[] = [];
+      for (const acc of profitReport.expenses ?? []) {
+        const amount = Number(acc.amount || 0);
+        if (acc.code === "5001") {
+          // Expense vouchers already roll into 5001; only show non-voucher remainder if any.
+          const diff = amount - voucherTotal;
+          if (Math.abs(diff) > 0.01) {
+            otherExpenseRows.push({
+              id: `exp-acc-${acc.code}`,
+              dateOrSource: "Period Summary",
+              kind: "Expense",
+              particulars: voucherExpenseRows.length > 0 ? `${acc.name} (Adjustments)` : acc.name,
+              modeOrCode: `Code ${acc.code}`,
+              income: 0,
+              expense: diff,
+            });
+          }
+        } else if (amount !== 0) {
+          otherExpenseRows.push({
+            id: `exp-acc-${acc.code || acc.name}`,
+            dateOrSource: "Period Summary",
+            kind: "Expense",
+            particulars: acc.name,
+            modeOrCode: acc.code ? `Code ${acc.code}` : "-",
+            income: 0,
+            expense: amount,
+          });
+        }
+      }
+
+      const combined = [...incomeRows, ...voucherExpenseRows, ...otherExpenseRows];
+      const query = search.toLowerCase().trim();
+    if (!query) return combined;
+      return combined.filter((row) =>
+        [row.dateOrSource, row.kind, row.particulars, row.subText, row.modeOrCode]
+          .some((value) => String(value || "").toLowerCase().includes(query)),
+      );
+  }, [profitReport, expenses, search]);
 
   // Cancelled washes are reversed, so they do not count toward the day's sales.
   const liveEntries = useMemo(
@@ -282,22 +334,22 @@ export default function DailySalesPage() {
     // Money tiles are hidden from no-price roles (e.g. washers).
     ...(canSeePrices
       ? [
-          { label: "SALES VALUE", value: money(totalSales), color: "teal" as const },
-          { label: "COLLECTED (CASH/UPI/BANK)", value: money(collectedAmount), color: "active" as const },
-          { label: "ON CREDIT", value: money(creditAmount), color: "inactive" as const },
-        ]
+        { label: "SALES VALUE", value: money(totalSales), color: "teal" as const },
+        { label: "COLLECTED (CASH/UPI/BANK)", value: money(collectedAmount), color: "active" as const },
+        { label: "ON CREDIT", value: money(creditAmount), color: "inactive" as const },
+      ]
       : []),
   ];
   const profitStats = profitReport
     ? [
-        { label: "TOTAL INCOME", value: money(profitReport.totalIncome), color: "teal" as const },
-        { label: "TOTAL EXPENSE", value: money(profitReport.totalExpense), color: "inactive" as const },
-        {
-          label: profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS",
-          value: money(Math.abs(profitReport.netProfit)),
-          color: profitReport.netProfit >= 0 ? "active" as const : "danger" as const,
-        },
-      ]
+      { label: "TOTAL INCOME", value: money(profitReport.totalIncome), color: "teal" as const },
+      { label: "TOTAL EXPENSE", value: money(profitReport.totalExpense), color: "inactive" as const },
+      {
+        label: profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS",
+        value: money(Math.abs(profitReport.netProfit)),
+        color: profitReport.netProfit >= 0 ? "active" as const : "danger" as const,
+      },
+    ]
     : [];
   const stats = activeTab === "profit" ? profitStats : salesStats;
 
@@ -319,9 +371,9 @@ export default function DailySalesPage() {
           <span style={{ fontSize: "11px", color: "#64748b" }}>
             {row.entryDate
               ? new Date(String(row.entryDate)).toLocaleTimeString("en-IN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
+                hour: "2-digit",
+                minute: "2-digit",
+              })
               : "-"}
           </span>
         </div>
@@ -388,86 +440,6 @@ export default function DailySalesPage() {
     },
   ];
 
-  const expenseTableColumns = [
-    {
-      id: "date",
-      header: "Expense Date",
-      cell: (expense: ExpenseRecord) =>
-        expense.expenseDate
-          ? new Date(expense.expenseDate).toLocaleDateString("en-IN")
-          : "-",
-    },
-    {
-      id: "category",
-      header: "Category",
-      cell: (expense: ExpenseRecord) => expense.category || "-",
-    },
-    {
-      id: "description",
-      header: "Description",
-      cell: (expense: ExpenseRecord) => expense.description || "-",
-    },
-    {
-      id: "paymentMode",
-      header: "Payment Mode",
-      cell: (expense: ExpenseRecord) => expense.paymentMode || "-",
-    },
-    {
-      id: "amount",
-      header: "Amount",
-      align: "right" as const,
-      cell: (expense: ExpenseRecord) => (
-        <span className="erp-cell-number" style={{ fontWeight: 600, color: "#b91c1c" }}>
-          {money(Number(expense.amount || 0))}
-        </span>
-      ),
-    },
-  ];
-
-  const profitAccountTableColumns = [
-    {
-      id: "category",
-      header: "Type",
-      cell: (account: ProfitLossAccountRow) => (
-        <span
-          className="erp-pill"
-          style={{
-            color: account.category === "Income" ? "#047857" : "#b91c1c",
-            background: account.category === "Income" ? "#ecfdf5" : "#fef2f2",
-          }}
-        >
-          {account.category}
-        </span>
-      ),
-    },
-    {
-      id: "code",
-      header: "Code",
-      cell: (account: ProfitLossAccountRow) => account.code || "-",
-    },
-    {
-      id: "name",
-      header: "Income / Expense Account",
-      cell: (account: ProfitLossAccountRow) => account.name,
-    },
-    {
-      id: "amount",
-      header: "Amount",
-      align: "right" as const,
-      cell: (account: ProfitLossAccountRow) => (
-        <span
-          className="erp-cell-number"
-          style={{
-            fontWeight: 600,
-            color: account.category === "Income" ? "#047857" : "#b91c1c",
-          }}
-        >
-          {money(Number(account.amount || 0))}
-        </span>
-      ),
-    },
-  ];
-
   function buildRows() {
     return filteredEntries.map((row) => [
       `#${String(row.entryNumber || "-")}`,
@@ -490,47 +462,40 @@ export default function DailySalesPage() {
     { id: "status", header: "Status", align: "center" },
   ];
 
-  const expenseColumns: PrintColumn[] = [
+  const profitColumns: PrintColumn[] = [
     { id: "date", header: "Date / Source", align: "left" },
-    { id: "category", header: "Category / Type", align: "left" },
-    { id: "description", header: "Description", align: "left" },
-    { id: "paymentMode", header: "Payment Mode / Code", align: "left" },
-    { id: "amount", header: "Amount (₹)", align: "right" },
+    { id: "type", header: "Type", align: "left" },
+    { id: "particulars", header: "Particulars / Description", align: "left" },
+    { id: "modeOrCode", header: "Code / Mode", align: "left" },
+    { id: "income", header: "Income (₹)", align: "right" },
+    { id: "expense", header: "Expense (₹)", align: "right" },
   ];
-
-  function expenseRows(): (string | number)[][] {
-    return filteredExpenses.map((expense) => [
-      expense.expenseDate
-        ? new Date(expense.expenseDate).toLocaleDateString("en-IN")
-        : "-",
-      expense.category || "-",
-      expense.description || "-",
-      expense.paymentMode || "-",
-      money(Number(expense.amount || 0)),
-    ]);
-  }
 
   function profitDetailRows(): (string | number)[][] {
     if (!profitReport) return [];
-    return [
-      ...filteredProfitAccountRows.map((account) => [
-        "Period total",
-        account.category,
-        account.name,
-        account.code || "-",
-        money(Number(account.amount || 0)),
-      ]),
-      ...expenseRows(),
-    ];
+    return unifiedProfitRows.map((row) => [
+      row.dateOrSource,
+      row.kind,
+      row.subText ? `${row.particulars} — ${row.subText}` : row.particulars,
+      row.modeOrCode,
+      row.income > 0 ? money(row.income) : "-",
+      row.expense !== 0 ? money(row.expense) : "-",
+    ]);
   }
 
   function profitExportRows(): (string | number)[][] {
     if (!profitReport) return [];
     return [
       ...profitDetailRows(),
-      ["", "", "", "TOTAL INCOME", money(profitReport.totalIncome)],
-      ["", "", "", "TOTAL EXPENSE", money(profitReport.totalExpense)],
-      ["", "", "", profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS", money(Math.abs(profitReport.netProfit))],
+      ["", "", "TOTAL INCOME & EXPENSES", "", money(profitReport.totalIncome), money(profitReport.totalExpense)],
+      [
+        "",
+        "",
+        profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS",
+        "",
+        profitReport.netProfit >= 0 ? money(profitReport.netProfit) : "-",
+        profitReport.netProfit < 0 ? money(Math.abs(profitReport.netProfit)) : "-",
+      ],
     ];
   }
 
@@ -546,8 +511,8 @@ export default function DailySalesPage() {
   function handleProfitExportCsv(format: "csv" | "excel" = "csv") {
     if (!profitReport) return;
     (format === "excel" ? exportToExcel : exportToCsv)(
-      `daily_profit_expenses_${tableDateRange.from || "all"}_${tableDateRange.to || "dates"}`,
-      expenseColumns.map((column) => column.header),
+      `daily_profit_loss_${tableDateRange.from || "all"}_${tableDateRange.to || "dates"}`,
+      profitColumns.map((column) => column.header),
       profitExportRows(),
     );
   }
@@ -585,14 +550,14 @@ export default function DailySalesPage() {
   function exportProfitDocument(action: "pdf" | "print") {
     if (!profitReport) return;
     printDataDocument({
-      title: "Daily Profit & Expense Summary",
+      title: "Profit & Loss Statement",
       subtitle: `Financial results for ${formatDateRange(tableDateRange.from, tableDateRange.to)}`,
       metadata: {
         "Date from": tableDateRange.from || undefined,
         "Date to": tableDateRange.to || undefined,
         "Search Query": search || undefined,
       },
-      columns: expenseColumns,
+      columns: profitColumns,
       rows: profitDetailRows(),
       summaryRows: [
         { label: "Total Income", value: money(profitReport.totalIncome) },
@@ -638,9 +603,8 @@ export default function DailySalesPage() {
 
       {activeTab === "profit" && (
         <div className="erp-alert erp-alert--info" role="status">
-          Profit and loss totals include all posted accounting income and expense accounts. The
-          account breakdown includes Wash Income; the table below also lists recorded operating
-          expense vouchers.
+          Combined Profit &amp; Loss table covering all posted income, operating expense vouchers,
+          and salary expenses for the selected period.
         </div>
       )}
 
@@ -698,27 +662,6 @@ export default function DailySalesPage() {
         }}
       />
 
-      {activeTab === "profit" && (
-        <div className="erp-card" style={{ padding: "14px 16px" }}>
-          <div className="dashboard-panel__title">
-            <h3 style={{ margin: 0 }}>Profit & Loss by Account</h3>
-          </div>
-          <DataTable
-            caption="Profit and Loss Income and Expense Accounts"
-            columns={profitAccountTableColumns}
-            loading={profitLoading}
-            emptyMessage={
-              profitLoading
-                ? "Loading income and expense accounts..."
-                : "No income or expense account activity in the selected date range."
-            }
-            getRowKey={(account) => `${account.category}-${account.code || account.name}`}
-            paginated={false}
-            rows={filteredProfitAccountRows}
-          />
-        </div>
-      )}
-
       <div className="erp-card">
         <div className="erp-table-container">
           {activeTab === "sales" ? (
@@ -737,42 +680,114 @@ export default function DailySalesPage() {
               getRowKey={(row) => String(row._id)}
               rows={filteredEntries}
             />
+          ) : profitLoading ? (
+            <div style={{ padding: "36px 20px", textAlign: "center", color: "#64748b", fontSize: "13px" }}>
+              Loading Profit &amp; Loss statement...
+            </div>
           ) : (
-            <DataTable
-              caption="Daily Expenses"
-              columns={expenseTableColumns}
-              loading={profitLoading}
-              dateRange={tableDateRange}
-              emptyMessage={
-                profitLoading
-                  ? "Loading profit and expenses..."
-                  : "No expenses recorded in the selected date range."
-              }
-              getRowKey={(expense) => expense._id}
-              rows={filteredExpenses}
-            />
+            <table className="data-table" aria-label="Profit and Loss Statement">
+              <thead>
+                <tr>
+                  <th className="data-table__cell">DATE / SOURCE</th>
+                  <th className="data-table__cell">TYPE</th>
+                  <th className="data-table__cell">PARTICULARS / DESCRIPTION</th>
+                  <th className="data-table__cell">CODE / MODE</th>
+                  <th className="data-table__cell data-table__cell--right">INCOME (₹)</th>
+                  <th className="data-table__cell data-table__cell--right">EXPENSE (₹)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unifiedProfitRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ padding: "36px 20px", textAlign: "center", color: "#64748b" }}>
+                      No income or expense entries recorded in the selected date range.
+                    </td>
+                  </tr>
+                ) : (
+                  unifiedProfitRows.map((row) => (
+                    <tr key={row.id}>
+                      <td className="data-table__cell">{row.dateOrSource}</td>
+                      <td className="data-table__cell">
+                        <span
+                          className="erp-pill"
+                          style={{
+                            color: row.kind === "Income" ? "#047857" : "#b91c1c",
+                            background: row.kind === "Income" ? "#ecfdf5" : "#fef2f2",
+                          }}
+                        >
+                          {row.kind}
+                        </span>
+                      </td>
+                      <td className="data-table__cell">
+                        <strong style={{ color: "#0f172a", display: "block" }}>{row.particulars}</strong>
+                        {row.subText && (
+                          <span style={{ fontSize: "12px", color: "#64748b" }}>{row.subText}</span>
+                        )}
+                      </td>
+                      <td className="data-table__cell">{row.modeOrCode}</td>
+                      <td className="data-table__cell data-table__cell--right">
+                        {row.income > 0 ? (
+                          <span className="erp-cell-number" style={{ fontWeight: 600, color: "#047857" }}>
+                            {money(row.income)}
+                          </span>
+                        ) : (
+                          <span style={{ color: "#94a3b8" }}>—</span>
+                        )}
+                      </td>
+                      <td className="data-table__cell data-table__cell--right">
+                        {row.expense !== 0 ? (
+                          <span className="erp-cell-number" style={{ fontWeight: 600, color: "#b91c1c" }}>
+                            {money(row.expense)}
+                          </span>
+                        ) : (
+                          <span style={{ color: "#94a3b8" }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {profitReport && (
+                <tfoot>
+                  <tr style={{ background: "#f8fafc", fontWeight: 700, borderTop: "2px solid #e2e8f0" }}>
+                    <td colSpan={4} className="data-table__cell">
+                      TOTAL INCOME &amp; EXPENSES
+                    </td>
+                    <td className="data-table__cell data-table__cell--right" style={{ color: "#047857" }}>
+                      {money(profitReport.totalIncome)}
+                    </td>
+                    <td className="data-table__cell data-table__cell--right" style={{ color: "#b91c1c" }}>
+                      {money(profitReport.totalExpense)}
+                    </td>
+                  </tr>
+                  <tr
+                    style={{
+                      background: profitReport.netProfit >= 0 ? "#ecfdf5" : "#fef2f2",
+                      fontWeight: 800,
+                      fontSize: "14px",
+                      borderTop: "1px solid #cbd5e1",
+                    }}
+                  >
+                    <td
+                      colSpan={4}
+                      className="data-table__cell"
+                      style={{ color: profitReport.netProfit >= 0 ? "#065f46" : "#991b1b" }}
+                    >
+                      {profitReport.netProfit >= 0 ? "NET PROFIT" : "NET LOSS"}
+                    </td>
+                    <td
+                      colSpan={2}
+                      className="data-table__cell data-table__cell--right"
+                      style={{ color: profitReport.netProfit >= 0 ? "#047857" : "#b91c1c" }}
+                    >
+                      {money(Math.abs(profitReport.netProfit))}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
           )}
         </div>
-        {activeTab === "profit" && profitReport && !profitLoading && (
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "flex-end",
-              gap: "18px",
-              padding: "14px 18px",
-              borderTop: "1px solid #e2e8f0",
-              color: "#334155",
-              fontSize: "13px",
-            }}
-          >
-            <span>Total income: <strong>{money(profitReport.totalIncome)}</strong></span>
-            <span>Total expenses: <strong>{money(profitReport.totalExpense)}</strong></span>
-            <strong style={{ color: profitReport.netProfit >= 0 ? "#047857" : "#b91c1c" }}>
-              {profitReport.netProfit >= 0 ? "Net profit" : "Net loss"}: {money(Math.abs(profitReport.netProfit))}
-            </strong>
-          </div>
-        )}
       </div>
       {viewEntry && (
         <div className="modal-overlay" onClick={() => setViewEntry(null)}>

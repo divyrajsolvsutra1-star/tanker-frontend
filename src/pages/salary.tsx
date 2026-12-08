@@ -243,6 +243,7 @@ export default function SalaryPage() {
       ];
     });
     const subTotalSal = filteredRows.reduce((acc, r) => acc + Number(r.monthlySalary || 0), 0);
+    const subTotalAdv = filteredRows.reduce((acc, r) => acc + Number(r.advances || 0), 0);
     const subTotalPaid = filteredRows.reduce((acc, r) => acc + Number(r.paid || 0), 0);
     const subTotalRem = filteredRows.reduce((acc, r) => acc + Number(r.remaining || 0), 0);
     printDataDocument({
@@ -257,7 +258,8 @@ export default function SalaryPage() {
       rows: printRows,
       summaryRows: [
         { label: "Total Payroll Commitment", value: `₹ ${subTotalSal.toLocaleString("en-IN")}` },
-        { label: "Total Disbursed", value: `₹ ${subTotalPaid.toLocaleString("en-IN")}` },
+        { label: "Total Advances", value: `₹ ${subTotalAdv.toLocaleString("en-IN")}` },
+        { label: "Total Salary Paid", value: `₹ ${subTotalPaid.toLocaleString("en-IN")}` },
         { label: "Net Balance Pending", value: `₹ ${subTotalRem.toLocaleString("en-IN")}` },
       ],
       action: "pdf",
@@ -266,6 +268,10 @@ export default function SalaryPage() {
 
   const totalPayroll = useMemo(() => {
     return rows.reduce((acc, r) => acc + Number(r.monthlySalary || 0), 0);
+  }, [rows]);
+
+  const totalAdvances = useMemo(() => {
+    return rows.reduce((acc, r) => acc + Number(r.advances || 0), 0);
   }, [rows]);
 
   const totalPaid = useMemo(() => {
@@ -280,7 +286,11 @@ export default function SalaryPage() {
       color: "teal" as const,
     },
     {
-      label: user?.employeeId ? "MY PAID THIS MONTH" : "DISBURSED THIS MONTH",
+      label: user?.employeeId ? "MY ADVANCES THIS MONTH" : "ADVANCES THIS MONTH",
+      value: `₹ ${totalAdvances.toLocaleString("en-IN")}`,
+    },
+    {
+      label: user?.employeeId ? "MY SALARY PAID" : "SALARY PAID THIS MONTH",
       value: `₹ ${totalPaid.toLocaleString("en-IN")}`,
       color: "active" as const,
     },
@@ -315,9 +325,9 @@ export default function SalaryPage() {
     { value: "cash", label: "Cash Counter" },
     ...(canRecordBankPayments
       ? [
-          { value: "bank", label: "Bank / NEFT Transfer" },
-          { value: "upi", label: "UPI / QR Code" },
-        ]
+        { value: "bank", label: "Bank / NEFT Transfer" },
+        { value: "upi", label: "UPI / QR Code" },
+      ]
       : []),
   ];
 
@@ -675,10 +685,10 @@ export default function SalaryPage() {
                                 <td className="data-table__cell">
                                   {t.paymentDate
                                     ? new Date(t.paymentDate).toLocaleDateString("en-IN", {
-                                        day: "2-digit",
-                                        month: "short",
-                                        year: "numeric",
-                                      })
+                                      day: "2-digit",
+                                      month: "short",
+                                      year: "numeric",
+                                    })
                                     : "-"}
                                 </td>
                                 <td className="data-table__cell">

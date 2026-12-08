@@ -300,11 +300,15 @@ export default function DashboardPage() {
       ? `${formatDate(customFrom)} - ${formatDate(customTo)}`
       : periodLabels[displayedPeriod];
   const selectedDateRange = dashboardDateRange(period, customFrom, customTo);
-  const monthlyDateRange = dashboardDateRange("month", "", "");
   const washEntriesHref = linkWithQuery("/wash-entries", selectedDateRange);
   const finishedEntriesHref = linkWithQuery("/wash-entries", {
     ...selectedDateRange,
     status: "finished",
+  });
+  const creditEntriesHref = linkWithQuery("/wash-entries", {
+    ...selectedDateRange,
+    paymentType: "credit",
+    excludeCancelled: "1",
   });
   const reportHref = (report: string, range: { from?: string; to?: string } = selectedDateRange) =>
     linkWithQuery("/reports", { report, ...range });
@@ -357,13 +361,17 @@ export default function DashboardPage() {
           linkHint="Open Collections"
         />
         <KPICard
-          title="Monthly Collection"
-          value={formatMoney(metrics.monthlyCollections)}
-          subtitle="Collected so far this calendar month"
+          title={`Credit Used - ${periodLabel}`}
+          value={formatMoney(metrics.periodCreditAmount || 0)}
+          subtitle={
+            (metrics.periodCreditCount || 0) > 0
+              ? `${metrics.periodCreditVehicles || 0} vehicle${(metrics.periodCreditVehicles || 0) === 1 ? "" : "s"} · ${metrics.periodCreditCount} credit wash${metrics.periodCreditCount === 1 ? "" : "es"}`
+              : "No credit washes in this period"
+          }
           icon={<LedgerIcon size={22} color="#920364" />}
           color="#920364"
-          href={reportHref("reports/collections", monthlyDateRange)}
-          linkHint="Open Monthly Collections"
+          href={creditEntriesHref}
+          linkHint="View Credit Vehicles"
         />
         <KPICard
           title="Outstanding Balance"

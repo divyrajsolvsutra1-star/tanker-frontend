@@ -38,6 +38,7 @@ type JournalItem = {
   voucherNumber: string;
   voucherType: string;
   referenceType?: string;
+  reversalOf?: string;
   date: string;
   narration?: string;
   status: string;
@@ -250,6 +251,15 @@ export default function AccountingPage() {
   // Derived Account Lists & Statistics
   const accounts = useMemo(() => data?.accounts || [], [data?.accounts]);
   const journals = useMemo(() => data?.journals || [], [data?.journals]);
+  const reversedVoucherIds = useMemo(
+    () =>
+      new Set(
+        journals
+          .map((j) => (j.reversalOf ? String(j.reversalOf) : ""))
+          .filter(Boolean),
+      ),
+    [journals],
+  );
 
   /**
    * Closing balance per account: opening balance plus the net of every posted
@@ -913,21 +923,23 @@ export default function AccountingPage() {
         header: "Actions",
         align: "right" as const,
         cell: (r: JournalItem) =>
-          r.status === "cancelled" ? (
-            <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
-          ) : (
-            <button
-              type="button"
-              className="erp-action-btn"
-              title="Post a reversing voucher that cancels this one"
-              onClick={() => {
-                setReverseReason("");
-                setPendingReverse(r);
-              }}
-            >
-              Reverse
-            </button>
-          ),
+            r.status === "cancelled" || reversedVoucherIds.has(r._id) ? (
+              <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
+            ) : r.reversalOf ? (
+              <span style={{ fontSize: "12px", color: "#475569" }}>Reversal</span>
+            ) : (
+              <button
+                type="button"
+                className="erp-action-btn"
+                title="Post a reversing voucher that cancels this one"
+                onClick={() => {
+                  setReverseReason("");
+                  setPendingReverse(r);
+                }}
+              >
+                Reverse
+              </button>
+            ),
       }]
       : []),
   ];
@@ -1325,62 +1337,62 @@ export default function AccountingPage() {
             </div>
             <form onSubmit={handleCreateVoucher} className="modal-body" noValidate>
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                  <div className="erp-two-col-grid">
-                    <div className="erp-field-group">
-                      <label>Transaction Type*</label>
-                      <ErpSelect
-                        value={voucherType}
-                        options={[
-                          { value: "journal", label: "Manual adjustment" },
-                          { value: "receipt", label: "Money received" },
-                          { value: "payment", label: "Payment made" },
-                          { value: "contra", label: "Cash/bank transfer" },
-                          { value: "expense", label: "Expense" },
-                          { value: "adjustment", label: "Correction" },
-                        ]}
-                        onChange={setVoucherType}
-                      />
-                    </div>
-                    <div className={`erp-field-group ${voucherDateError ? "erp-field-group--error" : ""}`}>
-                      <label>Date*</label>
-                      <input
-                        type="date"
-                        required
-                        className={`erp-input ${voucherDateError ? "erp-input--error" : ""}`}
-                        value={voucherDate}
-                        onChange={(e) => {
-                          setVoucherDate(e.target.value);
-                          setVoucherDateError("");
-                        }}
-                      />
-                      {voucherDateError && <span className="erp-field-error-msg">{voucherDateError}</span>}
-                    </div>
-                  </div>
-
+                <div className="erp-two-col-grid">
                   <div className="erp-field-group">
-                    <label>Accounts and amounts*</label>
-                    <span style={{ fontSize: "11.5px", color: "#64748b", marginBottom: "6px" }}>
-                      Add each affected account and enter either the amount to increase or decrease
-                      it. This entry can be saved only when its totals match.
-                    </span>
+                    <label>Transaction Type*</label>
+                    <ErpSelect
+                      value={voucherType}
+                      options={[
+                        { value: "journal", label: "Manual adjustment" },
+                        { value: "receipt", label: "Money received" },
+                        { value: "payment", label: "Payment made" },
+                        { value: "contra", label: "Cash/bank transfer" },
+                        { value: "expense", label: "Expense" },
+                        { value: "adjustment", label: "Correction" },
+                      ]}
+                      onChange={setVoucherType}
+                    />
+                  </div>
+                  <div className={`erp-field-group ${voucherDateError ? "erp-field-group--error" : ""}`}>
+                    <label>Date*</label>
+                    <input
+                      type="date"
+                      required
+                      className={`erp-input ${voucherDateError ? "erp-input--error" : ""}`}
+                      value={voucherDate}
+                      onChange={(e) => {
+                        setVoucherDate(e.target.value);
+                        setVoucherDateError("");
+                      }}
+                    />
+                    {voucherDateError && <span className="erp-field-error-msg">{voucherDateError}</span>}
+                  </div>
+                </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                      {voucherLines.map((line, index) => {
-                        const selectedAccount = accounts.find((account) => account._id === line.accountId);
-                        const debitIncreasesAccount = selectedAccount
-                          ? selectedAccount.type === "asset" || selectedAccount.type === "expense"
-                          : null;
-                        const debitPlaceholder = debitIncreasesAccount === null
-                          ? "Choose account first"
-                          : debitIncreasesAccount
-                            ? "Increase amount"
-                            : "Decrease amount";
-                        const creditPlaceholder = debitIncreasesAccount === null
-                          ? "Choose account first"
-                          : debitIncreasesAccount
-                            ? "Decrease amount"
-                            : "Increase amount";
-                        return (
+                <div className="erp-field-group">
+                  <label>Accounts and amounts*</label>
+                  <span style={{ fontSize: "11.5px", color: "#64748b", marginBottom: "6px" }}>
+                    Add each affected account and enter either the amount to increase or decrease
+                    it. This entry can be saved only when its totals match.
+                  </span>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {voucherLines.map((line, index) => {
+                      const selectedAccount = accounts.find((account) => account._id === line.accountId);
+                      const debitIncreasesAccount = selectedAccount
+                        ? selectedAccount.type === "asset" || selectedAccount.type === "expense"
+                        : null;
+                      const debitPlaceholder = debitIncreasesAccount === null
+                        ? "Choose account first"
+                        : debitIncreasesAccount
+                          ? "Increase amount"
+                          : "Decrease amount";
+                      const creditPlaceholder = debitIncreasesAccount === null
+                        ? "Choose account first"
+                        : debitIncreasesAccount
+                          ? "Decrease amount"
+                          : "Increase amount";
+                      return (
                         <div
                           key={index}
                           className="accounting-voucher-line"
@@ -1431,65 +1443,65 @@ export default function AccountingPage() {
                             </span>
                           )}
                         </div>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      className="erp-btn erp-btn--secondary"
-                      style={{ marginTop: "8px", alignSelf: "flex-start" }}
-                      onClick={addVoucherLine}
-                    >
-                      <PlusIcon size={13} /> Add line
-                    </button>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        marginTop: "10px",
-                        padding: "8px 12px",
-                        borderRadius: "6px",
-                        background: isVoucherBalanced ? "#f0fdf4" : "#fef2f2",
-                        color: isVoucherBalanced ? "#15803d" : "#b91c1c",
-                        fontSize: "12.5px",
-                        fontWeight: 600,
-                      }}
-                    >
-                      <span>
-                        {isVoucherBalanced
-                          ? "Amounts match"
-                          : `Amounts differ by ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
-                      </span>
-                    </div>
-                    {voucherBalanceError && <span className="erp-field-error-msg">{voucherBalanceError}</span>}
+                      );
+                    })}
                   </div>
 
-                  <div className="erp-field-group">
-                    <label>Description</label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      placeholder="e.g. Being payment made for water tanker supply..."
-                      value={voucherNarration}
-                      onChange={(e) => setVoucherNarration(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="modal-footer">
                   <button
                     type="button"
                     className="erp-btn erp-btn--secondary"
-                    onClick={() => { setShowVoucherModal(false); resetVoucherForm(); }}
-                    disabled={savingVoucher}
+                    style={{ marginTop: "8px", alignSelf: "flex-start" }}
+                    onClick={addVoucherLine}
                   >
-                    Cancel
+                    <PlusIcon size={13} /> Add line
                   </button>
-                  <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher}>
-                    {savingVoucher ? "Posting..." : "Post Balanced Voucher"}
-                  </Button>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      marginTop: "10px",
+                      padding: "8px 12px",
+                      borderRadius: "6px",
+                      background: isVoucherBalanced ? "#f0fdf4" : "#fef2f2",
+                      color: isVoucherBalanced ? "#15803d" : "#b91c1c",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>
+                      {isVoucherBalanced
+                        ? "Amounts match"
+                        : `Amounts differ by ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
+                    </span>
+                  </div>
+                  {voucherBalanceError && <span className="erp-field-error-msg">{voucherBalanceError}</span>}
                 </div>
+
+                <div className="erp-field-group">
+                  <label>Description</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="e.g. Being payment made for water tanker supply..."
+                    value={voucherNarration}
+                    onChange={(e) => setVoucherNarration(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--secondary"
+                  onClick={() => { setShowVoucherModal(false); resetVoucherForm(); }}
+                  disabled={savingVoucher}
+                >
+                  Cancel
+                </button>
+                <Button type="submit" className="erp-btn erp-btn--primary" disabled={savingVoucher}>
+                  {savingVoucher ? "Posting..." : "Post Balanced Voucher"}
+                </Button>
+              </div>
             </form>
           </div>
         </div>
