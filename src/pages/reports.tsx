@@ -565,6 +565,7 @@ export default function ReportsPage() {
         : data.lines as Record<string, unknown>[];
       columns = [
         { id: "customer", header: "Customer / Company", align: "left" },
+        { id: "openingBalance", header: "Opening Bal. (₹)", align: "right" },
         { id: "count", header: "Total Washes", align: "right" },
         { id: "turnover", header: "Total Turnover (₹)", align: "right" },
         { id: "paid", header: "Paid / Received (₹)", align: "right" },
@@ -572,6 +573,7 @@ export default function ReportsPage() {
       ];
       rows = customerRows.map((row) => [
         String(row.customerName || row.name || "-"),
+        `₹ ${Number(row.openingBalance || 0).toLocaleString("en-IN")}`,
         Number(row.count || 0),
         `₹ ${Number(row.turnover ?? row.totalAmount ?? row.amount ?? 0).toLocaleString("en-IN")}`,
         `₹ ${Number(row.paid ?? row.payments ?? 0).toLocaleString("en-IN")}`,
@@ -1569,6 +1571,7 @@ export default function ReportsPage() {
                     <thead>
                       <tr>
                         <th className="data-table__cell">CUSTOMER / COMPANY</th>
+                        <th className="data-table__cell data-table__cell--right">OPENING BAL.</th>
                         <th className="data-table__cell data-table__cell--right">WASH COUNT</th>
                         <th className="data-table__cell data-table__cell--right">TOTAL TURNOVER</th>
                         <th className="data-table__cell data-table__cell--right">COLLECTIONS</th>
@@ -1581,6 +1584,9 @@ export default function ReportsPage() {
                         <tr key={String(row.customerId || i)}>
                           <td className="data-table__cell">
                             <strong style={{ color: "#0f172a" }}>{String(row.customerName || row.name)}</strong>
+                          </td>
+                          <td className="data-table__cell data-table__cell--right">
+                            ₹ {Number(row.openingBalance || 0).toLocaleString("en-IN")}
                           </td>
                           <td className="data-table__cell data-table__cell--right">{Number(row.count || 0)}</td>
                           <td className="data-table__cell data-table__cell--right">
