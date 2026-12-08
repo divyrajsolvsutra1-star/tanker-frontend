@@ -368,7 +368,7 @@ export default function DashboardPage() {
         <KPICard
           title="Outstanding Balance"
           value={formatMoney(metrics.totalCustomerOutstanding)}
-          subtitle="Current total customer dues (all time)"
+          subtitle="Customer dues as of the selected date range end"
           icon={<AlertTriangleIcon size={22} color="#d97706" />}
           color="#d97706"
           href={reportHref("reports/customer-wise", {})}

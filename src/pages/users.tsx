@@ -52,8 +52,6 @@ export default function UsersPage() {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [employees, setEmployees] = useState<EmployeeAccountOption[]>([]);
   const [roles, setRoles] = useState<RolePermissionSet[]>([]);
-  // The built-in Owner / Admin role, reported by the API rather than hard-coded.
-  const [ownerRole, setOwnerRole] = useState<{ role: UserRole; name: string } | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserRole>("");
@@ -110,9 +108,8 @@ export default function UsersPage() {
         getRolePermissions(),
         getBusinessResource<EmployeeAccountOption>("employees", { limit: 100 }),
       ]);
-      setUsers(result.users);
+      setUsers(result.users.filter((item) => item.role !== "owner_admin"));
       setRoles(roleResult.roles);
-      setOwnerRole(roleResult.ownerRole ?? null);
       setEmployees(employeeResult.items);
       const assignableRoles = roleResult.roles.filter((item) => !isWorkerRole(item.role));
       setRole((current) =>
@@ -385,7 +382,6 @@ export default function UsersPage() {
   }
 
   const roleOptions: SelectOption[] = [
-    ...(ownerRole ? [{ value: ownerRole.role, label: ownerRole.name }] : []),
     ...roles
       .filter((item) => !isWorkerRole(item.role))
       .map((item) => ({ value: item.role, label: item.name })),
@@ -406,11 +402,8 @@ export default function UsersPage() {
   }, [employees, users]);
 
   const roleName = useCallback(
-    (roleId: UserRole) => {
-      if (ownerRole && roleId === ownerRole.role) return ownerRole.name;
-      return roles.find((item) => item.role === roleId)?.name ?? roleId;
-    },
-    [roles, ownerRole],
+    (roleId: UserRole) => roles.find((item) => item.role === roleId)?.name ?? roleId,
+    [roles],
   );
 
   // Filtered users
@@ -430,14 +423,11 @@ export default function UsersPage() {
   }, [users, search, roleName, roleFilter, statusFilter]);
 
   const roleFilterOptions = useMemo<SelectOption[]>(() => {
-    const availableRoles = ownerRole && !roles.some((item) => item.role === ownerRole.role)
-      ? [{ role: ownerRole.role, name: ownerRole.name }]
-      : roles;
     return [
       { value: "all", label: "All roles" },
-      ...availableRoles.map((item) => ({ value: item.role, label: item.name })),
+      ...roles.map((item) => ({ value: item.role, label: item.name })),
     ];
-  }, [ownerRole, roles]);
+  }, [roles]);
 
   // Summary stats
   const stats: StatItem[] = useMemo(() => {
