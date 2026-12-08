@@ -1928,7 +1928,6 @@ export default function WashEntriesPage() {
         description="Check-in tanker vehicles, assign washers, track live washing stage and print service receipts."
       />
 
-      <ErpStatsGrid stats={stats} />
       <ErpStatsGrid
         stats={stats}
         loading={loading}
