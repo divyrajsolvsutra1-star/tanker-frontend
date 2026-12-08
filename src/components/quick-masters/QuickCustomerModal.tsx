@@ -128,8 +128,8 @@ export default function QuickCustomerModal({
         gstNumber: gst || undefined,
         address: formData.address.trim() || undefined,
         openingBalance: Number(formData.openingBalance || 0),
-        creditLimit: Number(formData.creditLimit || 0),
-        creditPeriod: Number(formData.creditPeriod || 0),
+        creditLimit: formData.paymentTerms === "immediate" ? 0 : Number(formData.creditLimit || 0),
+        creditPeriod: formData.paymentTerms === "other" ? Number(formData.creditPeriod || 0) : 0,
         paymentTerms: formData.paymentTerms,
         status: formData.status,
       };
@@ -164,242 +164,250 @@ export default function QuickCustomerModal({
           </button>
         </div>
 
-          <form onSubmit={handleSubmit} noValidate>
-            <div className="modal-body quick-master-body">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="modal-body quick-master-body">
 
-              <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
-                {/* Segmented Customer Type Buttons (No ugly radio circles) */}
-                <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
-                  <label>
-                    Customer Classification <span className="erp-required-star">*</span>
-                  </label>
-                  <div className="quick-type-toggle-row">
-                    <button
-                      type="button"
-                      className={`quick-type-card ${formData.customerType === "company" ? "active" : ""}`}
-                      onClick={() => setFormData((p) => ({ ...p, customerType: "company" }))}
-                    >
-                      <BuildingIcon size={16} />
-                      <span>Company / Transporter</span>
-                      {formData.customerType === "company" && <CheckIcon size={14} className="quick-type-check" />}
-                    </button>
-                    <button
-                      type="button"
-                      className={`quick-type-card ${formData.customerType === "individual" ? "active" : ""}`}
-                      onClick={() => setFormData((p) => ({ ...p, customerType: "individual" }))}
-                    >
-                      <UserIcon size={16} />
-                      <span>Individual Owner / Driver</span>
-                      {formData.customerType === "individual" && <CheckIcon size={14} className="quick-type-check" />}
-                    </button>
-                  </div>
+            <div className="erp-form-grid" style={{ gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+              {/* Segmented Customer Type Buttons (No ugly radio circles) */}
+              <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                <label>
+                  Customer Classification <span className="erp-required-star">*</span>
+                </label>
+                <div className="quick-type-toggle-row">
+                  <button
+                    type="button"
+                    className={`quick-type-card ${formData.customerType === "company" ? "active" : ""}`}
+                    onClick={() => setFormData((p) => ({ ...p, customerType: "company" }))}
+                  >
+                    <BuildingIcon size={16} />
+                    <span>Company / Transporter</span>
+                    {formData.customerType === "company" && <CheckIcon size={14} className="quick-type-check" />}
+                  </button>
+                  <button
+                    type="button"
+                    className={`quick-type-card ${formData.customerType === "individual" ? "active" : ""}`}
+                    onClick={() => setFormData((p) => ({ ...p, customerType: "individual" }))}
+                  >
+                    <UserIcon size={16} />
+                    <span>Individual Owner / Driver</span>
+                    {formData.customerType === "individual" && <CheckIcon size={14} className="quick-type-check" />}
+                  </button>
                 </div>
+              </div>
 
-                  <div className={`erp-field-group ${fieldErrors.name ? "erp-field-group--error" : ""}`} style={{ gridColumn: "span 2" }}>
-                    <label>
-                      {formData.customerType === "company" ? "Company / Firm Name" : "Customer Full Name"}{" "}
-                      <span className="erp-required-star">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className={`erp-input ${fieldErrors.name ? "erp-input--error" : ""}`}
-                      placeholder={
-                        formData.customerType === "company"
-                          ? "e.g. Shree Ram Roadways Pvt Ltd"
-                          : "e.g. Ramesh Bhai Patel"
-                      }
-                      value={formData.name}
-                      onChange={(e) => {
-                        setFormData((p) => ({ ...p, name: e.target.value }));
-                        clearFieldError("name");
-                      }}
-                      autoFocus
-                    />
-                    {fieldErrors.name && <span className="erp-field-error-msg">{fieldErrors.name}</span>}
-                  </div>
+              <div className={`erp-field-group ${fieldErrors.name ? "erp-field-group--error" : ""}`} style={{ gridColumn: "span 2" }}>
+                <label>
+                  {formData.customerType === "company" ? "Company / Firm Name" : "Customer Full Name"}{" "}
+                  <span className="erp-required-star">*</span>
+                </label>
+                <input
+                  type="text"
+                  className={`erp-input ${fieldErrors.name ? "erp-input--error" : ""}`}
+                  placeholder={
+                    formData.customerType === "company"
+                      ? "e.g. Shree Ram Roadways Pvt Ltd"
+                      : "e.g. Ramesh Bhai Patel"
+                  }
+                  value={formData.name}
+                  onChange={(e) => {
+                    setFormData((p) => ({ ...p, name: e.target.value }));
+                    clearFieldError("name");
+                  }}
+                  autoFocus
+                />
+                {fieldErrors.name && <span className="erp-field-error-msg">{fieldErrors.name}</span>}
+              </div>
 
-                  {formData.customerType === "company" && (
-                    <div className="erp-field-group">
-                      <label>Business Owner Name</label>
-                      <input
-                        type="text"
-                        className="erp-input"
-                        placeholder="Name of the business owner"
-                        value={formData.ownerName}
-                        onChange={(e) => setFormData((p) => ({ ...p, ownerName: e.target.value }))}
-                      />
-                    </div>
+              {formData.customerType === "company" && (
+                <div className="erp-field-group">
+                  <label>Business Owner Name</label>
+                  <input
+                    type="text"
+                    className="erp-input"
+                    placeholder="Name of the business owner"
+                    value={formData.ownerName}
+                    onChange={(e) => setFormData((p) => ({ ...p, ownerName: e.target.value }))}
+                  />
+                </div>
+              )}
+
+              <div className="erp-field-group">
+                <label>
+                  {formData.customerType === "company" ? "Contact Person Name" : "Owner / Driver Name"}
+                </label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  placeholder={formData.customerType === "company" ? "Person we speak to at this company" : "Name of the vehicle owner or driver"}
+                  value={formData.contactPerson}
+                  onChange={(e) => setFormData((p) => ({ ...p, contactPerson: e.target.value }))}
+                />
+              </div>
+
+              <div className={`erp-field-group ${fieldErrors.mobileNumber ? "erp-field-group--error" : ""}`}>
+                <label>{formData.customerType === "company" ? "Contact Person Mobile (10 Digits)" : "Mobile Number (10 Digits)"}</label>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  className={`erp-input ${fieldErrors.mobileNumber ? "erp-input--error" : ""}`}
+                  placeholder="e.g. 9825012345"
+                  value={formData.mobileNumber}
+                  onChange={(e) => {
+                    const clean = e.target.value.replace(/\D/g, "");
+                    setFormData((p) => ({ ...p, mobileNumber: clean }));
+                    clearFieldError("mobileNumber");
+                  }}
+                />
+                {fieldErrors.mobileNumber && (
+                  <span className="erp-field-error-msg">{fieldErrors.mobileNumber}</span>
+                )}
+              </div>
+
+              <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
+                <label>Address</label>
+                <input
+                  type="text"
+                  className="erp-input"
+                  maxLength={500}
+                  placeholder="Billing / site address"
+                  value={formData.address}
+                  onChange={(e) => setFormData((p) => ({ ...p, address: e.target.value }))}
+                />
+              </div>
+
+              <div className={`erp-field-group ${fieldErrors.gstNumber ? "erp-field-group--error" : ""}`}>
+                <label>GSTIN Number (Optional)</label>
+                <input
+                  type="text"
+                  maxLength={15}
+                  className={`erp-input ${fieldErrors.gstNumber ? "erp-input--error" : ""}`}
+                  placeholder="e.g. 24ABCDE1234F1Z5"
+                  value={formData.gstNumber}
+                  onChange={(e) => {
+                    setFormData((p) => ({ ...p, gstNumber: e.target.value.toUpperCase() }));
+                    clearFieldError("gstNumber");
+                  }}
+                  style={{ textTransform: "uppercase" }}
+                />
+                {fieldErrors.gstNumber && <span className="erp-field-error-msg">{fieldErrors.gstNumber}</span>}
+              </div>
+
+              <div className="erp-field-group">
+                <label>Payment Terms</label>
+                <ErpSelect
+                  value={formData.paymentTerms}
+                  options={paymentTermsOptions}
+                  onChange={(val) => {
+                    setFormData((p) => ({
+                      ...p,
+                      paymentTerms: val,
+                      ...(val === "immediate" ? { creditLimit: 0, creditPeriod: 0 } : {}),
+                      ...(val !== "other" && val !== "immediate" ? { creditPeriod: 0 } : {}),
+                    }));
+                    clearFieldError("creditPeriod");
+                  }}
+                  showQuickAddButton={false}
+                />
+                {formData.paymentTerms === "immediate" && (
+                  <span style={{ color: "#64748b", fontSize: "11.5px", lineHeight: 1.4 }}>
+                    Immediate payment selected — credit is disabled for this customer.
+                  </span>
+                )}
+              </div>
+
+              {formData.paymentTerms === "other" && (
+                <div className={`erp-field-group ${fieldErrors.creditPeriod ? "erp-field-group--error" : ""}`}>
+                  <label htmlFor="quick-customer-credit-period">Credit Period (days) <span className="erp-required-star">*</span></label>
+                  <input
+                    id="quick-customer-credit-period"
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    className={`erp-input ${fieldErrors.creditPeriod ? "erp-input--error" : ""}`}
+                    placeholder="Enter number of credit days"
+                    value={formData.creditPeriod || ""}
+                    onChange={(e) => {
+                      setFormData((p) => ({ ...p, creditPeriod: Number(e.target.value) }));
+                      clearFieldError("creditPeriod");
+                    }}
+                  />
+                  {fieldErrors.creditPeriod && (
+                    <span className="erp-field-error-msg">{fieldErrors.creditPeriod}</span>
                   )}
+                </div>
+              )}
 
-                  <div className="erp-field-group">
-                    <label>
-                      {formData.customerType === "company" ? "Contact Person Name" : "Owner / Driver Name"}
-                    </label>
-                    <input
-                      type="text"
-                      className="erp-input"
-                      placeholder={formData.customerType === "company" ? "Person we speak to at this company" : "Name of the vehicle owner or driver"}
-                      value={formData.contactPerson}
-                      onChange={(e) => setFormData((p) => ({ ...p, contactPerson: e.target.value }))}
-                    />
-                  </div>
+              {formData.paymentTerms !== "immediate" && (
+                <div className="erp-field-group">
+                  <label>Credit Limit (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="erp-input"
+                    placeholder="Set a positive limit to allow credit"
+                    value={formData.creditLimit || ""}
+                    onChange={(e) => setFormData((p) => ({ ...p, creditLimit: Number(e.target.value) }))}
+                  />
+                  <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                    Credit limit usable within the selected payment term days. 0 blocks credit.
+                  </span>
+                </div>
+              )}
 
-                    <div className={`erp-field-group ${fieldErrors.mobileNumber ? "erp-field-group--error" : ""}`}>
-                      <label>{formData.customerType === "company" ? "Contact Person Mobile (10 Digits)" : "Mobile Number (10 Digits)"}</label>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={10}
-                        className={`erp-input ${fieldErrors.mobileNumber ? "erp-input--error" : ""}`}
-                        placeholder="e.g. 9825012345"
-                        value={formData.mobileNumber}
-                        onChange={(e) => {
-                          const clean = e.target.value.replace(/\D/g, "");
-                          setFormData((p) => ({ ...p, mobileNumber: clean }));
-                          clearFieldError("mobileNumber");
-                        }}
-                      />
-                      {fieldErrors.mobileNumber && (
-                        <span className="erp-field-error-msg">{fieldErrors.mobileNumber}</span>
-                      )}
-                    </div>
+              <div className="erp-field-group">
+                <label>Status</label>
+                <ErpSelect
+                  value={formData.status}
+                  options={statusOptions}
+                  onChange={(val) => setFormData((p) => ({ ...p, status: val }))}
+                  showQuickAddButton={false}
+                />
+              </div>
 
-                    <div className="erp-field-group" style={{ gridColumn: "span 2" }}>
-                      <label>Address</label>
-                      <input
-                        type="text"
-                        className="erp-input"
-                        maxLength={500}
-                        placeholder="Billing / site address"
-                        value={formData.address}
-                        onChange={(e) => setFormData((p) => ({ ...p, address: e.target.value }))}
-                      />
-                    </div>
-
-                      <div className={`erp-field-group ${fieldErrors.gstNumber ? "erp-field-group--error" : ""}`}>
-                        <label>GSTIN Number (Optional)</label>
-                        <input
-                          type="text"
-                          maxLength={15}
-                          className={`erp-input ${fieldErrors.gstNumber ? "erp-input--error" : ""}`}
-                          placeholder="e.g. 24ABCDE1234F1Z5"
-                          value={formData.gstNumber}
-                          onChange={(e) => {
-                            setFormData((p) => ({ ...p, gstNumber: e.target.value.toUpperCase() }));
-                            clearFieldError("gstNumber");
-                          }}
-                          style={{ textTransform: "uppercase" }}
-                        />
-                        {fieldErrors.gstNumber && <span className="erp-field-error-msg">{fieldErrors.gstNumber}</span>}
-                      </div>
-
-                      <div className="erp-field-group">
-                        <label>Payment Terms</label>
-                        <ErpSelect
-                          value={formData.paymentTerms}
-                          options={paymentTermsOptions}
-                          onChange={(val) => {
-                            setFormData((p) => ({
-                              ...p,
-                              paymentTerms: val,
-                              ...(val === "other" ? {} : { creditPeriod: 0 }),
-                            }));
-                            clearFieldError("creditPeriod");
-                          }}
-                          showQuickAddButton={false}
-                        />
-                      </div>
-
-                      {formData.paymentTerms === "other" && (
-                        <div className={`erp-field-group ${fieldErrors.creditPeriod ? "erp-field-group--error" : ""}`}>
-                          <label htmlFor="quick-customer-credit-period">Credit Period (days) <span className="erp-required-star">*</span></label>
-                          <input
-                            id="quick-customer-credit-period"
-                            type="number"
-                            min="1"
-                            step="1"
-                            required
-                            className={`erp-input ${fieldErrors.creditPeriod ? "erp-input--error" : ""}`}
-                            placeholder="Enter number of credit days"
-                            value={formData.creditPeriod || ""}
-                            onChange={(e) => {
-                              setFormData((p) => ({ ...p, creditPeriod: Number(e.target.value) }));
-                              clearFieldError("creditPeriod");
-                            }}
-                          />
-                          {fieldErrors.creditPeriod && (
-                            <span className="erp-field-error-msg">{fieldErrors.creditPeriod}</span>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="erp-field-group">
-                        <label>Credit Limit (₹)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          className="erp-input"
-                          placeholder="Set a positive limit to allow credit"
-                          value={formData.creditLimit || ""}
-                          onChange={(e) => setFormData((p) => ({ ...p, creditLimit: Number(e.target.value) }))}
-                        />
-                        <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
-                          A positive limit is required before this customer can use credit. 0 blocks credit.
-                        </span>
-                      </div>
-
-                      <div className="erp-field-group">
-                        <label>Status</label>
-                        <ErpSelect
-                          value={formData.status}
-                          options={statusOptions}
-                          onChange={(val) => setFormData((p) => ({ ...p, status: val }))}
-                          showQuickAddButton={false}
-                        />
-                      </div>
-
-                      <div className="erp-field-group">
-                        <label>Starting Amount Due (₹)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          className="erp-input"
-                          placeholder="Amount this customer already owes"
-                          value={formData.openingBalance || ""}
-                          onChange={(e) => setFormData((p) => ({ ...p, openingBalance: Number(e.target.value) }))}
-                        />
-                        <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
-                          Enter the unpaid amount from before you started using this system. Leave 0 if nothing is due.
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="modal-footer quick-master-footer">
-                    <span className="quick-modal-esc">
-                      <kbd>ESC</kbd> to cancel
-                    </span>
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={closeModal}
-                        disabled={submitting}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={submitting}
-                      >
-                        <CheckIcon size={14} />
-                        <span>{submitting ? "Saving Customer..." : "Save & Select Customer"}</span>
-                      </button>
-                    </div>
-                  </div>
-                </form>
+              <div className="erp-field-group">
+                <label>Starting Amount Due (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="erp-input"
+                  placeholder="Amount this customer already owes"
+                  value={formData.openingBalance || ""}
+                  onChange={(e) => setFormData((p) => ({ ...p, openingBalance: Number(e.target.value) }))}
+                />
+                <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                  Enter the unpaid amount from before you started using this system. Leave 0 if nothing is due.
+                </span>
               </div>
             </div>
-            );
+          </div>
+
+          <div className="modal-footer quick-master-footer">
+            <span className="quick-modal-esc">
+              <kbd>ESC</kbd> to cancel
+            </span>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeModal}
+                disabled={submitting}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting}
+              >
+                <CheckIcon size={14} />
+                <span>{submitting ? "Saving Customer..." : "Save & Select Customer"}</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }

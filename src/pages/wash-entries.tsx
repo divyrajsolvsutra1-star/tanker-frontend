@@ -261,10 +261,16 @@ export default function WashEntriesPage() {
   // Live credit position for the customer chosen in the form.
   const [creditStatus, setCreditStatus] = useState<{
     customerId: string;
+    creditAllowed?: boolean;
     creditLimit: number;
+    creditPeriod?: number;
+    effectiveCreditDays?: number;
+    paymentTerms?: string;
     outstanding: number;
     creditUsed: number;
     remaining: number | null;
+    overdueCount?: number;
+    overdueAmount?: number;
   } | null>(null);
   const [creditStatusError, setCreditStatusError] = useState<{
     customerId: string;
@@ -280,7 +286,18 @@ export default function WashEntriesPage() {
     const id = form.customerId ? String(form.customerId) : "";
     if (!id) return;
     let active = true;
-    apiRequest<{ creditLimit: number; outstanding: number; creditUsed: number; remaining: number | null }>(
+    apiRequest<{
+      creditAllowed?: boolean;
+      creditLimit: number;
+      creditPeriod?: number;
+      effectiveCreditDays?: number;
+      paymentTerms?: string;
+      outstanding: number;
+      creditUsed: number;
+      remaining: number | null;
+      overdueCount?: number;
+      overdueAmount?: number;
+    }>(
       `customers/${id}/credit-status`,
     )
       .then((d) => {
@@ -492,12 +509,17 @@ export default function WashEntriesPage() {
     (selectedCreditStatus?.outstanding ?? 0) + billingPreview.totalAmount;
   const projectedCreditUsed =
     (selectedCreditStatus?.creditUsed ?? 0) + billingPreview.totalAmount;
+  const isImmediatePaymentTerms = Boolean(
+    selectedCreditStatus &&
+    (selectedCreditStatus.creditAllowed === false || selectedCreditStatus.paymentTerms === "immediate"),
+  );
   const exceedsCreditLimit = Boolean(
     selectedCreditStatus &&
-    (selectedCreditStatus.creditLimit <= 0 ||
+    (isImmediatePaymentTerms ||
+      selectedCreditStatus.creditLimit <= 0 ||
       projectedCreditUsed > selectedCreditStatus.creditLimit),
   );
-  const projectedCreditRemaining = selectedCreditStatus && selectedCreditStatus.creditLimit > 0
+  const projectedCreditRemaining = selectedCreditStatus && !isImmediatePaymentTerms && selectedCreditStatus.creditLimit > 0
     ? Math.max(0, selectedCreditStatus.creditLimit - projectedCreditUsed)
     : null;
   const projectedCreditOverage = selectedCreditStatus
@@ -506,7 +528,7 @@ export default function WashEntriesPage() {
   const creditSubmissionBlocked = Boolean(
     !editingEntry &&
     form.paymentType === "credit" &&
-    (isCreditStatusLoading || selectedCreditStatusError || !selectedCreditStatus || exceedsCreditLimit),
+    (isCreditStatusLoading || selectedCreditStatusError || !selectedCreditStatus || isImmediatePaymentTerms || exceedsCreditLimit),
   );
   async function saveCreditLimit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -789,6 +811,13 @@ export default function WashEntriesPage() {
    * PATCH response does not, so the slip is built from it.
    */
   async function deliverAndPrint(row: Item) {
+    if (!isCertificateVerified(row)) {
+      toast.error("Verify the cleaning certificate before delivering this vehicle.");
+      if (canVerifyCertificate) {
+        openCertificateVerificationDialog(row);
+      }
+      return;
+    }
     // Opened first, while still inside the click, so it is not blocked.
     const slipWindow = openSlipWindow("thermal");
     const updated = await updateStatus(String(row._id), "delivered");
@@ -1703,58 +1732,17 @@ export default function WashEntriesPage() {
         const id = String(r._id);
         const st = String(r.status || "");
         const hasAssignedWasher = Array.isArray(r.employeeIds) && r.employeeIds.length > 0;
+        const certificateVerified = isCertificateVerified(r);
+        const canFinalizeVerification = canVerifyCertificateForStatus(r);
+        const showCertificateButton =
+          (canPrintReceipt || canVerifyCertificate) &&
+          ["washing", "completed", "delivered"].includes(st);
         const actionItems: RowActionItem[] = [];
-        if (canUpdateStatus && st === "washing") {
-          actionItems.push({
-            label: "Mark Completed",
-            title: "Mark the wash finished and ready for handover",
-            onClick: () => {
-              void updateStatus(id, "completed");
-            },
-          });
-        }
-        if (canUpdateStatus && !user?.employeeId && st === "completed") {
-          actionItems.push({
-            label: "Deliver & Print",
-            title: "Hand over the vehicle and print the thermal slip",
-            onClick: () => {
-              void deliverAndPrint(r);
-            },
-          });
-        }
         if (canPrintReceipt) {
           actionItems.push({
             label: "A4 print / WhatsApp",
             title: "Print, download or WhatsApp the A4 receipt",
             onClick: () => openShareDialog(r, "a4"),
-          });
-        }
-        if (
-          (canPrintReceipt || canVerifyCertificate) &&
-          ["washing", "completed", "delivered"].includes(st)
-        ) {
-          const certificateVerified = isCertificateVerified(r);
-          const canFinalizeVerification = canVerifyCertificateForStatus(r);
-          actionItems.push({
-            label: certificateVerified
-              ? "Cleaning Certificate"
-              : canVerifyCertificate
-                ? canFinalizeVerification
-                  ? "Verify Certificate"
-                  : "Certificate Checklist"
-                : "Certificate (verification required)",
-            title: certificateVerified
-              ? "Print, download or WhatsApp the verified cleaning certificate"
-              : canVerifyCertificate
-                ? canFinalizeVerification
-                  ? "Complete the checklist and verify before printing or downloading"
-                  : "Record checklist progress now; verification unlocks after the wash is completed"
-                : "A permitted user must verify this certificate before it can be printed or downloaded",
-            disabled: !certificateVerified && !canVerifyCertificate,
-            highlight: true,
-            onClick: () => certificateVerified
-              ? openShareDialog(r, "certificate")
-              : openCertificateVerificationDialog(r),
           });
         }
         if (canEditEntry && st !== "cancelled") {
@@ -1806,6 +1794,7 @@ export default function WashEntriesPage() {
               <button
                 type="button"
                 className="erp-action-btn erp-action-btn--edit"
+                style={{ whiteSpace: "nowrap" }}
                 title={
                   hasAssignedWasher
                     ? "Move this vehicle into the washing bay"
@@ -1820,6 +1809,78 @@ export default function WashEntriesPage() {
                 }}
               >
                 Start Wash
+              </button>
+            )}
+            {canUpdateStatus && st === "washing" && (
+              <button
+                type="button"
+                className="erp-action-btn erp-action-btn--password"
+                style={{ whiteSpace: "nowrap" }}
+                title="Mark the wash finished and ready for verification"
+                onClick={() => {
+                  void updateStatus(id, "completed");
+                }}
+              >
+                Mark Completed
+              </button>
+            )}
+            {showCertificateButton && (
+              <button
+                type="button"
+                className={`erp-action-btn ${certificateVerified ? "erp-action-btn--password" : "erp-action-btn--edit"}`}
+                style={{
+                  whiteSpace: "nowrap",
+                  ...(certificateVerified
+                    ? {}
+                    : canVerifyCertificate
+                      ? { background: "#fdf2f8", color: "#920364", borderColor: "#f5d0fe" }
+                      : { opacity: 0.65, cursor: "not-allowed" }),
+                }}
+                disabled={!certificateVerified && !canVerifyCertificate}
+                title={
+                  certificateVerified
+                    ? "Print, download or WhatsApp the verified cleaning certificate"
+                    : canVerifyCertificate
+                      ? canFinalizeVerification
+                        ? "Complete the checklist and verify before delivery"
+                        : "Record checklist progress now; verification unlocks after the wash is completed"
+                      : "A permitted user must verify this certificate before delivery"
+                }
+                onClick={() =>
+                  certificateVerified
+                    ? openShareDialog(r, "certificate")
+                    : openCertificateVerificationDialog(r)
+                }
+              >
+                {certificateVerified
+                  ? "Cleaning Certificate"
+                  : canVerifyCertificate
+                    ? canFinalizeVerification
+                      ? "Verify Certificate"
+                      : "Certificate Checklist"
+                    : "Certificate Unverified"}
+              </button>
+            )}
+            {canUpdateStatus && !user?.employeeId && st === "completed" && (
+              <button
+                type="button"
+                className="erp-action-btn erp-action-btn--edit"
+                style={{
+                  whiteSpace: "nowrap",
+                  ...(certificateVerified
+                    ? { background: "#920364", color: "#ffffff", borderColor: "#920364" }
+                    : { opacity: 0.6 }),
+                }}
+                title={
+                  certificateVerified
+                    ? "Hand over the vehicle and print the thermal slip"
+                    : "Verify the cleaning certificate first before delivering"
+                }
+                onClick={() => {
+                  void deliverAndPrint(r);
+                }}
+              >
+                Deliver &amp; Print
               </button>
             )}
           </ErpRowActions>
@@ -2460,9 +2521,7 @@ export default function WashEntriesPage() {
                 ]}
                 onChange={(val) => setForm((prev) => ({ ...prev, billingMode: val }))}
               />
-              <span className="erp-field-hint">
-                Choose GST or Non-GST separately for this wash. The customer&apos;s GSTIN is used only when GST is selected.
-              </span>
+
               {selectedBillMode === "gst" && (
                 <div className={`erp-field-group ${fieldErrors.gstRate ? "erp-field-group--error" : ""}`}>
                   <label>GST Rate (%) <span className="erp-required-star">*</span></label>
@@ -2545,9 +2604,7 @@ export default function WashEntriesPage() {
                     setForm((previous) => ({ ...previous, cargoName: event.target.value }))
                   }
                 />
-                <span className="erp-field-hint">
-                  Enter the cargo directly. It will appear under Cargo Details on the bill and print.
-                </span>
+
               </div>
             )}
 
@@ -2938,75 +2995,47 @@ export default function WashEntriesPage() {
                   </div>
                 ) : selectedCreditStatus ? (
                   <>
-                    <div className="wash-credit-status__summary">
-                      <span>
-                        Limit: <strong>{selectedCreditStatus.creditLimit > 0
-                          ? `₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")}`
-                          : "Not set"}</strong>
-                      </span>
-                      <span>
-                        Previous due: <strong>₹{Math.max(0, selectedCreditStatus.outstanding).toLocaleString("en-IN")}</strong>
-                      </span>
-                      <span>
-                        Credit used after this wash: <strong>₹{projectedCreditUsed.toLocaleString("en-IN")}</strong>
-                      </span>
-                      <span>
-                        Available after this wash: <strong>{projectedCreditRemaining === null
-                          ? "Not set"
-                          : `₹${projectedCreditRemaining.toLocaleString("en-IN")}`}</strong>
-                      </span>
-                      {selectedCreditStatus.outstanding < 0 && (
-                        <span>
-                          Advance: <strong>₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}</strong>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                        width: "100%",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <span
+                          className="erp-pill"
+                          style={{
+                            background: isImmediatePaymentTerms ? "#fef2f2" : "#ecfdf5",
+                            color: isImmediatePaymentTerms ? "#b91c1c" : "#065f46",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {isImmediatePaymentTerms
+                            ? "Immediate (No Credit)"
+                            : (selectedCreditStatus.effectiveCreditDays || 0) > 0
+                              ? `${selectedCreditStatus.effectiveCreditDays} Days Credit`
+                              : "Credit Enabled"}
                         </span>
-                      )}
-                    </div>
-                    {selectedCreditStatus.remaining === null && (
-                      <p className="wash-credit-status__message">
-                        Set a credit limit before registering this wash on credit.
-                      </p>
-                    )}
-                    {canUpdateCustomer && (
-                      creditLimitEditCustomerId === selectedCreditCustomerId ? (
-                        <form className="wash-credit-status__limit-form" onSubmit={saveCreditLimit}>
-                          <label htmlFor="wash-customer-credit-limit">Credit limit for this customer (₹)</label>
-                          <input
-                            id="wash-customer-credit-limit"
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            required
-                            autoFocus
-                            value={creditLimitDraft}
-                            onChange={(event) => setCreditLimitDraft(event.target.value)}
-                            className="erp-input"
-                          />
-                          <span className="erp-field-hint">
-                            New credit washes reduce the available limit. Payments do not restore it automatically; adjust the limit manually.
-                          </span>
-                          <div className="wash-credit-status__limit-actions">
-                            <Button
-                              type="submit"
-                              className="erp-btn erp-btn--primary"
-                              disabled={isSavingCreditLimit}
-                            >
-                              {isSavingCreditLimit ? "Saving…" : "Save limit"}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              className="erp-btn erp-btn--secondary"
-                              disabled={isSavingCreditLimit}
-                              onClick={() => setCreditLimitEditCustomerId(null)}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </form>
-                      ) : (
-                        <Button
+                        {!isImmediatePaymentTerms && (selectedCreditStatus.effectiveCreditDays || 0) > 0 && (() => {
+                          const due = new Date();
+                          due.setDate(due.getDate() + (selectedCreditStatus.effectiveCreditDays || 0));
+                          return (
+                            <span style={{ fontSize: "11.5px", color: "#475569" }}>
+                              Due by{" "}
+                              <strong style={{ color: "#0f172a" }}>
+                                {due.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
+                              </strong>
+                            </span>
+                          );
+                        })()}
+                      </div>
+                      {canUpdateCustomer && !isImmediatePaymentTerms && creditLimitEditCustomerId !== selectedCreditCustomerId && (
+                        <button
                           type="button"
-                          variant="secondary"
                           onClick={() => {
                             setCreditLimitDraft(
                               selectedCreditStatus.creditLimit > 0
@@ -3015,22 +3044,149 @@ export default function WashEntriesPage() {
                             );
                             setCreditLimitEditCustomerId(selectedCreditCustomerId);
                           }}
+                          style={{
+                            padding: "4px 10px",
+                            borderRadius: "6px",
+                            border: "1px solid #cbd5e1",
+                            background: "#ffffff",
+                            color: "#0f172a",
+                            fontSize: "11.5px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
                         >
-                          {selectedCreditStatus.creditLimit > 0 ? "Change credit limit" : "Set credit limit"}
-                        </Button>
-                      )
+                          {selectedCreditStatus.creditLimit > 0 ? "Edit limit" : "Set limit"}
+                        </button>
+                      )}
+                    </div>
+
+                    {!isImmediatePaymentTerms && (
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+                          gap: "8px",
+                          width: "100%",
+                          marginTop: "4px",
+                        }}
+                      >
+                        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "7px 9px" }}>
+                          <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: 600 }}>CREDIT LIMIT</div>
+                          <strong style={{ fontSize: "13px", color: "#0f172a" }}>
+                            {selectedCreditStatus.creditLimit > 0
+                              ? `₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")}`
+                              : "Not set"}
+                          </strong>
+                        </div>
+                        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "7px 9px" }}>
+                          <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: 600 }}>
+                            {selectedCreditStatus.outstanding < 0 ? "ADVANCE" : "PREVIOUS DUE"}
+                          </div>
+                          <strong style={{ fontSize: "13px", color: selectedCreditStatus.outstanding < 0 ? "#047857" : "#0f172a" }}>
+                            ₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}
+                          </strong>
+                        </div>
+                        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "7px 9px" }}>
+                          <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: 600 }}>CREDIT USED (AFTER)</div>
+                          <strong style={{ fontSize: "13px", color: exceedsCreditLimit ? "#b91c1c" : "#0f172a" }}>
+                            ₹{projectedCreditUsed.toLocaleString("en-IN")}
+                          </strong>
+                        </div>
+                        <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "7px 9px" }}>
+                          <div style={{ fontSize: "10.5px", color: "#64748b", fontWeight: 600 }}>AVAILABLE (AFTER)</div>
+                          <strong
+                            style={{
+                              fontSize: "13px",
+                              color: projectedCreditRemaining === null
+                                ? "#64748b"
+                                : exceedsCreditLimit
+                                  ? "#b91c1c"
+                                  : "#047857",
+                            }}
+                          >
+                            {projectedCreditRemaining === null
+                              ? "Not set"
+                              : `₹${projectedCreditRemaining.toLocaleString("en-IN")}`}
+                          </strong>
+                        </div>
+                      </div>
                     )}
-                    {!editingEntry && Number(form.savedRate) > 0 && selectedCreditStatus.remaining !== null && (
+
+                    {!isImmediatePaymentTerms && selectedCreditStatus.creditLimit > 0 && (() => {
+                      const pct = Math.min(100, Math.round((projectedCreditUsed / selectedCreditStatus.creditLimit) * 100));
+                      const barColor = exceedsCreditLimit ? "#dc2626" : pct >= 80 ? "#d97706" : "#059669";
+                      return (
+                        <div style={{ width: "100%", height: "5px", background: "#e2e8f0", borderRadius: "999px", overflow: "hidden" }}>
+                          <div style={{ width: `${pct}%`, height: "100%", background: barColor, transition: "width 0.2s ease" }} />
+                        </div>
+                      );
+                    })()}
+
+                    {isImmediatePaymentTerms ? (
+                      <p className="wash-credit-status__after wash-credit-status__after--over">
+                        This customer has Immediate payment terms, so credit is disabled. Choose Immediate payment or update Payment Terms on Customers.
+                      </p>
+                    ) : (
+                      <>
+                        {(selectedCreditStatus.overdueAmount || 0) > 0 && (
+                          <p className="wash-credit-status__after wash-credit-status__after--over">
+                            Overdue alert: ₹{(selectedCreditStatus.overdueAmount || 0).toLocaleString("en-IN")} across {selectedCreditStatus.overdueCount || 0} past-due credit bill{(selectedCreditStatus.overdueCount || 0) === 1 ? "" : "s"}.
+                          </p>
+                        )}
+                        {selectedCreditStatus.remaining === null && (
+                          <p className="wash-credit-status__message">
+                            Set a credit limit before registering this wash on credit.
+                          </p>
+                        )}
+                      </>
+                    )}
+                    {canUpdateCustomer && !isImmediatePaymentTerms && creditLimitEditCustomerId === selectedCreditCustomerId && (
+                      <form className="wash-credit-status__limit-form" onSubmit={saveCreditLimit}>
+                        <label htmlFor="wash-customer-credit-limit">Credit limit for this customer (₹)</label>
+                        <input
+                          id="wash-customer-credit-limit"
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          required
+                          autoFocus
+                          value={creditLimitDraft}
+                          onChange={(event) => setCreditLimitDraft(event.target.value)}
+                          className="erp-input"
+                        />
+                        <span className="erp-field-hint">
+                          Credit usage decreases automatically as customer payments are recorded in Customer Ledger.
+                        </span>
+                        <div className="wash-credit-status__limit-actions">
+                          <Button
+                            type="submit"
+                            className="erp-btn erp-btn--primary"
+                            disabled={isSavingCreditLimit}
+                          >
+                            {isSavingCreditLimit ? "Saving…" : "Save limit"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            className="erp-btn erp-btn--secondary"
+                            disabled={isSavingCreditLimit}
+                            onClick={() => setCreditLimitEditCustomerId(null)}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                    {!editingEntry && !isImmediatePaymentTerms && billingPreview.totalAmount > 0 && selectedCreditStatus.remaining !== null && (
                       <p
                         className={`wash-credit-status__after ${exceedsCreditLimit
                           ? "wash-credit-status__after--over"
                           : ""
                           }`}
                       >
-                        Total customer due after this wash will be ₹{projectedCreditOutstanding.toLocaleString("en-IN")}.
                         {exceedsCreditLimit
-                          ? ` Credit usage would exceed the limit by ₹${projectedCreditOverage.toLocaleString("en-IN")}. Increase the limit manually to use credit.`
-                          : ` ₹${projectedCreditRemaining?.toLocaleString("en-IN") ?? "0"} credit will remain. Existing due is separate; payments do not restore credit automatically.`}
+                          ? `Exceeds credit limit by ₹${projectedCreditOverage.toLocaleString("en-IN")}. Increase the limit or switch to Immediate payment.`
+                          : `Total due after wash: ₹${projectedCreditOutstanding.toLocaleString("en-IN")} · Payments in Customer Ledger automatically restore credit.`}
                       </p>
                     )}
                   </>

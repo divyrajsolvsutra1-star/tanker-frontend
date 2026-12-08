@@ -42,14 +42,6 @@ export default function CustomersPage() {
           validationMessage: "Enter a valid 15-character GSTIN.",
         },
         {
-          name: "creditLimit",
-          label: "Credit Limit (₹)",
-          type: "number",
-          min: 0,
-          placeholder: "Set a positive limit to allow credit",
-          helpText: "A positive limit is required before this customer can use credit. 0 blocks credit.",
-        },
-        {
           name: "ownerName",
           label: "Owner Name",
           placeholder: "Name of the business owner",
@@ -77,35 +69,50 @@ export default function CustomersPage() {
           label: "Payment Terms",
           required: true,
           options: [
-            { value: "immediate", label: "Immediate" },
-            { value: "15_days", label: "15 Days" },
-            { value: "30_days", label: "30 Days" },
-            { value: "other", label: "Other" },
+            { value: "immediate", label: "Immediate (No Credit)" },
+            { value: "15_days", label: "15 Days Credit" },
+            { value: "30_days", label: "30 Days Credit" },
+            { value: "other", label: "Other (Custom Days)" },
           ],
+          helpText: "Immediate requires payment on every wash (credit disabled). Select credit days to enable a credit limit.",
           updateValues: (value): Record<string, string | number> =>
-            value === "other" ? {} : { creditPeriod: 0 },
+          value === "immediate"
+          ? { creditLimit: 0, creditPeriod: 0 }
+          : value === "other"
+            ? {}
+            : { creditPeriod: 0 },
         },
-        {
+      {
           name: "creditPeriod",
-          label: "Credit Period (days)",
-          type: "number",
-          min: 1,
+    label: "Credit Period (days)",
+      type: "number",
+        min: 1,
           placeholder: "Enter the number of credit days",
-          helpText: "Set the custom number of days for Other payment terms.",
-          visibleWhen: (values) => values.paymentTerms === "other",
-          requiredWhen: (values) => values.paymentTerms === "other",
-          validate: (value, values) =>
-            values.paymentTerms === "other" && Number(value) < 1
-              ? "Enter at least 1 credit day for Other payment terms."
-              : undefined,
+              helpText: "Set the custom number of days before a credit wash becomes overdue.",
+                visibleWhen: (values) => values.paymentTerms === "other",
+                  requiredWhen: (values) => values.paymentTerms === "other",
+                    validate: (value, values) =>
+                      values.paymentTerms === "other" && Number(value) < 1
+                        ? "Enter at least 1 credit day for Other payment terms."
+                        : undefined,
         },
-        {
-          name: "status",
-          label: "Status",
-          options: [
-            { value: "active", label: "Active" },
-            { value: "inactive", label: "Inactive" },
-          ],
+{
+  name: "creditLimit",
+    label: "Credit Limit (₹)",
+      type: "number",
+        min: 0,
+          placeholder: "Set a positive limit to allow credit",
+            helpText: "Credit limit (₹) usable within the selected payment term days. 0 blocks credit.",
+              visibleWhen: (values) =>
+                Boolean(values.paymentTerms && values.paymentTerms !== "immediate"),
+        },
+{
+  name: "status",
+    label: "Status",
+      options: [
+        { value: "active", label: "Active" },
+        { value: "inactive", label: "Inactive" },
+      ],
         },
       ]}
     />
