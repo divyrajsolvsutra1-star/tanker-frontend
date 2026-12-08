@@ -20,7 +20,6 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
-import { filterWashAreaServices, isWashAreaService } from "@/lib/wash-area-services";
 import {
   exportToCsv,
   exportToExcel,
@@ -120,7 +119,7 @@ export default function WashAreasPage() {
         getBusinessResource<Entry>("wash-entries", { limit: 100 }),
       ]);
       setAreas("items" in areaRes ? areaRes.items : []);
-      setWashTypes(filterWashAreaServices("items" in typeRes ? typeRes.items : []));
+      setWashTypes("items" in typeRes ? typeRes.items : []);
       setPendingEntries("items" in entryRes ? entryRes.items : []);
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Could not load wash areas.");
@@ -180,9 +179,7 @@ export default function WashAreasPage() {
       status: area.status ?? "active",
     });
     setSelectedWashTypeIds(
-      (area.washTypeIds || [])
-        .filter(isWashAreaService)
-        .map((type) => String(type._id)),
+      (area.washTypeIds || []).map((type) => String(type._id)),
     );
     setFieldErrors({});
     setIsDrawerOpen(true);

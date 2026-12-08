@@ -456,14 +456,19 @@ export default function WashEntriesPage() {
     : 0;
   const projectedCreditOutstanding =
     (selectedCreditStatus?.outstanding ?? 0) + billingPreview.totalAmount;
+  const projectedCreditUsed = Math.max(0, projectedCreditOutstanding);
   const exceedsCreditLimit = Boolean(
     selectedCreditStatus &&
     (selectedCreditStatus.creditLimit <= 0 ||
       projectedCreditOutstanding > selectedCreditStatus.creditLimit),
   );
   const projectedCreditRemaining = selectedCreditStatus && selectedCreditStatus.creditLimit > 0
-    ? Math.max(0, selectedCreditStatus.creditLimit - Math.max(0, projectedCreditOutstanding))
+    ? Math.max(0, selectedCreditStatus.creditLimit - projectedCreditUsed)
     : null;
+  const projectedCreditOverage = selectedCreditStatus
+    ? Math.max(0, projectedCreditUsed - selectedCreditStatus.creditLimit)
+    : 0;
+  const creditAddedByWash = Math.max(0, projectedCreditUsed - creditUsed);
 
   async function saveCreditLimit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2362,6 +2367,12 @@ export default function WashEntriesPage() {
                     vehicleId: "",
                     billingMode: "non_gst",
                   }));
+                  if (form.paymentType === "credit" && canUpdateCustomer && val) {
+                    const customer = customers.find((item) => String(item._id) === val);
+                    const existingLimit = Number(customer?.creditLimit || 0);
+                    setCreditLimitDraft(existingLimit > 0 ? String(existingLimit) : "");
+                    setCreditLimitEditCustomerId(val);
+                  }
                   if (fieldErrors.customerId) {
                     setFieldErrors((prev) => {
                       const next = { ...prev };
@@ -2676,6 +2687,13 @@ export default function WashEntriesPage() {
                 options={paymentTypeOptions}
                 onChange={(val) => {
                   setForm((prev) => ({ ...prev, paymentType: val }));
+                  if (val === "credit" && !editingEntry && canUpdateCustomer && selectedCreditCustomerId) {
+                    const currentLimit = Number(
+                      selectedCreditStatus?.creditLimit ?? selectedCustomer?.creditLimit ?? 0,
+                    );
+                    setCreditLimitDraft(currentLimit > 0 ? String(currentLimit) : "");
+                    setCreditLimitEditCustomerId(selectedCreditCustomerId);
+                  }
                   if (fieldErrors.paymentType) {
                     setFieldErrors((prev) => {
                       const next = { ...prev };
@@ -2687,6 +2705,11 @@ export default function WashEntriesPage() {
               />
               {fieldErrors.paymentType && (
                 <span className="erp-field-error-msg">{fieldErrors.paymentType}</span>
+              )}
+              {form.paymentType === "credit" && !selectedCreditCustomerId && (
+                <span className="erp-field-hint">
+                  Select a customer first to set their credit limit.
+                </span>
               )}
             </div>
 
@@ -2868,27 +2891,41 @@ export default function WashEntriesPage() {
                         Advance available: ₹{Math.abs(selectedCreditStatus.outstanding).toLocaleString("en-IN")}.
                       </p>
                     ) : null}
+                    {form.paymentType === "credit" && !editingEntry && canUpdateCustomer && (
+                      <p className="wash-credit-status__message">
+                        Set or confirm this customer&apos;s limit below, then save it before registering the wash.
+                      </p>
+                    )}
                     {canUpdateCustomer && (
                       creditLimitEditCustomerId === selectedCreditCustomerId ? (
                         <form className="wash-credit-status__limit-form" onSubmit={saveCreditLimit}>
-                          <label htmlFor="wash-customer-credit-limit">Set credit limit (₹)</label>
+                          <label htmlFor="wash-customer-credit-limit">Credit limit for this customer (₹)</label>
                           <input
                             id="wash-customer-credit-limit"
                             type="number"
                             min="0.01"
                             step="0.01"
                             required
+                            autoFocus={form.paymentType === "credit"}
                             value={creditLimitDraft}
                             onChange={(event) => setCreditLimitDraft(event.target.value)}
                             className="erp-input"
                           />
+                          <span className="erp-field-hint">
+                            This limit is saved on the customer and applies to future credit washes too.
+                          </span>
                           <div className="wash-credit-status__limit-actions">
-                            <Button type="submit" disabled={isSavingCreditLimit}>
+                            <Button
+                              type="submit"
+                              className="erp-btn erp-btn--primary"
+                              disabled={isSavingCreditLimit}
+                            >
                               {isSavingCreditLimit ? "Saving…" : "Save limit"}
                             </Button>
                             <Button
                               type="button"
                               variant="secondary"
+                              className="erp-btn erp-btn--secondary"
                               disabled={isSavingCreditLimit}
                               onClick={() => setCreditLimitEditCustomerId(null)}
                             >
@@ -2920,13 +2957,15 @@ export default function WashEntriesPage() {
                             : ""
                           }`}
                       >
-                        After this wash: ₹{projectedCreditRemaining?.toLocaleString("en-IN") ?? "0"} remaining
+                        This wash uses ₹{creditAddedByWash.toLocaleString("en-IN")} of credit.
+                        After this wash: ₹{projectedCreditUsed.toLocaleString("en-IN")} used ·
+                        ₹{projectedCreditRemaining?.toLocaleString("en-IN") ?? "0"} remaining.
                         {exceedsCreditLimit &&
-                          " — limit exceeded; choose Immediate payment or increase the customer's limit."}
+                          ` This is ₹${projectedCreditOverage.toLocaleString("en-IN")} over the ₹${selectedCreditStatus.creditLimit.toLocaleString("en-IN")} limit, so this wash cannot be saved on credit. Choose Immediate payment or increase the limit.`}
                       </p>
                     ) : form.paymentType === "immediate" ? (
                       <p className="wash-credit-status__message">
-                        Immediate payment does not use this customer&apos;s credit limit.
+                        Immediate payment does not use this customer&apos;s credit limit. Choose Credit Line to use available credit.
                       </p>
                     ) : null}
                   </>
@@ -3014,16 +3053,18 @@ export default function WashEntriesPage() {
         customers={customers}
       />
 
-      <QuickWashAreaModal
-        isOpen={showWashAreaModal}
-        onClose={() => setShowWashAreaModal(false)}
-        initialWashTypeIds={form.washTypeId ? [String(form.washTypeId)] : []}
-        onSuccess={(created) => {
-          const newId = String(created._id || "");
-          setWashAreas((prev) => [created, ...prev.filter((a) => String(a._id) !== newId)]);
-          if (newId) setForm((prev) => ({ ...prev, washAreaId: newId }));
-        }}
-      />
+      {showWashAreaModal && (
+        <QuickWashAreaModal
+          isOpen
+          onClose={() => setShowWashAreaModal(false)}
+          initialWashTypeIds={form.washTypeId ? [String(form.washTypeId)] : []}
+          onSuccess={(created) => {
+            const newId = String(created._id || "");
+            setWashAreas((prev) => [created, ...prev.filter((a) => String(a._id) !== newId)]);
+            if (newId) setForm((prev) => ({ ...prev, washAreaId: newId }));
+          }}
+        />
+      )}
 
       <QuickWashTypeModal
         isOpen={showWashTypeModal}

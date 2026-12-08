@@ -27,7 +27,7 @@ type AccountItem = {
 };
 
 type JournalLine = {
-  accountId: { _id: string; code: string; name: string; type: string } | string;
+  accountId: { _id: string; code: string; name: string; type?: AccountItem["type"] } | string;
   debit: number;
   credit: number;
   description?: string;
@@ -37,6 +37,7 @@ type JournalItem = {
   _id: string;
   voucherNumber: string;
   voucherType: string;
+  referenceType?: string;
   date: string;
   narration?: string;
   status: string;
@@ -47,6 +48,69 @@ type JournalItem = {
 interface AccountingData {
   accounts: AccountItem[];
   journals: JournalItem[];
+}
+
+function formatAmount(value: number): string {
+  const amount = `₹ ${Math.abs(Math.round(value)).toLocaleString("en-IN")}`;
+  return value < 0 ? `− ${amount}` : amount;
+}
+
+function formatAccountBalance(value: number): string {
+  if (Math.abs(value) < 0.005) return "₹ 0";
+  return formatAmount(value);
+}
+
+function accountMeaning(type: AccountItem["type"]): string {
+  const meanings: Record<AccountItem["type"], string> = {
+    asset: "Money or items the business has",
+    liability: "Money the business must pay",
+    equity: "Owner's funds in the business",
+    income: "Money earned",
+    expense: "Money spent",
+  };
+  return meanings[type];
+}
+
+function getVoucherTypeLabel(
+  journal: Pick<JournalItem, "voucherType" | "referenceType">,
+): string {
+  const sourceLabels: Record<string, string> = {
+    LedgerPayment: "Customer payment received",
+    CustomerOpening: "Customer starting balance",
+    WashEntry: "Wash charge",
+    Expense: "Expense paid",
+    SalaryTransaction: "Salary paid",
+    CashBankTransaction: "Cash/bank transfer",
+  };
+  if (journal.referenceType && sourceLabels[journal.referenceType]) {
+    return sourceLabels[journal.referenceType];
+  }
+  const voucherLabels: Record<string, string> = {
+    receipt: "Money received",
+    payment: "Payment made",
+    contra: "Cash/bank transfer",
+    journal: "Manual entry",
+    expense: "Expense paid",
+    adjustment: "Correction",
+  };
+  return voucherLabels[journal.voucherType] ?? journal.voucherType;
+}
+
+function journalLineMeaning(line: JournalLine, accounts: AccountItem[]) {
+  const populatedAccount = typeof line.accountId === "object" ? line.accountId : null;
+  const accountId = populatedAccount?._id ?? String(line.accountId);
+  const account = accounts.find((item) => item._id === accountId);
+  const type = account?.type ?? populatedAccount?.type;
+  const isDebit = line.debit > 0;
+  const increasesOnDebit = type === "asset" || type === "expense";
+  const increased = type ? isDebit === increasesOnDebit : isDebit;
+  const amount = line.debit || line.credit;
+  return {
+    accountName: account?.name ?? populatedAccount?.name ?? "Account",
+    action: increased ? "increased" : "decreased",
+    amount: formatAmount(amount),
+    color: increased ? "#15803d" : "#b91c1c",
+  };
 }
 
 export default function AccountingPage() {
@@ -246,22 +310,54 @@ export default function AccountingPage() {
     return { debit, credit, balanced: Math.abs(debit - credit) < 0.001 };
   }, [journals]);
 
-  const money = (value: number) => `₹ ${Math.round(value).toLocaleString("en-IN")}`;
+  const balanceForCode = (code: string) => {
+    const account = accounts.find((item) => item.code === code);
+    return account ? balanceByAccount.get(account._id)?.closing ?? account.openingBalance ?? 0 : 0;
+  };
+  const customerBalance = balanceForCode("1101");
+  const cashBalance = balanceForCode("1001");
+  const bankBalance = balanceForCode("1201");
+  const customerBalanceText =
+    customerBalance > 0.005
+      ? `${formatAmount(customerBalance)} due`
+      : customerBalance < -0.005
+        ? `${formatAmount(Math.abs(customerBalance))} advance`
+        : "No amount due";
 
   const stats = [
-    { label: "TOTAL ACCOUNTS", value: accounts.length, color: "teal" as const },
-    { label: "ASSETS", value: money(typeTotals.asset), color: "active" as const },
-    { label: "LIABILITIES", value: money(typeTotals.liability), color: "default" as const },
-    { label: "INCOME", value: money(typeTotals.income), color: "active" as const },
-    { label: "EXPENSES", value: money(typeTotals.expense), color: "default" as const },
     {
-      label: ledgerTotals.balanced ? "BOOKS BALANCED" : "OUT OF BALANCE",
+      label: "CUSTOMER BALANCE",
+      value: customerBalanceText,
+      color: customerBalance > 0.005 ? ("danger" as const) : ("active" as const),
+    },
+    {
+      label: "CASH IN HAND",
+      value: formatAmount(cashBalance),
+      color: cashBalance < -0.005 ? ("danger" as const) : ("active" as const),
+    },
+    {
+      label: "BANK BALANCE",
+      value: bankBalance < -0.005 ? `${formatAmount(bankBalance)} (below zero)` : formatAmount(bankBalance),
+      color: bankBalance < -0.005 ? ("danger" as const) : ("blue" as const),
+    },
+    { label: "MONEY WE OWE", value: formatAmount(typeTotals.liability), color: "default" as const },
+    { label: "INCOME EARNED", value: formatAmount(typeTotals.income), color: "active" as const },
+    { label: "EXPENSES RECORDED", value: formatAmount(typeTotals.expense), color: "default" as const },
+    {
+      label: "ENTRY CHECK",
       value: ledgerTotals.balanced
-        ? money(ledgerTotals.debit)
-        : money(Math.abs(ledgerTotals.debit - ledgerTotals.credit)),
+        ? "Entries match"
+        : `Needs review: ${formatAmount(Math.abs(ledgerTotals.debit - ledgerTotals.credit))}`,
       color: ledgerTotals.balanced ? ("active" as const) : ("inactive" as const),
     },
   ];
+
+  const unusualBalances = accounts
+    .map((account) => ({
+      account,
+      closing: balanceByAccount.get(account._id)?.closing ?? 0,
+    }))
+    .filter(({ closing }) => closing < -0.005);
 
   // Filtered Accounts
   const filteredAccounts = useMemo(() => {
@@ -306,7 +402,7 @@ export default function AccountingPage() {
       const q = journalsSearch.toLowerCase().trim();
       return (
         j.voucherNumber.toLowerCase().includes(q) ||
-        j.voucherType.toLowerCase().includes(q) ||
+        getVoucherTypeLabel(j).toLowerCase().includes(q) ||
         (j.narration && j.narration.toLowerCase().includes(q)) ||
         (j.date && j.date.includes(q))
       );
@@ -432,7 +528,7 @@ export default function AccountingPage() {
   async function handleCreateVoucher(e: FormEvent) {
     e.preventDefault();
     const lineErrors: Record<number, { accountId?: string; amount?: string }> = {};
-    if (!voucherDate) setVoucherDateError("Voucher date is required.");
+    if (!voucherDate) setVoucherDateError("Date is required.");
     else setVoucherDateError("");
 
     const enteredLines = voucherLines
@@ -452,8 +548,8 @@ export default function AccountingPage() {
       if (isBlank) return;
       const errors: { accountId?: string; amount?: string } = {};
       if (!line.accountId) errors.accountId = "Select an account.";
-      if (debit <= 0 && credit <= 0) errors.amount = "Enter a debit or credit amount.";
-      if (debit > 0 && credit > 0) errors.amount = "Enter either debit or credit, not both.";
+      if (debit <= 0 && credit <= 0) errors.amount = "Enter an amount to increase or decrease this account.";
+      if (debit > 0 && credit > 0) errors.amount = "Enter an amount in only one field.";
       if (Object.keys(errors).length > 0) lineErrors[index] = errors;
       else completeLineIndexes.push(index);
     });
@@ -465,7 +561,7 @@ export default function AccountingPage() {
         if (!isBlank) continue;
         lineErrors[index] = {
           accountId: "Select an account.",
-          amount: "Enter a debit or credit amount.",
+          amount: "Enter an amount to increase or decrease this account.",
         };
         completeLineIndexes.push(index);
       }
@@ -473,19 +569,19 @@ export default function AccountingPage() {
     setVoucherLineErrors(lineErrors);
     if (!voucherDate || Object.keys(lineErrors).length > 0 || completeLineIndexes.length < 2) {
       if (Object.keys(lineErrors).length > 0) {
-        toast.error("Complete at least two voucher lines before saving.");
+        toast.error("Add at least two accounts with amounts before saving.");
       }
       return;
     }
     const lines = enteredLines;
     if (lines.some((line) => line.debit > 0 && line.credit > 0)) {
-      toast.error("A single line cannot carry both a debit and a credit.");
+      toast.error("For each account, enter an amount in only one field.");
       return;
     }
     if (!isVoucherBalanced) {
-      setVoucherBalanceError("Total debit and credit amounts must balance before saving.");
+      setVoucherBalanceError("The totals must match before saving.");
       toast.error(
-        `Voucher does not balance: debit ₹${voucherTotals.debit.toLocaleString("en-IN")} vs credit ₹${voucherTotals.credit.toLocaleString("en-IN")}.`,
+        `This entry does not balance. The amounts differ by ₹${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}.`,
       );
       return;
     }
@@ -504,12 +600,12 @@ export default function AccountingPage() {
         }),
       });
 
-      toast.success("Journal voucher posted successfully with balanced Dr/Cr entries.");
+      toast.success("Manual transaction recorded successfully.");
       setShowVoucherModal(false);
       resetVoucherForm();
       await loadData();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Failed to post journal voucher.");
+      toast.error(e instanceof ApiError ? e.message : "Failed to record the manual transaction.");
     } finally {
       setSavingVoucher(false);
     }
@@ -518,11 +614,11 @@ export default function AccountingPage() {
   // Export Accounts
   const handleExportAccountsCsv = (format: "csv" | "excel" = "csv") => {
     if (!filteredAccounts.length) return;
-    const headers = ["Account Code", "Account Name", "Account Type", "Opening Balance (₹)", "Status"];
+    const headers = ["Account Code", "Account Name", "What it means", "Starting Amount (₹)", "Status"];
     const rows = filteredAccounts.map((a) => [
       a.code,
       a.name,
-      a.type.toUpperCase(),
+      accountMeaning(a.type),
       `₹ ${Number(a.openingBalance || 0).toLocaleString("en-IN")}`,
       a.active ? "ACTIVE" : "INACTIVE",
     ]);
@@ -534,20 +630,20 @@ export default function AccountingPage() {
     const printCols: PrintColumn[] = [
       { id: "code", header: "Code", align: "left" },
       { id: "name", header: "Account Title", align: "left" },
-      { id: "type", header: "Type", align: "center" },
-      { id: "balance", header: "Opening Balance", align: "right" },
+      { id: "type", header: "What it means", align: "center" },
+      { id: "balance", header: "Starting Amount", align: "right" },
       { id: "status", header: "Status", align: "center" },
     ];
     const printRows = filteredAccounts.map((a) => [
       a.code,
       a.name,
-      a.type.toUpperCase(),
+      accountMeaning(a.type),
       `₹ ${Number(a.openingBalance || 0).toLocaleString("en-IN")}`,
       a.active ? "ACTIVE" : "INACTIVE",
     ]);
     printDataDocument({
-      title: "Chart of Accounts Master",
-      subtitle: "General Ledger Classification & Account Balances",
+      title: "Business Account Balances",
+      subtitle: "Starting amount and current amount for each account",
       metadata: {
         "Total Accounts": filteredAccounts.length,
         "Filtered By Type": accountsTypeFilter.toUpperCase(),
@@ -562,12 +658,12 @@ export default function AccountingPage() {
   // Export Journals
   const handleExportJournalsCsv = (format: "csv" | "excel" = "csv") => {
     if (!filteredJournals.length) return;
-    const headers = ["Voucher Number", "Voucher Type", "Date", "Narration", "Total Amount (₹)", "Status"];
+    const headers = ["Reference Number", "Transaction Type", "Date", "Description", "Transaction Amount (₹)", "Status"];
     const rows = filteredJournals.map((j) => {
       const totalAmt = j.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
       return [
         j.voucherNumber,
-        j.voucherType.toUpperCase(),
+        getVoucherTypeLabel(j),
         j.date ? new Date(j.date).toLocaleDateString("en-IN") : "-",
         j.narration || "-",
         `₹ ${Number(totalAmt).toLocaleString("en-IN")}`,
@@ -580,18 +676,18 @@ export default function AccountingPage() {
   const handleExportJournalsPdf = (action: "pdf" | "print" = "pdf") => {
     if (!filteredJournals.length) return;
     const printCols: PrintColumn[] = [
-      { id: "voucher", header: "Voucher Number", align: "left" },
-      { id: "type", header: "Type", align: "center" },
+      { id: "voucher", header: "Reference Number", align: "left" },
+      { id: "type", header: "Transaction Type", align: "center" },
       { id: "date", header: "Date", align: "center" },
-      { id: "narration", header: "Narration / Particulars", align: "left" },
-      { id: "amount", header: "Voucher Amount", align: "right" },
+      { id: "narration", header: "Description", align: "left" },
+      { id: "amount", header: "Transaction Amount", align: "right" },
       { id: "status", header: "Status", align: "center" },
     ];
     const printRows = filteredJournals.map((j) => {
       const totalAmt = j.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
       return [
         j.voucherNumber,
-        j.voucherType.toUpperCase(),
+        getVoucherTypeLabel(j),
         j.date ? new Date(j.date).toLocaleDateString("en-IN") : "-",
         j.narration || "-",
         `₹ ${Number(totalAmt).toLocaleString("en-IN")}`,
@@ -599,15 +695,17 @@ export default function AccountingPage() {
       ];
     });
     printDataDocument({
-      title: "Journal Day Book / General Ledger",
-      subtitle: "Chronological Balanced Double-Entry Audit Trail",
+      title: "Business Transactions",
+      subtitle: "Recorded transactions in date order",
       metadata: {
-        "Total Vouchers": filteredJournals.length,
-        "Type Filter": journalsTypeFilter.toUpperCase(),
+        "Total Transactions": filteredJournals.length,
+        "Type Filter": journalsTypeFilter === "all" ? "All transactions" : getVoucherTypeLabel({
+          voucherType: journalsTypeFilter,
+        }),
       },
       columns: printCols,
       rows: printRows,
-      summaryRows: [{ label: "Total Balanced Vouchers", value: filteredJournals.length }],
+      summaryRows: [{ label: "Total Transactions", value: filteredJournals.length }],
       action,
     });
   };
@@ -640,7 +738,7 @@ export default function AccountingPage() {
     },
     {
       id: "type",
-      header: "Type",
+      header: "Type / Meaning",
       cell: (r: AccountItem) => {
         const typeColors: Record<string, string> = {
           asset: "#920364",
@@ -650,58 +748,54 @@ export default function AccountingPage() {
           equity: "#4338ca",
         };
         return (
-          <span
+          <div
             style={{
-              display: "inline-block",
-              padding: "2px 8px",
-              borderRadius: "4px",
               fontSize: "11px",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              backgroundColor: "#f1f5f9",
-              color: typeColors[r.type] || "#334155",
+              lineHeight: 1.5,
             }}
           >
-            {r.type}
-          </span>
+            <strong style={{ color: typeColors[r.type] || "#334155" }}>{accountMeaning(r.type)}</strong>
+            <div style={{ color: "#64748b", textTransform: "capitalize" }}>{r.type}</div>
+          </div>
         );
       },
     },
     {
       id: "opening",
-      header: "Opening",
+      header: "Starting Amount",
       align: "right" as const,
       cell: (r: AccountItem) => (
         <span className="erp-cell-number" style={{ color: "#64748b" }}>
-          ₹ {Number(r.openingBalance || 0).toLocaleString("en-IN")}
+          {formatAccountBalance(Number(r.openingBalance || 0))}
         </span>
       ),
     },
     {
       id: "movement",
-      header: "Debit / Credit",
+      header: "Changes to This Amount",
       align: "right" as const,
       cell: (r: AccountItem) => {
         const m = balanceByAccount.get(r._id);
         if (!m || (m.debit === 0 && m.credit === 0)) {
           return <span style={{ color: "#64748b" }}>—</span>;
         }
+        const increased = r.type === "asset" || r.type === "expense" ? m.debit : m.credit;
+        const decreased = r.type === "asset" || r.type === "expense" ? m.credit : m.debit;
         return (
-          <span className="erp-cell-number" style={{ fontSize: "12px" }}>
-            <span style={{ color: "#b91c1c" }}>₹ {m.debit.toLocaleString("en-IN")}</span>
-            {" / "}
-            <span style={{ color: "#920364" }}>₹ {m.credit.toLocaleString("en-IN")}</span>
-          </span>
+          <div className="erp-cell-number" style={{ fontSize: "12px", lineHeight: 1.6 }}>
+            <div>Increased by: ₹ {increased.toLocaleString("en-IN")}</div>
+            <div>Decreased by: ₹ {decreased.toLocaleString("en-IN")}</div>
+          </div>
         );
       },
     },
     {
       id: "closing",
-      header: "Closing Balance",
+      header: "Current Amount",
       align: "right" as const,
       cell: (r: AccountItem) => (
         <span className="erp-cell-number" style={{ fontWeight: 700, color: "#0f172a" }}>
-          ₹ {Number(balanceByAccount.get(r._id)?.closing ?? r.openingBalance ?? 0).toLocaleString("en-IN")}
+          {formatAccountBalance(Number(balanceByAccount.get(r._id)?.closing ?? r.openingBalance ?? 0))}
         </span>
       ),
     },
@@ -743,7 +837,7 @@ export default function AccountingPage() {
   const journalColumns = [
     {
       id: "voucherNumber",
-      header: "Voucher #",
+      header: "Reference #",
       cell: (r: JournalItem) => (
         <strong style={{ color: "#920364", fontFamily: "monospace" }}>
           {r.voucherNumber}
@@ -755,7 +849,7 @@ export default function AccountingPage() {
       header: "Type",
       cell: (r: JournalItem) => (
         <span className="erp-pill erp-pill--vehicle" style={{ textTransform: "uppercase" }}>
-          {r.voucherType}
+          {getVoucherTypeLabel(r)}
         </span>
       ),
     },
@@ -766,13 +860,13 @@ export default function AccountingPage() {
     },
     {
       id: "narration",
-      header: "Narration / Particulars",
+      header: "What happened?",
       cell: (r: JournalItem) => (
         <div>
           <div style={{ color: "#0f172a", fontSize: "13px" }}>{r.narration || "—"}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
             {r.lines.map((l, idx) => {
-              const accName = typeof l.accountId === "object" && l.accountId ? l.accountId.name : "Account";
+              const change = journalLineMeaning(l, accounts);
               return (
                 <span
                   key={idx}
@@ -781,10 +875,11 @@ export default function AccountingPage() {
                     background: "#f1f5f9",
                     padding: "2px 6px",
                     borderRadius: "4px",
-                    color: l.debit > 0 ? "#b91c1c" : "#920364",
                   }}
+                  title={`${change.accountName} ${change.action}`}
                 >
-                  {l.debit > 0 ? `Dr ${accName}: ₹${l.debit}` : `Cr ${accName}: ₹${l.credit}`}
+                  <span style={{ color: "#334155" }}>{change.accountName}</span>{" "}
+                  <strong style={{ color: change.color }}>{change.action} by {change.amount}</strong>
                 </span>
               );
             })}
@@ -794,7 +889,7 @@ export default function AccountingPage() {
     },
     {
       id: "amount",
-      header: "Total Amount",
+      header: "Transaction Amount",
       align: "right" as const,
       cell: (r: JournalItem) => {
         const totalAmt = r.lines.reduce((sum, l) => sum + (l.debit || 0), 0);
@@ -840,11 +935,69 @@ export default function AccountingPage() {
   return (
     <div className="erp-module">
       <ErpPageHeader
-        title="Accounting & General Ledger Suite"
-        description="Double-entry chart of accounts, automated journal entries, voucher audit trails, and balanced books."
+        title="Business Accounts & Transactions"
+        description="See customer dues, cash and bank balances, income, expenses, and what each transaction changed."
       />
 
       <ErpStatsGrid stats={stats} />
+
+      <section
+        aria-label="Simple accounting guide"
+        style={{
+          margin: "14px 0 18px",
+          padding: "16px 18px",
+          border: "1px solid #cbd5e1",
+          borderLeft: "4px solid #920364",
+          borderRadius: "8px",
+          background: "#fff",
+          color: "#334155",
+          fontSize: "13px",
+          lineHeight: 1.6,
+        }}
+      >
+        <strong style={{ color: "#0f172a" }}>Simple summary guide</strong>
+        <div style={{ marginTop: "6px" }}>
+          <strong>Customer balance</strong> shows what customers owe (or any advance they have paid).
+          <strong> Cash in hand</strong> and <strong>Bank balance</strong> show amounts recorded in
+          the books. A negative bank amount means recorded payments are more than recorded deposits.
+        </div>
+        <div style={{ marginTop: "6px" }}>
+          <strong>Income earned</strong> is money earned from washes; <strong>Expenses recorded</strong>
+          are business costs. In the account list, “increased” or “decreased” tells how a transaction
+          changed each account.
+        </div>
+        <div style={{ marginTop: "6px", color: "#64748b" }}>
+          “Entries match” means each transaction has equal amounts recorded on both sides. It does not
+          guarantee the bank balance is positive or that the correct account was selected.
+        </div>
+      </section>
+
+      {unusualBalances.length > 0 && (
+        <section
+          aria-label="Balances to review"
+          style={{
+            marginBottom: "18px",
+            padding: "12px 16px",
+            border: "1px solid #fbbf24",
+            borderRadius: "8px",
+            background: "#fffbeb",
+            color: "#78350f",
+            fontSize: "13px",
+            lineHeight: 1.6,
+          }}
+        >
+          <strong>Balances to review:</strong>{" "}
+          {unusualBalances.map(({ account, closing }, index) => (
+            <span key={account._id}>
+              {index > 0 ? "; " : ""}
+              {account.name} is {formatAccountBalance(closing)}
+              {account.type === "asset"
+                ? " (below zero; check for an overdraft or missing deposits)"
+                : " (below zero; review the recorded entries)"}
+            </span>
+          ))}
+        </section>
+      )}
 
       {/* Tabs Switcher */}
       <div style={{ display: "flex", gap: "8px", borderBottom: "2px solid #e2e8f0", paddingBottom: "2px", marginBottom: "16px" }}>
@@ -865,7 +1018,7 @@ export default function AccountingPage() {
             gap: "8px",
           }}
         >
-          Chart of Accounts
+          Account Balances
           <span
             style={{
               backgroundColor: activeTab === "accounts" ? "#ccfbf1" : "#f1f5f9",
@@ -896,7 +1049,7 @@ export default function AccountingPage() {
             gap: "8px",
           }}
         >
-          Journal Day Book / Audit Trail
+          Transactions
           <span
             style={{
               backgroundColor: activeTab === "journals" ? "#ccfbf1" : "#f1f5f9",
@@ -957,11 +1110,11 @@ export default function AccountingPage() {
                   onChange={setAccountsTypeFilterDraft}
                   options={[
                     { value: "all", label: "All account types" },
-                    { value: "asset", label: "Asset" },
-                    { value: "liability", label: "Liability" },
-                    { value: "income", label: "Income" },
-                    { value: "expense", label: "Expense" },
-                    { value: "equity", label: "Equity" },
+                    { value: "asset", label: "Money/items business has" },
+                    { value: "liability", label: "Money business must pay" },
+                    { value: "income", label: "Money earned" },
+                    { value: "expense", label: "Money spent" },
+                    { value: "equity", label: "Owner's funds" },
                   ]}
                 />
               </div>
@@ -971,7 +1124,7 @@ export default function AccountingPage() {
           <div className="erp-card">
             <div className="erp-table-container">
               <DataTable
-                caption="Chart of Accounts"
+                caption="Account Balances"
                 columns={accountColumns}
                 loading={loading}
                 dateRange={{ from: accountsFrom, to: accountsTo }}
@@ -991,7 +1144,7 @@ export default function AccountingPage() {
           <ErpToolbar
             search={journalsSearch}
             onSearchChange={setJournalsSearch}
-            searchPlaceholder="Search voucher #, narration, or date..."
+            searchPlaceholder="Search reference number, description, or date..."
             onExportCsv={filteredJournals.length > 0 ? handleExportJournalsCsv : undefined}
             onExportPdf={filteredJournals.length > 0 ? () => handleExportJournalsPdf("pdf") : undefined}
             onExportExcel={filteredJournals.length > 0 ? () => handleExportJournalsCsv("excel") : undefined}
@@ -1002,7 +1155,7 @@ export default function AccountingPage() {
                   className="erp-btn erp-btn--primary"
                   onClick={() => setShowVoucherModal(true)}
                 >
-                  <PlusIcon size={14} /> New Journal Voucher
+                  <PlusIcon size={14} /> Record Manual Entry
                 </Button>
               ) : undefined
             }
@@ -1017,29 +1170,46 @@ export default function AccountingPage() {
             }}
             extraFilters={
               <div className="erp-toolbar-filter-control">
-                <label htmlFor="voucher-type-filter">Voucher type</label>
+                <label htmlFor="voucher-type-filter">Transaction type</label>
                 <ErpSelect
                   id="voucher-type-filter"
                   value={journalsTypeFilterDraft}
                   onChange={setJournalsTypeFilterDraft}
                   options={[
-                    { value: "all", label: "All voucher types" },
-                    { value: "receipt", label: "Receipt" },
-                    { value: "payment", label: "Payment" },
-                    { value: "contra", label: "Contra" },
-                    { value: "journal", label: "Journal" },
-                    { value: "expense", label: "Expense" },
-                    { value: "adjustment", label: "Adjustment" },
+                    { value: "all", label: "All transactions" },
+                    { value: "receipt", label: "Money received" },
+                    { value: "payment", label: "Payment made" },
+                    { value: "contra", label: "Cash/bank transfer" },
+                    { value: "journal", label: "Manual entry" },
+                    { value: "expense", label: "Expense paid" },
+                    { value: "adjustment", label: "Correction" },
                   ]}
                 />
               </div>
             }
           />
 
+          <div
+            role="note"
+            style={{
+              margin: "0 0 12px",
+              padding: "10px 14px",
+              border: "1px solid #bfdbfe",
+              borderRadius: "8px",
+              background: "#eff6ff",
+              color: "#1e3a8a",
+              fontSize: "13px",
+            }}
+          >
+            Customer se aayi payment yahan <strong>Customer payment received</strong> ke naam se
+            dikhegi. Search mein customer ka naam ya receipt number likhein; filter mein “Money
+            received” chunein.
+          </div>
+
           <div className="erp-card">
             <div className="erp-table-container">
               <DataTable
-                caption="Journal Day Book"
+                caption="Transactions"
                 columns={journalColumns}
                 loading={loading}
                 rows={filteredJournals}
@@ -1066,7 +1236,7 @@ export default function AccountingPage() {
             aria-modal="true"
           >
             <div className="modal-header">
-              <h3 className="modal-title">{editingAccount ? `Edit Account ${editingAccount.code}` : "Create General Ledger Account"}</h3>
+              <h3 className="modal-title">{editingAccount ? `Edit Account ${editingAccount.code}` : "Create Business Account"}</h3>
               <button
                 type="button"
                 className="modal-close"
@@ -1111,16 +1281,16 @@ export default function AccountingPage() {
                   {accountErrors.name && <span className="erp-field-error-msg">{accountErrors.name}</span>}
                 </div>
                 <div className="erp-field-group">
-                  <label>Account Classification Type*</label>
+                  <label>What kind of account is this?*</label>
                   <ErpSelect
                     value={newAccount.type}
                     disabled={Boolean(editingAccount)}
                     options={[
-                      { value: "asset", label: "Asset (Cash, Bank, Receivables, Equipment)" },
-                      { value: "liability", label: "Liability (Payables, Loans, Advance)" },
-                      { value: "equity", label: "Equity / Capital" },
-                      { value: "income", label: "Income / Revenue (Wash Sales)" },
-                      { value: "expense", label: "Expense (Diesel, Water, Maintenance)" },
+                      { value: "asset", label: "Money or items the business has" },
+                      { value: "liability", label: "Money the business must pay" },
+                      { value: "equity", label: "Owner's funds" },
+                      { value: "income", label: "Money earned" },
+                      { value: "expense", label: "Money spent" },
                     ]}
                     onChange={(val) => setNewAccount({ ...newAccount, type: val as AccountItem["type"] })}
                   />
@@ -1132,7 +1302,7 @@ export default function AccountingPage() {
                   )}
                 </div>
                 <div className="erp-field-group">
-                  <label>Opening Balance (₹)</label>
+                  <label>Starting Amount (₹)</label>
                   <input
                     type="number"
                     className="erp-input"
@@ -1141,7 +1311,7 @@ export default function AccountingPage() {
                     onChange={(e) => setNewAccount({ ...newAccount, openingBalance: e.target.value })}
                   />
                   <span style={{ fontSize: "11px", color: "#64748b" }}>
-                    Locked by the server once this account has posted entries.
+                    This amount can no longer be changed after transactions are recorded.
                   </span>
                 </div>
               </div>
@@ -1174,7 +1344,7 @@ export default function AccountingPage() {
             aria-modal="true"
           >
             <div className="modal-header">
-              <h3 className="modal-title">Record Double-Entry Journal Voucher</h3>
+              <h3 className="modal-title">Record a Manual Transaction</h3>
               <button
                 type="button"
                 className="modal-close"
@@ -1188,22 +1358,22 @@ export default function AccountingPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <div className="erp-two-col-grid">
                     <div className="erp-field-group">
-                      <label>Voucher Type*</label>
+                      <label>Transaction Type*</label>
                       <ErpSelect
                         value={voucherType}
                         options={[
-                          { value: "journal", label: "Journal Voucher (JV)" },
-                          { value: "receipt", label: "Receipt Voucher (RCV)" },
-                          { value: "payment", label: "Payment Voucher (PAY)" },
-                          { value: "contra", label: "Contra Entry (Cash/Bank)" },
-                          { value: "expense", label: "Expense Booking (EXP)" },
-                          { value: "adjustment", label: "Adjustment (ADJ)" },
+                          { value: "journal", label: "Manual adjustment" },
+                          { value: "receipt", label: "Money received" },
+                          { value: "payment", label: "Payment made" },
+                          { value: "contra", label: "Cash/bank transfer" },
+                          { value: "expense", label: "Expense" },
+                          { value: "adjustment", label: "Correction" },
                         ]}
                         onChange={setVoucherType}
                       />
                     </div>
                     <div className={`erp-field-group ${voucherDateError ? "erp-field-group--error" : ""}`}>
-                      <label>Voucher Date*</label>
+                      <label>Date*</label>
                       <input
                         type="date"
                         required
@@ -1219,14 +1389,29 @@ export default function AccountingPage() {
                   </div>
 
                   <div className="erp-field-group">
-                    <label>Voucher Lines*</label>
+                    <label>Accounts and amounts*</label>
                     <span style={{ fontSize: "11.5px", color: "#64748b", marginBottom: "6px" }}>
-                      Enter either a debit or a credit on each line. Total debits must equal total
-                      credits before the voucher can be posted.
+                      Add each affected account and enter either the amount to increase or decrease
+                      it. This entry can be saved only when its totals match.
                     </span>
 
                     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                      {voucherLines.map((line, index) => (
+                      {voucherLines.map((line, index) => {
+                        const selectedAccount = accounts.find((account) => account._id === line.accountId);
+                        const debitIncreasesAccount = selectedAccount
+                          ? selectedAccount.type === "asset" || selectedAccount.type === "expense"
+                          : null;
+                        const debitPlaceholder = debitIncreasesAccount === null
+                          ? "Choose account first"
+                          : debitIncreasesAccount
+                            ? "Increase amount"
+                            : "Decrease amount";
+                        const creditPlaceholder = debitIncreasesAccount === null
+                          ? "Choose account first"
+                          : debitIncreasesAccount
+                            ? "Decrease amount"
+                            : "Increase amount";
+                        return (
                         <div
                           key={index}
                           className="accounting-voucher-line"
@@ -1247,7 +1432,8 @@ export default function AccountingPage() {
                             type="number"
                             min="0"
                             className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
-                            placeholder="Debit"
+                            placeholder={debitPlaceholder}
+                            aria-label={`${debitPlaceholder} for ${selectedAccount?.name || "account"}`}
                             value={line.debit}
                             onChange={(e) => updateVoucherLine(index, { debit: e.target.value, credit: "" })}
                           />
@@ -1255,7 +1441,8 @@ export default function AccountingPage() {
                             type="number"
                             min="0"
                             className={`erp-input ${voucherLineErrors[index]?.amount ? "erp-input--error" : ""}`}
-                            placeholder="Credit"
+                            placeholder={creditPlaceholder}
+                            aria-label={`${creditPlaceholder} for ${selectedAccount?.name || "account"}`}
                             value={line.credit}
                             onChange={(e) => updateVoucherLine(index, { credit: e.target.value, debit: "" })}
                           />
@@ -1275,7 +1462,8 @@ export default function AccountingPage() {
                             </span>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <button
@@ -1300,19 +1488,17 @@ export default function AccountingPage() {
                         fontWeight: 600,
                       }}
                     >
-                      <span>Total Debit: ₹ {voucherTotals.debit.toLocaleString("en-IN")}</span>
-                      <span>Total Credit: ₹ {voucherTotals.credit.toLocaleString("en-IN")}</span>
                       <span>
                         {isVoucherBalanced
-                          ? "Balanced"
-                          : `Difference ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
+                          ? "Amounts match"
+                          : `Amounts differ by ₹ ${Math.abs(voucherTotals.debit - voucherTotals.credit).toLocaleString("en-IN")}`}
                       </span>
                     </div>
                     {voucherBalanceError && <span className="erp-field-error-msg">{voucherBalanceError}</span>}
                   </div>
 
                   <div className="erp-field-group">
-                    <label>Narration / Particulars</label>
+                    <label>Description</label>
                     <input
                       type="text"
                       className="erp-input"

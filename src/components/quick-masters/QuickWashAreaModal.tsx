@@ -5,7 +5,6 @@ import { CheckIcon, XIcon } from "@/components/common/Icons";
 import ErpMultiSelect from "@/components/common/ErpMultiSelect";
 import ErpSelect from "@/components/common/ErpSelect";
 import { toast } from "react-toastify";
-import { filterWashAreaServices } from "@/lib/wash-area-services";
 
 interface Props {
   isOpen: boolean;
@@ -38,26 +37,28 @@ export default function QuickWashAreaModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setName(initialName);
-    setCode("");
-    setStatus("active");
-    setWashTypeIds(initialWashTypeIds);
-    setFieldErrors({});
-
+    let active = true;
     getBusinessResource<{ _id: string; name: string; durationMinutes?: number }>("wash-types", {
       limit: 100,
     })
       .then((res) => {
-        const services = filterWashAreaServices("items" in res ? res.items : []);
+        if (!active) return;
+        const services = "items" in res ? res.items : [];
         setWashTypes(services);
         const serviceIds = new Set(services.map((type) => String(type._id)));
-        setWashTypeIds(initialWashTypeIds.filter((id) => serviceIds.has(String(id))));
+        setWashTypeIds((selectedIds) =>
+          selectedIds.filter((id) => serviceIds.has(String(id))),
+        );
       })
-      .catch(() => {});
+      .catch((error: unknown) => {
+        if (!active) return;
+        toast.error(error instanceof ApiError ? error.message : "Could not load wash types.");
+      });
 
-    // initialWashTypeIds is a fresh array each render, so it is compared by content.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialName, initialWashTypeIds.join(",")]);
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const handleClose = useCallback(() => {
     setFieldErrors({});

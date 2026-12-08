@@ -24,11 +24,21 @@ type Ledger = {
     reference: string;
     debit: number;
     credit: number;
+    settled?: number;
     balance: number;
     paymentId?: string;
     washEntryId?: string;
   }[];
-  pendingEntries?: { _id: string; entryNumber: string; savedRate: number; totalAmount?: number; outstanding: number; entryDate: string }[];
+  pendingEntries?: {
+    _id: string;
+    entryNumber: string;
+    savedRate: number;
+    totalAmount?: number;
+    outstanding: number;
+    entryDate: string;
+    dueDate?: string;
+    overdue?: boolean;
+  }[];
   advance?: number;
   outstanding?: number;
   creditLimit?: number;
@@ -42,10 +52,75 @@ type LedgerActionDialog =
 
 function formatRunningBalance(balance: number): string {
   const amount = Number(balance) || 0;
-  if (amount === 0) return "₹ 0";
-  const sign = amount > 0 ? "+" : "-";
-  const side = amount > 0 ? "Dr" : "Cr";
-  return `${sign} ₹ ${Math.abs(amount).toLocaleString("en-IN")} ${side}`;
+  if (amount === 0) return "₹ 0 — settled";
+  const formattedAmount = `₹ ${Math.abs(amount).toLocaleString("en-IN")}`;
+  return amount > 0 ? `− ${formattedAmount} due` : `+ ${formattedAmount} advance`;
+}
+
+function formatLedgerType(type: string): string {
+  if (type === "Opening Balance") return "Starting due";
+  if (type === "Wash Charge") return "Wash provided on credit";
+  if (type === "Immediate Wash (Paid at Counter)") return "Wash paid at counter";
+  return type;
+}
+
+function getLedgerColumnAmounts(line: {
+  type: string;
+  debit: number;
+  credit: number;
+  settled?: number;
+}) {
+  const startingBalance = line.type === "Opening Balance"
+    ? line.debit > 0
+      ? `₹ ${Number(line.debit).toLocaleString("en-IN")} due`
+      : line.credit > 0
+        ? `₹ ${Number(line.credit).toLocaleString("en-IN")} advance`
+        : "-"
+    : "-";
+  const counterPaid = line.type === "Immediate Wash (Paid at Counter)"
+    ? Number(line.settled || line.debit || line.credit || 0)
+    : Number(line.settled || 0);
+  return {
+    startingBalance,
+    washOnCredit: line.type === "Wash Charge" ? Number(line.debit || 0) : 0,
+    paymentReceived: line.type.startsWith("Payment (") ? Number(line.credit || 0) : 0,
+    paymentReversed: line.type.startsWith("Payment Reversal") ? Number(line.debit || 0) : 0,
+    counterPaid,
+  };
+}
+
+function getWashDueDetails(entryDate: string, dueDate?: string): string {
+  if (!dueDate) return "No due date set";
+  const entry = new Date(entryDate);
+  const due = new Date(dueDate);
+  if (!Number.isFinite(entry.getTime()) || !Number.isFinite(due.getTime())) return "Due date unavailable";
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const entryDay = Date.UTC(entry.getFullYear(), entry.getMonth(), entry.getDate());
+  const dueDay = Date.UTC(due.getFullYear(), due.getMonth(), due.getDate());
+  const today = new Date();
+  const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const termDays = Math.max(0, Math.round((dueDay - entryDay) / dayMs));
+  const remainingDays = Math.round((dueDay - todayDay) / dayMs);
+  const termLabel = termDays === 0
+    ? "Due on wash date"
+    : `${termDays}-day payment term`;
+  const dueStatus = remainingDays < 0
+    ? `Overdue by ${Math.abs(remainingDays)} day${Math.abs(remainingDays) === 1 ? "" : "s"}`
+    : remainingDays === 0
+      ? "Due today"
+      : `${remainingDays} day${remainingDays === 1 ? "" : "s"} left`;
+  return `${termLabel} · Due ${due.toLocaleDateString("en-IN")} · ${dueStatus}`;
+}
+
+function getCustomerPaymentTerm(ledger: Ledger): string {
+  const customDays = Number(ledger.creditPeriod || ledger.customer?.creditPeriod || 0);
+  if (customDays > 0) return `${customDays} days`;
+  const terms = String(ledger.customer?.paymentTerms || "");
+  if (terms === "15_days") return "15 days";
+  if (terms === "30_days") return "30 days";
+  if (terms === "immediate") return "Immediate";
+  return "Not set";
 }
 
 export default function LedgerPage() {
@@ -212,6 +287,10 @@ export default function LedgerPage() {
   }
 
   const ledgerLines = ledger?.lines;
+  const pendingEntryById = useMemo(
+    () => new Map((ledger?.pendingEntries || []).map((entry) => [entry._id, entry])),
+    [ledger?.pendingEntries],
+  );
   const filteredLines = useMemo(() => {
     if (!ledgerLines) return [];
     const q = statementSearch.toLowerCase().trim();
@@ -230,6 +309,7 @@ export default function LedgerPage() {
           (l.date && l.date.toLowerCase().includes(q)) ||
           String(l.debit).includes(q) ||
           String(l.credit).includes(q) ||
+          String(l.settled || "").includes(q) ||
           String(l.balance).includes(q);
         return matchesDate && matchesSearch;
       }
@@ -243,20 +323,38 @@ export default function LedgerPage() {
     const customerName = String(cust.name || "Customer");
     const columns: PrintColumn[] = [
       { id: "date", header: "Date", align: "left" },
-      { id: "type", header: "Transaction Type", align: "left" },
+      { id: "type", header: "What happened", align: "left" },
       { id: "reference", header: "Reference", align: "left" },
-      { id: "debit", header: "Debit (Charge)", align: "right" },
-      { id: "credit", header: "Credit (Payment)", align: "right" },
-      { id: "balance", header: "Balance (₹)", align: "right" },
+      { id: "startingBalance", header: "Starting balance", align: "right" },
+      { id: "debit", header: "Wash provided on credit", align: "right" },
+      { id: "credit", header: "Payment received", align: "right" },
+      { id: "paymentReversed", header: "Payment reversed", align: "right" },
+      { id: "paymentDue", header: "Payment term and due date", align: "left" },
+      { id: "settled", header: "Paid at Counter", align: "right" },
+      { id: "balance", header: "Balance after entry (− due, + advance)", align: "right" },
     ];
-    const rows = lines.map((l) => [
-      l.date ? new Date(l.date).toLocaleDateString("en-IN") : "-",
-      l.type,
-      l.reference,
-      l.debit > 0 ? `₹ ${Number(l.debit).toLocaleString("en-IN")}` : "-",
-      l.credit > 0 ? `₹ ${Number(l.credit).toLocaleString("en-IN")}` : "-",
-      formatRunningBalance(l.balance),
-    ]);
+    const rows = lines.map((l) => {
+      const pendingEntry = l.washEntryId ? pendingEntryById.get(l.washEntryId) : undefined;
+      const amounts = getLedgerColumnAmounts(l);
+      return [
+        l.date ? new Date(l.date).toLocaleDateString("en-IN") : "-",
+        formatLedgerType(l.type),
+        l.reference,
+        amounts.startingBalance,
+        amounts.washOnCredit > 0 ? `₹ ${amounts.washOnCredit.toLocaleString("en-IN")}` : "-",
+        amounts.paymentReceived > 0 ? `₹ ${amounts.paymentReceived.toLocaleString("en-IN")}` : "-",
+        amounts.paymentReversed > 0 ? `₹ ${amounts.paymentReversed.toLocaleString("en-IN")}` : "-",
+        l.type === "Immediate Wash (Paid at Counter)"
+          ? "Paid at counter"
+          : l.type === "Wash Charge"
+            ? pendingEntry
+              ? getWashDueDetails(pendingEntry.entryDate, pendingEntry.dueDate)
+              : "Paid"
+            : "-",
+        amounts.counterPaid > 0 ? `₹ ${amounts.counterPaid.toLocaleString("en-IN")}` : "-",
+        formatRunningBalance(l.balance),
+      ];
+    });
     const metadata = {
       "Customer / Company": customerName,
       "Contact Person": String(cust.contactPerson || cust.ownerName || "-"),
@@ -267,11 +365,11 @@ export default function LedgerPage() {
       "Credit Limit": `₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}`,
       "Credit Period": `${Number(ledger.creditPeriod || 0)} Days`,
       "Advance Balance": `₹ ${Number(ledger.advance || 0).toLocaleString("en-IN")}`,
-      "Total Outstanding": `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}`,
+      "Amount Still Due": `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}`,
     };
     const summaryRows = [
       { label: "Total Transactions", value: lines.length },
-      { label: "Current Outstanding Due", value: `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}` },
+      { label: "Amount Still Due", value: `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}` },
     ];
     return { customerName, columns, rows, metadata, summaryRows };
   }
@@ -338,23 +436,32 @@ export default function LedgerPage() {
     Number(ledger.creditLimit || 0) > 0 &&
     Number(ledger.outstanding || 0) > Number(ledger.creditLimit || 0)
   );
+  const overLimitAmount = isOverLimit && ledger
+    ? Number(ledger.outstanding || 0) - Number(ledger.creditLimit || 0)
+    : 0;
+  const openingBalance = Number(ledger?.customer?.openingBalance || 0);
 
   const stats = ledger
     ? [
       {
-        label: "OUTSTANDING BALANCE",
+        label: "CUSTOMER STILL OWES",
         value: `₹ ${Math.max(0, Number(ledger.outstanding || 0)).toLocaleString("en-IN")}`,
         color: isOverLimit ? ("inactive" as const) : ("teal" as const),
       },
       {
-        label: "CREDIT LIMIT",
+        label: "MAXIMUM CREDIT ALLOWED",
         value: `₹ ${Number(ledger.creditLimit || 0).toLocaleString("en-IN")}`,
         color: "blue" as const,
       },
       {
-        label: "ADVANCE BALANCE",
+        label: "EXTRA PAYMENT (ADVANCE)",
         value: `₹ ${Number(ledger.advance || 0).toLocaleString("en-IN")}`,
         color: "teal" as const,
+      },
+      {
+        label: "PAYMENT TERM",
+        value: getCustomerPaymentTerm(ledger),
+        color: "blue" as const,
       },
     ]
     : [
@@ -370,8 +477,8 @@ export default function LedgerPage() {
     },
     {
       id: "type",
-      header: "Transaction Type",
-      cell: (r: { type: string }) => <strong>{r.type}</strong>,
+      header: "What happened",
+      cell: (r: { type: string }) => <strong>{formatLedgerType(r.type)}</strong>,
     },
     {
       id: "reference",
@@ -379,34 +486,93 @@ export default function LedgerPage() {
       cell: (r: { reference: string }) => <span className="erp-cell-number">{r.reference}</span>,
     },
     {
-      id: "debit",
-      header: "Charge / Debit",
+      id: "startingBalance",
+      header: "Starting balance",
       align: "right" as const,
-      cell: (r: { debit: number }) => r.debit > 0 ? (
-        <span style={{ color: "#b91c1c", fontWeight: 600 }}>
-          ₹ {Number(r.debit).toLocaleString("en-IN")}
-        </span>
-      ) : "-",
+      cell: (r: { type: string; debit: number; credit: number }) => {
+        const value = getLedgerColumnAmounts(r).startingBalance;
+        return value !== "-" ? <span style={{ fontWeight: 600 }}>{value}</span> : "-";
+      },
+    },
+    {
+      id: "debit",
+      header: "Wash provided on credit",
+      align: "right" as const,
+      cell: (r: { type: string; debit: number; credit: number }) => {
+        const amount = getLedgerColumnAmounts(r).washOnCredit;
+        return amount > 0 ? (
+          <span style={{ color: "#b91c1c", fontWeight: 600 }}>
+            ₹ {amount.toLocaleString("en-IN")}
+          </span>
+        ) : "-";
+      },
     },
     {
       id: "credit",
-      header: "Payment / Credit",
+      header: "Payment received",
       align: "right" as const,
-      cell: (r: { credit: number }) => r.credit > 0 ? (
-        <span style={{ color: "#920364", fontWeight: 600 }}>
-          ₹ {Number(r.credit).toLocaleString("en-IN")}
-        </span>
-      ) : "-",
+      cell: (r: { type: string; debit: number; credit: number }) => {
+        const amount = getLedgerColumnAmounts(r).paymentReceived;
+        return amount > 0 ? (
+          <span style={{ color: "#920364", fontWeight: 600 }}>
+            ₹ {amount.toLocaleString("en-IN")}
+          </span>
+        ) : "-";
+      },
+    },
+    {
+      id: "paymentReversed",
+      header: "Payment reversed",
+      align: "right" as const,
+      cell: (r: { type: string; debit: number; credit: number }) => {
+        const amount = getLedgerColumnAmounts(r).paymentReversed;
+        return amount > 0 ? (
+          <span style={{ color: "#b91c1c", fontWeight: 600 }}>
+            ₹ {amount.toLocaleString("en-IN")}
+          </span>
+        ) : "-";
+      },
+    },
+    {
+      id: "paymentDue",
+      header: "Term and amount still due",
+      cell: (r: { type: string; washEntryId?: string }) => {
+        if (r.type === "Immediate Wash (Paid at Counter)") return "Paid at counter";
+        if (r.type !== "Wash Charge") return "-";
+        const pendingEntry = r.washEntryId ? pendingEntryById.get(r.washEntryId) : undefined;
+        if (!pendingEntry) return "Paid";
+        return (
+          <div style={{ fontSize: "12px", lineHeight: 1.5 }}>
+            <div>{getWashDueDetails(pendingEntry.entryDate, pendingEntry.dueDate)}</div>
+            <strong style={{ color: "#b91c1c" }}>
+              Still due: ₹ {Number(pendingEntry.outstanding).toLocaleString("en-IN")}
+            </strong>
+          </div>
+        );
+      },
+    },
+    {
+      id: "settled",
+      header: "Paid at Counter",
+      align: "right" as const,
+      cell: (r: { type: string; debit: number; credit: number; settled?: number }) => {
+        const amount = getLedgerColumnAmounts(r).counterPaid;
+        return amount > 0 ? (
+          <span style={{ color: "#15803d", fontWeight: 600 }}>
+            ₹ {amount.toLocaleString("en-IN")}
+          </span>
+        ) : "-";
+      },
     },
     {
       id: "balance",
-      header: "Running Balance",
+      header: "Balance after entry",
       align: "right" as const,
       cell: (r: { balance: number }) => (
         <span
           className="erp-cell-number"
-          style={{ color: r.balance < 0 ? "#920364" : "#0f172a", fontWeight: 700, whiteSpace: "nowrap" }}
-          title={r.balance < 0 ? "Credit balance / customer advance" : r.balance > 0 ? "Debit balance / customer due" : "Settled"}
+          style={{ color: r.balance > 0 ? "#b91c1c" : r.balance < 0 ? "#15803d" : "#0f172a", fontWeight: 700, whiteSpace: "nowrap" }}
+          title={r.balance < 0 ? "Extra payment received; customer has an advance" : r.balance > 0 ? "Amount still due from the customer" : "Nothing is due"}
         >
           {formatRunningBalance(r.balance)}
         </span>
@@ -453,8 +619,8 @@ export default function LedgerPage() {
           if (r.type === "Opening Balance") {
             setPendingLedgerAction({
               kind: "info",
-              title: "Opening balance is protected",
-              message: "Opening Balance belongs to the customer record and cannot be deleted from the ledger history.",
+              title: "Starting due is protected",
+              message: "The starting due belongs to the customer record and cannot be deleted from the transaction history.",
             });
           } else if (r.type?.startsWith("Payment Reversal")) {
             setPendingLedgerAction({
@@ -487,8 +653,8 @@ export default function LedgerPage() {
   return (
     <div className="erp-module">
       <ErpPageHeader
-        title="Customer Ledger & Outstanding Management"
-        description="Track credit limits, customer-wise wash debits, payments, advance unallocated funds and statements."
+        title="Customer Balance & Payments"
+        description="See how much a customer still owes, record money received, and check any extra payment."
         actions={
           ledger ? (
             <div style={{ display: "flex", gap: "8px" }}>
@@ -525,14 +691,14 @@ export default function LedgerPage() {
 
       {isOverLimit && (
         <div className="erp-alert erp-alert--error" role="alert" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <strong>Credit Limit Alert:</strong> This customer has exceeded their configured credit limit of ₹{Number(ledger?.creditLimit).toLocaleString("en-IN")}. Current outstanding is ₹{Number(ledger?.outstanding).toLocaleString("en-IN")}. New credit washes will require manager authorization.
+          <strong>Credit limit exceeded:</strong> Customer owes ₹{Number(ledger?.outstanding).toLocaleString("en-IN")}, which is ₹{overLimitAmount.toLocaleString("en-IN")} above the ₹{Number(ledger?.creditLimit).toLocaleString("en-IN")} limit. Reduce the due or increase the limit before adding another credit wash.
         </div>
       )}
 
       {/* Select Customer Box */}
       <div className="erp-card" style={{ padding: "20px" }}>
         <h3 style={{ fontSize: "16px", fontWeight: 700, margin: "0 0 12px", color: "#0f172a" }}>
-          Select Customer Account
+          Choose Customer
         </h3>
         <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ minWidth: 0, width: "100%", flex: "1 1 240px" }}>
@@ -561,7 +727,7 @@ export default function LedgerPage() {
 
         {loading && (
           <div className="erp-card" style={{ marginTop: "20px" }}>
-            <ErpTableSkeleton columns={6} rows={7} caption="Loading ledger statement" />
+            <ErpTableSkeleton columns={10} rows={7} caption="Loading ledger statement" />
           </div>
         )}
 
@@ -572,7 +738,7 @@ export default function LedgerPage() {
               <div className="erp-card" style={{ padding: "24px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "16px" }}>
                     <h3 style={{ fontSize: "17px", fontWeight: 700, margin: 0, color: "#0f172a" }}>
-                      Record Payment Collection
+                  Receive Customer Payment
                     </h3>
                     {Number(ledger.outstanding || 0) > 0 && (
                       <button
@@ -585,6 +751,9 @@ export default function LedgerPage() {
                       </button>
                     )}
                   </div>
+                  <p style={{ color: "#64748b", fontSize: "13px", margin: "0 0 16px" }}>
+                    A payment reduces the customer&apos;s total outstanding. If it is more than the due, the extra becomes an advance.
+                  </p>
                   <form onSubmit={receive} noValidate style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                     <div className={`erp-field-group ${paymentErrors.amount ? "erp-field-group--error" : ""}`}>
                       <label>Received Amount (₹)*</label>
@@ -654,7 +823,7 @@ export default function LedgerPage() {
                     )}
 
                     <Button type="submit" className="erp-btn erp-btn--primary" style={{ marginTop: "8px" }}>
-                      Save Payment & Post Journal
+                      Save Payment
                     </Button>
                   </form>
                 </div>
@@ -662,15 +831,19 @@ export default function LedgerPage() {
                 {/* Pending Washes for Allocation */}
                 <div className="erp-card" style={{ padding: "24px" }}>
                   <h3 style={{ fontSize: "17px", fontWeight: 700, margin: "0 0 8px", color: "#0f172a" }}>
-                    Allocate to Outstanding Washes
+                    Unpaid Credit Washes (Optional)
                   </h3>
                   <p style={{ color: "#64748b", fontSize: "13px", margin: "0 0 16px" }}>
-                    Allocate against specific washes or leave blank to record as advance balance.
+                    Use this only when the customer has unpaid credit wash bills. Enter how much of this payment settles each bill.
                   </p>
 
                   {(!ledger.pendingEntries || ledger.pendingEntries.length === 0) ? (
-                    <p style={{ color: "#059669", fontSize: "13px", fontWeight: 600 }}>
-                      No unpaid credit wash entries for this customer.
+                    <p style={{ color: "#334155", fontSize: "13px", lineHeight: 1.6 }}>
+                      <strong>No unpaid credit wash bills to link.</strong>{" "}
+                      {openingBalance > 0
+                        ? `This customer's starting due is ₹${openingBalance.toLocaleString("en-IN")}—an older/general amount owed, not a specific wash bill.`
+                        : "There is no individual unpaid wash bill for this customer."}{" "}
+                      Record the received amount on the left; it reduces the total outstanding. Only an amount received above the total due becomes an advance.
                     </p>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "260px", overflowY: "auto" }}>
@@ -692,7 +865,11 @@ export default function LedgerPage() {
                             <div>
                               <strong>#{pe.entryNumber}</strong>
                               <div style={{ color: "#64748b", fontSize: "12px" }}>
-                                Total: ₹{pe.totalAmount ?? pe.savedRate} | Due: <span style={{ color: "#b91c1c" }}>₹{pe.outstanding}</span>
+                                Wash amount: ₹{Number(pe.totalAmount ?? pe.savedRate).toLocaleString("en-IN")} | Still due:{" "}
+                                <span style={{ color: "#b91c1c" }}>₹{Number(pe.outstanding).toLocaleString("en-IN")}</span>
+                              </div>
+                              <div style={{ color: "#64748b", fontSize: "12px", marginTop: "3px" }}>
+                                {getWashDueDetails(pe.entryDate, pe.dueDate)}
                               </div>
                             </div>
                             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -748,8 +925,8 @@ export default function LedgerPage() {
                   />
 
                   <div className="erp-alert erp-alert--info" role="note" style={{ marginTop: "12px" }}>
-                    <strong>Balance guide:</strong> + / Dr means the customer owes this amount; - / Cr means customer advance.
-                    Counter-paid washes show equal debit and credit, so they do not change the running due.
+                    <strong>Balance guide:</strong> − means the customer still owes this amount. + means extra money was received and is kept as customer advance.
+                    Counter-paid washes appear once under “Paid at Counter” and do not change the amount still due.
                   </div>
 
                   <div className="erp-card" style={{ marginTop: "20px" }}>

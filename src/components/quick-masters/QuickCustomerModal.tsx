@@ -359,15 +359,18 @@ export default function QuickCustomerModal({
                       </div>
 
                       <div className="erp-field-group">
-                        <label>Opening Balance (₹)</label>
+                        <label>Starting Amount Due (₹)</label>
                         <input
                           type="number"
                           min="0"
                           className="erp-input"
-                          placeholder="0"
+                          placeholder="Amount this customer already owes"
                           value={formData.openingBalance || ""}
                           onChange={(e) => setFormData((p) => ({ ...p, openingBalance: Number(e.target.value) }))}
                         />
+                        <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                          Enter the unpaid amount from before you started using this system. Leave 0 if nothing is due.
+                        </span>
                       </div>
                     </div>
                   </div>

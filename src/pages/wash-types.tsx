@@ -297,8 +297,18 @@ export default function WashTypesPage() {
   const columns = [
     {
       id: "name",
-      header: "Wash Service Name",
+      header: "Wash Type / Service",
       cell: (r: WashType) => <strong style={{ color: "#0f172a" }}>{r.name}</strong>,
+    },
+    {
+      id: "duration",
+      header: "Wash Duration",
+      align: "center" as const,
+      cell: (r: WashType) => (
+        <span className="erp-pill erp-pill--company">
+          {Number(r.durationMinutes ?? 30)} min
+        </span>
+      ),
     },
     {
       id: "description",
@@ -393,9 +403,10 @@ export default function WashTypesPage() {
   }
   const handleExportCsv = (format: "csv" | "excel" = "csv") => {
     if (filteredWashTypes.length === 0) return;
-    const headers = ["Service Name", "Description", "Company Rates Configured", "Status"];
+    const headers = ["Wash Type / Service", "Duration (minutes)", "Description", "Company Rates Configured", "Status"];
     const rows = filteredWashTypes.map((w) => [
       w.name,
+      Number(w.durationMinutes ?? 30),
       w.description || "-",
       Array.isArray(w.rates) ? w.rates.length : 0,
       w.active ? "ACTIVE" : "INACTIVE",
@@ -406,13 +417,15 @@ export default function WashTypesPage() {
   const handleExportPdf = () => {
     if (filteredWashTypes.length === 0) return;
     const printCols: PrintColumn[] = [
-      { id: "name", header: "Service Name", align: "left" },
+      { id: "name", header: "Wash Type / Service", align: "left" },
+      { id: "duration", header: "Duration", align: "right" },
       { id: "desc", header: "Description / Specs", align: "left" },
       { id: "rates", header: "Company Rates Configured", align: "center" },
       { id: "status", header: "Status", align: "center" },
     ];
     const printRows = filteredWashTypes.map((w) => [
       w.name,
+      `${Number(w.durationMinutes ?? 30)} min`,
       w.description || "-",
       Array.isArray(w.rates) ? `${w.rates.length} Companies` : "0",
       w.active ? "ACTIVE" : "INACTIVE",

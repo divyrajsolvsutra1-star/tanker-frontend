@@ -1988,23 +1988,31 @@ main.app-layout {
 
 .wash-credit-status__limit-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
   gap: 8px;
+  width: 100%;
   max-width: 460px;
   margin-top: 12px;
 }
 
 .wash-credit-status__limit-form label {
-  grid-column: 1 / -1;
+  grid-column: 1;
   color: #334155;
   font-size: 11px;
   font-weight: 600;
 }
 
+.wash-credit-status__limit-form .erp-input,
+.wash-credit-status__limit-form .erp-field-hint,
+.wash-credit-status__limit-actions {
+  grid-column: 1;
+}
+
 .wash-credit-status__limit-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 

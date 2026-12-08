@@ -4,7 +4,7 @@ export default function CustomersPage() {
   return (
     <CrudModule
       title="Customers & Companies"
-      description="Manage company and individual customers, credit, terms and opening balances."
+      description="Manage customers, credit terms, and amounts already owed to your business."
       path="customers"
       module="customers"
       fields={[
@@ -66,10 +66,11 @@ export default function CustomersPage() {
         },
         {
           name: "openingBalance",
-          label: "Opening Balance (₹)",
+          label: "Starting Amount Due (₹)",
           type: "number",
           min: 0,
-          placeholder: "Amount already due before using this system",
+          placeholder: "Amount this customer already owes",
+          helpText: "Enter the unpaid amount from before you started using this system. Leave 0 if nothing is due.",
         },
         {
           name: "paymentTerms",
