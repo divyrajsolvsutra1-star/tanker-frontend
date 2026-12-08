@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter } from "next/router";
+import Link from "next/link";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
@@ -996,11 +997,12 @@ export default function ReportsPage() {
                       <th className="data-table__cell data-table__cell--right">TOTAL TURNOVER</th>
                       <th className="data-table__cell data-table__cell--right">COLLECTIONS</th>
                       <th className="data-table__cell data-table__cell--right">OUTSTANDING DUE</th>
+                      <th className="data-table__cell">DETAILS</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(displayItems as Record<string, unknown>[]).map((row, i) => (
-                      <tr key={i}>
+                      <tr key={String(row.customerId || i)}>
                         <td className="data-table__cell">
                           <strong style={{ color: "#0f172a" }}>{String(row.customerName || row.name)}</strong>
                         </td>
@@ -1021,6 +1023,19 @@ export default function ReportsPage() {
                           >
                             ₹ {Number(row.outstanding || 0).toLocaleString("en-IN")}
                           </span>
+                        </td>
+                        <td className="data-table__cell">
+                          {row.customerId ? (
+                            <Link
+                              href={`/ledger?customerId=${encodeURIComponent(String(row.customerId))}`}
+                              className="erp-btn erp-btn--secondary"
+                              style={{ padding: "5px 10px", fontSize: "12px", whiteSpace: "nowrap" }}
+                            >
+                              View vehicle-wise ledger
+                            </Link>
+                          ) : (
+                            <span style={{ color: "#64748b", fontSize: "12px" }}>Details unavailable</span>
+                          )}
                         </td>
                       </tr>
                     ))}
