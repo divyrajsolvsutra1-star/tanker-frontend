@@ -23,13 +23,11 @@ import {
   RolesIcon,
   AuditIcon,
   SettingsIcon,
-  BellIcon,
   PlusIcon,
   ArrowUpIcon,
   MenuIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ChevronDownIcon,
 } from "@/components/common/Icons";
 import {
   QuickCustomerModal,
@@ -443,15 +441,6 @@ export default function Layout({ children, title }: LayoutProps) {
               </button>
             )}
 
-            <button
-              type="button"
-              className="topbar-icon-btn"
-              title="Notifications"
-              aria-label="Notifications"
-            >
-              <BellIcon size={17} />
-            </button>
-
             <div className="topbar-user-pill">
               <div className="topbar-avatar">
                 {user.displayName?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "A"}
@@ -462,9 +451,6 @@ export default function Layout({ children, title }: LayoutProps) {
                 </span>
                 <span className="topbar-user-role">{formatRoleName(user.role)}</span>
               </div>
-              <span className="topbar-user-chevron" aria-hidden="true">
-                <ChevronDownIcon size={15} />
-              </span>
             </div>
 
             {can("auditLogs", "view") && (
