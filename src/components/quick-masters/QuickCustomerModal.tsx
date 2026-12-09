@@ -290,7 +290,13 @@ export default function QuickCustomerModal({
                   }}
                   style={{ textTransform: "uppercase" }}
                 />
-                {fieldErrors.gstNumber && <span className="erp-field-error-msg">{fieldErrors.gstNumber}</span>}
+                {fieldErrors.gstNumber ? (
+                  <span className="erp-field-error-msg">{fieldErrors.gstNumber}</span>
+                ) : (
+                  <span className="erp-field-hint">
+                    Optional — add only if this customer needs GST Tax Invoices.
+                  </span>
+                )}
               </div>
 
               <div className="erp-field-group">

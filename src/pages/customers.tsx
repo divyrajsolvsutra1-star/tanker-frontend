@@ -39,6 +39,7 @@ export default function CustomersPage() {
           maxLength: 15,
           pattern: "[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]",
           placeholder: "15-character GSTIN (optional)",
+          helpText: "Optional. Enter GSTIN only for customers who need GST Tax Invoices.",
           validationMessage: "Enter a valid 15-character GSTIN.",
         },
         {
