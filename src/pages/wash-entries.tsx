@@ -2554,7 +2554,6 @@ export default function WashEntriesPage() {
                     ...prev,
                     customerId: val,
                     vehicleId: "",
-                    billingMode: "non_gst",
                     billingMode: defaultBillModeForCustomer(val, customers),
                   }));
                   if (form.paymentType === "credit" && canUpdateCustomer && val) {
@@ -2583,13 +2582,8 @@ export default function WashEntriesPage() {
             <div className="erp-field-group">
               <label>Bill Type <span className="erp-required-star">*</span></label>
               <ErpSelect
-                disabled={!form.customerId || Boolean(editingEntry)}
                 disabled={!form.customerId || (!editingEntry && !selectedCustomerHasGstin) || Boolean(editingEntry)}
                 value={selectedBillMode}
-                options={[
-                  { value: "gst", label: "GST Tax Invoice" },
-                  { value: "non_gst", label: "Non-GST Bill" },
-                ]}
                 options={
                   selectedCustomerHasGstin || (editingEntry && selectedBillMode === "gst")
                     ? [
@@ -2663,7 +2657,6 @@ export default function WashEntriesPage() {
                     ...prev,
                     vehicleId: val,
                     customerId: prev.customerId || custId,
-                    billingMode: prev.customerId ? prev.billingMode : "non_gst",
                     billingMode: prev.customerId
                       ? prev.billingMode
                       : defaultBillModeForCustomer(custId, customers),
