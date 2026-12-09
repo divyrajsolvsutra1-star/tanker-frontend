@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
@@ -55,6 +55,8 @@ export default function SalaryPage() {
   const [bankAccounts, setBankAccounts] = useState<Record<string, unknown>[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [search, setSearch] = useState("");
   const [tableDateRange, setTableDateRange] = useState({ from: "", to: "" });
 
@@ -130,6 +132,7 @@ export default function SalaryPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
 
     const errors: Record<string, string> = {};
     if (!month) {
@@ -159,6 +162,8 @@ export default function SalaryPage() {
     }
 
     setFieldErrors({});
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
     try {
       await apiRequest("salary/transactions", {
         method: "POST",
@@ -181,6 +186,9 @@ export default function SalaryPage() {
       await load();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Could not record salary transaction.");
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
     }
   }
 
@@ -551,9 +559,14 @@ export default function SalaryPage() {
           )}
 
           <div>
-            <Button type="submit" className="erp-btn erp-btn--primary" style={{ width: "100%" }}>
-              Record Payment
-            </Button>
+              <Button
+                type="submit"
+                className="erp-btn erp-btn--primary"
+                style={{ width: "100%" }}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Processing..." : "Record Payment"}
+              </Button>
           </div>
         </form>
       </div>}

@@ -17,12 +17,23 @@ interface AutoRefreshOptions {
  * while the tab is visible. Polling pauses on hidden tabs so a background
  * tab does not keep hitting the API.
  */
+let lastSelfHandledAt = 0;
+
+/**
+ * Marks that the active view just reloaded its own data after saving, so the
+ * echoed DATA_CHANGED_EVENT from that same write does not reload twice.
+ */
+export function markDataChangeHandled() {
+  lastSelfHandledAt = Date.now();
+}
+
 export function useAutoRefresh(
   refresh: () => void | Promise<unknown>,
   { intervalMs = 60_000, onDataChange = true, onFocus = true, enabled = true }: AutoRefreshOptions = {},
 ) {
   // Held in a ref so changing callback identity does not resubscribe.
   const refreshRef = useRef(refresh);
+  const inFlightRef = useRef(false);
   useEffect(() => {
     refreshRef.current = refresh;
   }, [refresh]);
@@ -31,14 +42,23 @@ export function useAutoRefresh(
     if (!enabled || typeof window === "undefined") return;
 
     const run = () => {
-      void refreshRef.current();
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      Promise.resolve(refreshRef.current()).finally(() => {
+        inFlightRef.current = false;
+      });
+    };
+
+    const handleDataChange = () => {
+      if (Date.now() - lastSelfHandledAt < 500) return;
+      run();
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") run();
     };
 
-    if (onDataChange) window.addEventListener(DATA_CHANGED_EVENT, run);
+    if (onDataChange) window.addEventListener(DATA_CHANGED_EVENT, handleDataChange);
     if (onFocus) {
       window.addEventListener("focus", run);
       document.addEventListener("visibilitychange", handleVisibility);
@@ -52,7 +72,7 @@ export function useAutoRefresh(
     }
 
     return () => {
-      if (onDataChange) window.removeEventListener(DATA_CHANGED_EVENT, run);
+      if (onDataChange) window.removeEventListener(DATA_CHANGED_EVENT, handleDataChange);
       if (onFocus) {
         window.removeEventListener("focus", run);
         document.removeEventListener("visibilitychange", handleVisibility);

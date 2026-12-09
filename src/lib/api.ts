@@ -95,10 +95,11 @@ export async function apiRequest<T>(
     );
   }
 
-  // Any non-GET that succeeded changed server state; tell the app.
+  // Any non-GET that succeeded changed server state; tell the app on the next tick
+  // so the calling form handler can mark self-refreshes handled first.
   const method = (init?.method ?? "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD" && !path.startsWith("auth/")) {
-    announceDataChange(path);
+    setTimeout(() => announceDataChange(path), 0);
   }
 
   if (response.status === 204) return undefined as T;
@@ -261,22 +262,22 @@ export interface PaginatedResponse<T> {
 
 export async function getBusinessResource<T>(
   path: string,
-  params: Record<string,string|number|undefined> = {},
+  params: Record<string, string | number | undefined> = {},
 ) {
   const query = new URLSearchParams();
-  Object.entries(params).forEach(([key,value])=>{
-    if(value !== undefined && value !== "") query.set(key,String(value));
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") query.set(key, String(value));
   });
   const suffix = query.size ? `?${query.toString()}` : "";
-  return apiRequest<PaginatedResponse<T> | {items:T[]; [key:string]:unknown}>(`${path}${suffix}`);
+  return apiRequest<PaginatedResponse<T> | { items: T[];[key: string]: unknown }>(`${path}${suffix}`);
 }
 
-export function createBusinessResource<T>(path:string, body:Record<string,unknown>) {
-  return apiRequest<{item:T}>(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export function createBusinessResource<T>(path: string, body: Record<string, unknown>) {
+  return apiRequest<{ item: T }>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
-export function updateBusinessResource<T>(path:string, id:string, body:Record<string,unknown>) {
-  return apiRequest<{item:T}>(`${path}/${id}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export function updateBusinessResource<T>(path: string, id: string, body: Record<string, unknown>) {
+  return apiRequest<{ item: T }>(`${path}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 export function deleteBusinessResource(path: string, id: string) {
@@ -294,14 +295,14 @@ export type DashboardPeriod = "today" | "last30" | "month" | "year" | "all" | "c
 
 export interface DashboardSummary {
   period: DashboardPeriod;
-  todayWashEntries:number;
-  todayVehicles:number;
-  washTypeSummary:Record<string,number>;
-  statuses:{booked:number;washing:number;completed:number;delivered:number;cancelled:number};
-  todayCollections:number;
-  collectionByMethod:Record<string,number>;
-  totalCustomerOutstanding:number;
-  cashBalance:number;
+  todayWashEntries: number;
+  todayVehicles: number;
+  washTypeSummary: Record<string, number>;
+  statuses: { booked: number; washing: number; completed: number; delivered: number; cancelled: number };
+  todayCollections: number;
+  collectionByMethod: Record<string, number>;
+  totalCustomerOutstanding: number;
+  cashBalance: number;
   cashBalanceBreakdown?: {
     openingBalance: number;
     receipts: number;
@@ -309,26 +310,26 @@ export interface DashboardSummary {
     cashOutflows: number;
     cashToBank: number;
   };
-  bankBalances:{id:string;name:string;bankName:string;balance:number}[];
-  monthlyExpenses:number;
-  monthlyCollections:number;
-  periodCreditAmount?:number;
-  periodCreditCount?:number;
-  periodCreditVehicles?:number;
-  periodExpenses:number;
+  bankBalances: { id: string; name: string; bankName: string; balance: number }[];
+  monthlyExpenses: number;
+  monthlyCollections: number;
+  periodCreditAmount?: number;
+  periodCreditCount?: number;
+  periodCreditVehicles?: number;
+  periodExpenses: number;
   /** Washer leaderboard for the selected period, best first. */
-  topWashers?:{
-    employeeId:string;
-    name:string;
-    status:"active"|"inactive";
-    washes:number;
-    revenue:number;
+  topWashers?: {
+    employeeId: string;
+    name: string;
+    status: "active" | "inactive";
+    washes: number;
+    revenue: number;
   }[];
   /** Non-cancelled washes in the period with nobody assigned. */
-  unassignedWashes?:number;
-  expenseByCategory:{category:string;total:number}[];
-  trend:{label:string; collections:number; expenses:number}[];
-  alerts?:DashboardAlert[];
+  unassignedWashes?: number;
+  expenseByCategory: { category: string; total: number }[];
+  trend: { label: string; collections: number; expenses: number }[];
+  alerts?: DashboardAlert[];
 }
 
 export function getDashboardSummary(

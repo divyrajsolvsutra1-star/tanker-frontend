@@ -22,6 +22,7 @@ export interface DataTableProps<Row extends object> {
     label: string;
     onClick: () => void;
   };
+  onRowClick?: (row: Row) => void;
   dateRange?: ErpDateRangeValue;
   /** Set false for short fixed lists that should never paginate. */
   paginated?: boolean;
@@ -69,6 +70,7 @@ export default function DataTable<Row extends object>({
   emptyMessage = "No records found.",
   loading = false,
   emptyAction,
+  onRowClick,
   dateRange = EMPTY_DATE_RANGE,
   paginated = true,
   defaultPageSize = 10,
@@ -90,8 +92,8 @@ export default function DataTable<Row extends object>({
       const rowDate = getDateValue(row);
       return Boolean(
         rowDate &&
-          (!dateRange.from || rowDate >= dateRange.from) &&
-          (!dateRange.to || rowDate <= dateRange.to),
+        (!dateRange.from || rowDate >= dateRange.from) &&
+        (!dateRange.to || rowDate <= dateRange.to),
       );
     });
   }, [rows, dateRange.from, dateRange.to, hasDateFilter, isInvalidDateRange]);
@@ -195,19 +197,33 @@ export default function DataTable<Row extends object>({
               </tr>
             ) : (
               visibleRows.map((row) => (
-                <tr key={getRowKey(row)}>
-                  {columns.map((column) => (
-                    <td
-                      className={`data-table__cell data-table__cell--${column.align ?? "left"}`}
-                      key={column.id}
-                    >
-                      {column.cell(row)}
-                    </td>
-                  ))}
-                </tr>
-              ))
+                  <tr
+                    key={getRowKey(row)}
+                    onClick={
+                      onRowClick
+                        ? (event) => {
+                          const target = event.target as HTMLElement | null;
+                          if (target?.closest("button, a, input, select, textarea, label, .erp-action-menu")) {
+                            return;
+                          }
+                          onRowClick(row);
+                        }
+                        : undefined
+                    }
+                    style={onRowClick ? { cursor: "pointer" } : undefined}
+                  >
+                    {columns.map((column) => (
+                      <td
+                        className={`data-table__cell data-table__cell--${column.align ?? "left"}`}
+                        key={column.id}
+                      >
+                        {column.cell(row)}
+                      </td>
+                    ))}
+                  </tr>
+                  ))
             )}
-          </tbody>
+                </tbody>
         </table>
       </div>
 
@@ -241,9 +257,8 @@ export default function DataTable<Row extends object>({
                     <button
                       key={pageNumber}
                       type="button"
-                      className={`data-table-pagination__btn ${
-                        pageNumber === currentPage ? "data-table-pagination__btn--active" : ""
-                      }`}
+                      className={`data-table-pagination__btn ${pageNumber === currentPage ? "data-table-pagination__btn--active" : ""
+                        }`}
                       aria-current={pageNumber === currentPage ? "page" : undefined}
                       onClick={() => setPage(pageNumber)}
                     >

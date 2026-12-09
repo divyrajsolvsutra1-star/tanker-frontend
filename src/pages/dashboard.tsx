@@ -462,6 +462,20 @@ export default function DashboardPage() {
               />
             </div>
           </div>
+          <div style={{ borderTop: "1px solid #e2e8f0", marginTop: "14px", paddingTop: "12px" }}>
+            <h4 style={{ margin: "0 0 4px", fontSize: "13px", fontWeight: 700, color: "#0f172a" }}>
+              Pending Receivables (To Collect)
+            </h4>
+            <p style={{ margin: "0 0 8px", fontSize: "11.5px", color: "#475569" }}>
+              Total unpaid customer dues left to collect across all credit &amp; opening balances.
+            </p>
+            <BalanceItem
+              label="Total Customer Dues "
+              amount={metrics.totalCustomerOutstanding || 0}
+              icon={<AlertTriangleIcon size={18} color="#d97706" />}
+              href="/ledger"
+            />
+          </div>
         </div>
       </div>
 

@@ -1580,8 +1580,10 @@ main.app-layout {
 
 .erp-table-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .erp-action-menu {
@@ -1591,8 +1593,8 @@ main.app-layout {
 
 .erp-action-menu__trigger {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   place-items: center;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
@@ -1670,10 +1672,15 @@ main.app-layout {
 }
 
 .erp-action-btn {
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   transition: all 0.15s ease;
   border: 1px solid transparent;
@@ -1681,8 +1688,8 @@ main.app-layout {
 
 .erp-action-btn--icon {
   display: inline-flex;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   align-items: center;
   justify-content: center;
@@ -4833,7 +4840,7 @@ textarea.erp-input,
   flex-shrink: 0;
 }
 
-.slip-share-option > span {
+.slip-share-option>span {
   display: flex;
   flex-direction: column;
   gap: 2px;

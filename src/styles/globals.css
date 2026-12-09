@@ -2446,3 +2446,15 @@ main.app-layout {
     margin-top: 32px;
   }
 }
+
+@media (max-width: 1440px) {
+  .data-table th {
+    padding: 10px 10px;
+    font-size: 12px;
+  }
+
+  .data-table__cell {
+    padding: 10px 10px;
+    font-size: 12.5px;
+  }
+}

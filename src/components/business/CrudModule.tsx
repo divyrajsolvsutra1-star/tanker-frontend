@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Button from "@/components/common/Button";
 import DataTable from "@/components/common/DataTable";
@@ -23,7 +23,7 @@ import {
   printRecordDocument,
   PrintColumn,
 } from "@/lib/export-utils";
-import { useAutoRefresh } from "@/lib/use-auto-refresh";
+import { markDataChangeHandled, useAutoRefresh } from "@/lib/use-auto-refresh";
 import {
   ApiError,
   createBusinessResource,
@@ -117,6 +117,7 @@ export default function CrudModule({
   const [loading, setLoading] = useState(true);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [manuallyEditedFields, setManuallyEditedFields] = useState<Record<string, boolean>>({});
@@ -342,6 +343,7 @@ export default function CrudModule({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmittingRef.current) return;
 
     // Required + format validation (client-side)
     const errors: Record<string, string> = {};
@@ -372,6 +374,7 @@ export default function CrudModule({
     }
 
     setFieldErrors({});
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     let recordSaved = false;
     try {
@@ -398,6 +401,7 @@ export default function CrudModule({
         successMessage ?? (editing ? "Record updated successfully." : "Record created successfully."),
       );
       handleCloseDrawer();
+      markDataChangeHandled();
       await load();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -419,6 +423,7 @@ export default function CrudModule({
         );
       }
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -427,6 +432,7 @@ export default function CrudModule({
     try {
       await deleteBusinessResource(path, id);
       toast.success("Record deleted permanently.");
+      markDataChangeHandled();
       await load();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Could not delete record.");
@@ -671,9 +677,9 @@ export default function CrudModule({
             emptyAction={
               canCreate && items.length === 0 && activeTab === "all" && !search
                 ? {
-                    label: `Add ${title.replace(/s\b|&.*/g, "").trim()}`,
-                    onClick: handleOpenCreate,
-                  }
+                  label: `Add ${title.replace(/s\b|&.*/g, "").trim()}`,
+                  onClick: handleOpenCreate,
+                }
                 : undefined
             }
           />
@@ -691,137 +697,137 @@ export default function CrudModule({
         title={editing ? `Edit ${title}` : `Add New ${title.replace(/s\b|&.*/g, "").trim()}`}
         subtitle="Fill out the details below to save the record in the system."
       >
-          <form className="erp-drawer-form" onSubmit={submit} noValidate>
-            <div className="erp-form-grid">
-              {fields.map((field) => {
-                if (field.visibleWhen && !field.visibleWhen(form)) return null;
-                const hasErr = Boolean(fieldErrors[field.name]);
-                const isRequired =
-                  field.required || field.requiredWhen?.(form, editing) || false;
-                return (
-                  <div
-                    key={field.name}
-                    className={`erp-field-group ${hasErr ? "erp-field-group--error" : ""} ${field.name === "address" || field.name === "notes" ? "erp-field-group--full" : ""
-                      }`}
-                  >
-                    <label htmlFor={`erp-input-${field.name}`}>
-                      {field.label}
-                      {isRequired && <span className="erp-required-star">*</span>}
-                    </label>
+        <form className="erp-drawer-form" onSubmit={submit} noValidate>
+          <div className="erp-form-grid">
+            {fields.map((field) => {
+              if (field.visibleWhen && !field.visibleWhen(form)) return null;
+              const hasErr = Boolean(fieldErrors[field.name]);
+              const isRequired =
+                field.required || field.requiredWhen?.(form, editing) || false;
+              return (
+                <div
+                  key={field.name}
+                  className={`erp-field-group ${hasErr ? "erp-field-group--error" : ""} ${field.name === "address" || field.name === "notes" ? "erp-field-group--full" : ""
+                    }`}
+                >
+                  <label htmlFor={`erp-input-${field.name}`}>
+                    {field.label}
+                    {isRequired && <span className="erp-required-star">*</span>}
+                  </label>
 
-                    {/* Custom ErpSelect Component */}
-                    {field.options ? (
-                      <ErpSelect
+                  {/* Custom ErpSelect Component */}
+                  {field.options ? (
+                    <ErpSelect
+                      id={`erp-input-${field.name}`}
+                      required={isRequired}
+                      hasError={hasErr}
+                      value={String(form[field.name] ?? "")}
+                      options={field.options}
+                      placeholder={field.placeholder ?? `Select ${field.label}...`}
+                      onAddNew={field.onAddNew}
+                      addNewLabel={field.addNewLabel}
+                      onChange={(val) => updateFormField(field.name, val)}
+                    />
+                  ) : field.type === "date" || field.type === "month" ? (
+                    /* Custom ErpDatePicker Component */
+                    <ErpDatePicker
+                      id={`erp-input-${field.name}`}
+                      required={isRequired}
+                      hasError={hasErr}
+                      type={field.type}
+                      value={String(form[field.name] ?? "")}
+                      onChange={(val) => updateFormField(field.name, val)}
+                    />
+                  ) : (
+                    <div style={field.type === "password" ? { position: "relative" } : undefined}>
+                      <input
                         id={`erp-input-${field.name}`}
                         required={isRequired}
-                        hasError={hasErr}
+                        min={field.min}
+                        minLength={field.minLength}
+                        maxLength={field.maxLength}
+                        pattern={field.pattern}
+                        inputMode={field.inputMode}
+                        type={
+                          field.type === "password" && visiblePasswords[field.name]
+                            ? "text"
+                            : field.type || "text"
+                        }
+                        placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
                         value={String(form[field.name] ?? "")}
-                        options={field.options}
-                        placeholder={field.placeholder ?? `Select ${field.label}...`}
-                        onAddNew={field.onAddNew}
-                        addNewLabel={field.addNewLabel}
-                        onChange={(val) => updateFormField(field.name, val)}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const next =
+                            field.inputMode === "numeric" ? raw.replace(/\D/g, "").slice(0, field.maxLength) : raw;
+                          updateFormField(
+                            field.name,
+                            field.type === "number" ? Number(next) : next,
+                          );
+                        }}
+                        className={`erp-input ${hasErr ? "erp-input--error" : ""}`}
+                        style={field.type === "password" ? { paddingRight: "42px" } : undefined}
                       />
-                    ) : field.type === "date" || field.type === "month" ? (
-                      /* Custom ErpDatePicker Component */
-                      <ErpDatePicker
-                        id={`erp-input-${field.name}`}
-                        required={isRequired}
-                        hasError={hasErr}
-                        type={field.type}
-                        value={String(form[field.name] ?? "")}
-                        onChange={(val) => updateFormField(field.name, val)}
-                      />
-                    ) : (
-                      <div style={field.type === "password" ? { position: "relative" } : undefined}>
-                        <input
-                          id={`erp-input-${field.name}`}
-                          required={isRequired}
-                          min={field.min}
-                          minLength={field.minLength}
-                          maxLength={field.maxLength}
-                          pattern={field.pattern}
-                          inputMode={field.inputMode}
-                          type={
-                            field.type === "password" && visiblePasswords[field.name]
-                              ? "text"
-                              : field.type || "text"
+                      {field.type === "password" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisiblePasswords((current) => ({
+                              ...current,
+                              [field.name]: !current[field.name],
+                            }))
                           }
-                          placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}...`}
-                          value={String(form[field.name] ?? "")}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            const next =
-                              field.inputMode === "numeric" ? raw.replace(/\D/g, "").slice(0, field.maxLength) : raw;
-                            updateFormField(
-                              field.name,
-                              field.type === "number" ? Number(next) : next,
-                            );
+                          aria-label={
+                            visiblePasswords[field.name] ? "Hide password" : "Show password"
+                          }
+                          title={visiblePasswords[field.name] ? "Hide password" : "Show password"}
+                          style={{
+                            position: "absolute",
+                            top: "50%",
+                            right: "8px",
+                            transform: "translateY(-50%)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            padding: "4px",
+                            border: "none",
+                            background: "transparent",
+                            color: "#475569",
+                            cursor: "pointer",
                           }}
-                          className={`erp-input ${hasErr ? "erp-input--error" : ""}`}
-                          style={field.type === "password" ? { paddingRight: "42px" } : undefined}
-                        />
-                        {field.type === "password" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setVisiblePasswords((current) => ({
-                                ...current,
-                                [field.name]: !current[field.name],
-                              }))
-                            }
-                            aria-label={
-                              visiblePasswords[field.name] ? "Hide password" : "Show password"
-                            }
-                            title={visiblePasswords[field.name] ? "Hide password" : "Show password"}
-                            style={{
-                              position: "absolute",
-                              top: "50%",
-                              right: "8px",
-                              transform: "translateY(-50%)",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              padding: "4px",
-                              border: "none",
-                              background: "transparent",
-                              color: "#475569",
-                              cursor: "pointer",
-                            }}
-                          >
-                            {visiblePasswords[field.name] ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
-                          </button>
-                        )}
-                      </div>
-                    )}
+                        >
+                          {visiblePasswords[field.name] ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-                    {hasErr && (
-                      <span className="erp-field-error-msg">{fieldErrors[field.name]}</span>
-                    )}
-                    {field.helpText && (
-                      <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
-                        {field.helpText}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                  {hasErr && (
+                    <span className="erp-field-error-msg">{fieldErrors[field.name]}</span>
+                  )}
+                  {field.helpText && (
+                    <span style={{ color: "#475569", fontSize: "11.5px", lineHeight: 1.4 }}>
+                      {field.helpText}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
-            <div className="erp-drawer-footer">
-              <button
-                type="button"
-                className="erp-btn erp-btn--secondary"
-                onClick={handleCloseDrawer}
-                disabled={isSubmitting}
-              >
-                Cancel
-              </button>
-              <Button type="submit" disabled={isSubmitting} className="erp-btn erp-btn--primary">
-                {isSubmitting ? "Saving..." : editing ? "Update Record" : "Save Record"}
-              </Button>
-            </div>
-          </form>
+          <div className="erp-drawer-footer">
+            <button
+              type="button"
+              className="erp-btn erp-btn--secondary"
+              onClick={handleCloseDrawer}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </button>
+            <Button type="submit" disabled={isSubmitting} className="erp-btn erp-btn--primary">
+              {isSubmitting ? "Saving..." : editing ? "Update Record" : "Save Record"}
+            </Button>
+          </div>
+        </form>
       </ErpDrawer>
 
       {pendingDeleteId ? (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import ErpToolbar from "@/components/common/ErpToolbar";
@@ -89,6 +90,28 @@ function formatDuration(totalMinutes: number) {
   return minutes ? `${hours} hr ${minutes} min` : `${hours} hr`;
 }
 
+function entryWashAreaId(entry: Entry): string {
+  const raw = entry.washAreaId as string | { _id?: string } | undefined;
+  if (!raw) return "";
+  return typeof raw === "object" ? String(raw._id || "") : String(raw);
+}
+
+function entryRefName(value: unknown, fallback = "-"): string {
+  if (!value) return fallback;
+  if (typeof value === "object") {
+    const obj = value as { name?: string; vehicleNumber?: string };
+    return String(obj.name || obj.vehicleNumber || fallback);
+  }
+  return String(value);
+}
+
+function formatClock(dateLike: unknown): string {
+  if (!dateLike) return "-";
+  const date = new Date(String(dateLike));
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export default function WashAreasPage() {
   const { can } = useAuth();
   const canCreate = can("washTypesRates", "create");
@@ -109,18 +132,22 @@ export default function WashAreasPage() {
   const [saving, setSaving] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [servicesDialog, setServicesDialog] = useState<WashArea | null>(null);
+  const [queueDialog, setQueueDialog] = useState<{ area: WashArea; openedAt: number } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [areaRes, typeRes, entryRes] = await Promise.all([
+      const [areaRes, typeRes, bookedRes, washingRes] = await Promise.all([
         getBusinessResource<WashArea>("wash-areas", { limit: 100 }),
         getBusinessResource<WashTypeRef>("wash-types", { limit: 100 }),
-        getBusinessResource<Entry>("wash-entries", { limit: 100 }),
+        getBusinessResource<Entry>("wash-entries", { status: "booked", limit: 100 }),
+        getBusinessResource<Entry>("wash-entries", { status: "washing", limit: 100 }),
       ]);
       setAreas("items" in areaRes ? areaRes.items : []);
       setWashTypes("items" in typeRes ? typeRes.items : []);
-      setPendingEntries("items" in entryRes ? entryRes.items : []);
+      const bookedItems = "items" in bookedRes ? bookedRes.items : [];
+      const washingItems = "items" in washingRes ? washingRes.items : [];
+      setPendingEntries([...washingItems, ...bookedItems]);
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Could not load wash areas.");
     } finally {
@@ -435,6 +462,7 @@ export default function WashAreasPage() {
             columns={columns}
             rows={filteredAreas}
             getRowKey={(area) => area._id}
+            onRowClick={(area) => setQueueDialog({ area, openedAt: Date.now() })}
             emptyMessage="No wash area set up yet. Add one so each service queues in its own bay."
             emptyAction={canCreate ? { label: "Add Wash Area", onClick: openCreate } : undefined}
           />
@@ -582,6 +610,209 @@ export default function WashAreasPage() {
           </div>
         </div>
       )}
+
+      {queueDialog && (() => {
+        const selectedArea = queueDialog.area;
+        const bayEntries = pendingEntries
+          .filter((entry) => entryWashAreaId(entry) === String(selectedArea._id))
+          .sort(
+            (a, b) =>
+              new Date(String(a.entryDate || 0)).getTime() -
+              new Date(String(b.entryDate || 0)).getTime(),
+          );
+        const washingNow = bayEntries.filter((entry) => String(entry.status || "") === "washing");
+        const waitingQueue = bayEntries.filter((entry) => String(entry.status || "") === "booked");
+        let cursor = queueDialog.openedAt;
+        const etaMap = new Map<string, { start: number; ready: number }>();
+        for (const entry of [...washingNow, ...waitingQueue]) {
+          const washType = entry.washTypeId as { durationMinutes?: number } | undefined;
+          const duration = Number(washType?.durationMinutes);
+          const mins = Number.isFinite(duration) && duration > 0 ? duration : 30;
+          const start = cursor;
+          const ready = start + mins * 60000;
+          etaMap.set(String(entry._id), { start, ready });
+          cursor = ready;
+        }
+        const renderTankerCard = (entry: Entry, badgeText: string, badgeTone: string) => {
+          const eta = etaMap.get(String(entry._id));
+          const washers = Array.isArray(entry.employeeIds)
+            ? entry.employeeIds.map((emp) => entryRefName(emp, "")).filter(Boolean).join(", ")
+            : "";
+          const vehicleObj = typeof entry.vehicleId === "object" && entry.vehicleId
+            ? (entry.vehicleId as { vehicleNumber?: string; driverName?: string })
+            : undefined;
+          const driver = String(entry.driverName || vehicleObj?.driverName || "").trim();
+          return (
+            <div
+              key={String(entry._id)}
+              style={{
+                border: "1px solid var(--erp-border, #e2e8f0)",
+                borderRadius: "10px",
+                padding: "10px 12px",
+                background: "#fff",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      background: badgeTone,
+                      color: "#fff",
+                    }}
+                  >
+                    {badgeText}
+                  </span>
+                  <strong style={{ fontSize: "14px", color: "#0f172a" }}>
+                    {vehicleObj?.vehicleNumber || "Vehicle -"}
+                  </strong>
+                  <span style={{ fontSize: "12px", color: "#64748b" }}>
+                    {String(entry.entryNumber || "")}
+                    {entry.areaTokenNumber ? ` · Token #${entry.areaTokenNumber}` : ""}
+                  </span>
+                </div>
+                <div style={{ fontSize: "12.5px", color: "#334155", marginTop: "4px" }}>
+                  <strong>{entryRefName(entry.customerId)}</strong>
+                  {driver ? ` · Driver: ${driver}` : ""}
+                  {" · "}
+                  <span>{entryRefName(entry.washTypeId)}</span>
+                  {washers ? ` · Washers: ${washers}` : ""}
+                </div>
+              </div>
+              <div style={{ textAlign: "right", fontSize: "12px", color: "#475569", whiteSpace: "nowrap" }}>
+                <div>Checked in: <strong>{formatClock(entry.entryDate)}</strong></div>
+                {eta && (
+                  <div style={{ color: "#0f766e", marginTop: "2px" }}>
+                    Est: {formatClock(new Date(eta.start))} &rarr; {formatClock(new Date(eta.ready))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div className="modal-overlay" onClick={() => setQueueDialog(null)}>
+            <div
+              className="modal"
+              onClick={(e) => e.stopPropagation()}
+              style={{ maxWidth: "680px", width: "95%" }}
+            >
+              <div className="modal-header">
+                <div>
+                  <h2 className="modal-title">
+                    {selectedArea.name}
+                    {selectedArea.code ? ` (${selectedArea.code})` : ""} — Live Tanker Queue
+                  </h2>
+                  <p style={{ margin: "2px 0 0", fontSize: "12px", color: "#64748b" }}>
+                    Services: {(selectedArea.washTypeIds || []).map((t) => t.name).join(", ") || "None mapped"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="quick-master-close-btn"
+                  onClick={() => setQueueDialog(null)}
+                  aria-label="Close"
+                >
+                  <XIcon size={18} />
+                </button>
+              </div>
+              <div className="modal-body" style={{ display: "grid", gap: "14px", maxHeight: "70vh", overflowY: "auto" }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                    gap: "10px",
+                  }}
+                >
+                  <div style={{ background: "#fdf2f8", padding: "10px 12px", borderRadius: "10px" }}>
+                    <div style={{ fontSize: "11px", fontWeight: 700, color: "#920364", textTransform: "uppercase" }}>
+                      Washing Now
+                    </div>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#0f172a" }}>
+                      {washingNow.length}
+                    </div>
+                  </div>
+                  <div style={{ background: "#f0fdfa", padding: "10px 12px", borderRadius: "10px" }}>
+                    <div style={{ fontSize: "11px", fontWeight: 700, color: "#0f766e", textTransform: "uppercase" }}>
+                      Waiting Queue
+                    </div>
+                    <div style={{ fontSize: "20px", fontWeight: 800, color: "#0f172a" }}>
+                      {waitingQueue.length}
+                    </div>
+                  </div>
+                  <div style={{ background: "#f8fafc", padding: "10px 12px", borderRadius: "10px" }}>
+                    <div style={{ fontSize: "11px", fontWeight: 700, color: "#475569", textTransform: "uppercase" }}>
+                      Time To Clear
+                    </div>
+                    <div style={{ fontSize: "16px", fontWeight: 800, color: "#0f172a", marginTop: "3px" }}>
+                      {formatDuration(minutesToClear(pendingEntries, selectedArea._id))}
+                    </div>
+                  </div>
+                </div>
+
+                {bayEntries.length === 0 ? (
+                  <p style={{ margin: "8px 0", fontSize: "13px", color: "#64748b", textAlign: "center" }}>
+                    This bay is completely free right now — no tanker washing or waiting.
+                  </p>
+                ) : (
+                  <>
+                    <div>
+                      <h3 style={{ margin: "0 0 8px", fontSize: "12.5px", fontWeight: 700, color: "#920364", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                        Currently In Bay ({washingNow.length})
+                      </h3>
+                      {washingNow.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: "12.5px", color: "#64748b" }}>
+                          No tanker is actively washing in this bay right now.
+                        </p>
+                      ) : (
+                        <div style={{ display: "grid", gap: "8px" }}>
+                          {washingNow.map((entry) => renderTankerCard(entry, "WASHING NOW", "#920364"))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 style={{ margin: "0 0 8px", fontSize: "12.5px", fontWeight: 700, color: "#0f766e", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                        Waiting Queue ({waitingQueue.length})
+                      </h3>
+                      {waitingQueue.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: "12.5px", color: "#64748b" }}>
+                          No tanker waiting in line for this bay.
+                        </p>
+                      ) : (
+                        <div style={{ display: "grid", gap: "8px" }}>
+                          {waitingQueue.map((entry, idx) => renderTankerCard(entry, `WAIT #${idx + 1}`, "#0f766e"))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="modal-footer" style={{ justifyContent: "space-between" }}>
+                <Link href="/wash-entries" className="erp-btn erp-btn--secondary">
+                  Open Wash Entries
+                </Link>
+                <button
+                  type="button"
+                  className="erp-btn erp-btn--primary"
+                  onClick={() => setQueueDialog(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {pendingDeleteId && (
         <div className="modal-overlay" onClick={() => setPendingDeleteId(null)}>
