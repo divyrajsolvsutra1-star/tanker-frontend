@@ -154,8 +154,8 @@ export default function QuickEmployeeModal({
 
       if (!password) {
         errs.temporaryPassword = "Login password is required.";
-      } else if (password.length < 6 || password.length > 128) {
-        errs.temporaryPassword = "Login password must be between 6 and 128 characters.";
+      } else if (password.length < 5 || password.length > 128) {
+        errs.temporaryPassword = "Login password must be between 5 and 128 characters.";
       } else if (status === "inactive") {
         errs.temporaryPassword = "An employee must be active before creating a login.";
       }
@@ -380,11 +380,11 @@ export default function QuickEmployeeModal({
                     <div style={{ position: "relative" }}>
                       <input
                         type={showPassword ? "text" : "password"}
-                        minLength={6}
+                        minLength={5}
                         maxLength={128}
                         required
                         className={`erp-input ${fieldErrors.temporaryPassword ? "erp-input--error" : ""}`}
-                        placeholder="6-128 characters"
+                        placeholder="5-128 characters"
                         value={temporaryPassword}
                         onChange={(e) => {
                           setTemporaryPassword(e.target.value);

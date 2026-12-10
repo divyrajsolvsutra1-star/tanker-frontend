@@ -53,80 +53,80 @@ export default function EmployeesPage() {
     { name: "address", label: "Address" },
     ...(canCreateEmployeeLogin
       ? [
-          {
-            name: "loginEmail",
-            label: "Login ID (Email)",
-            type: "email",
-            maxLength: 254,
-            formOnly: true,
-            requiredWhen: (
-              _values: Record<string, string | number>,
-              editingId: string | null,
-            ) => !editingId,
-            autoGenerateFrom: "name",
-            generateValue: (name: string) => makeEmployeeEmail(name, accounts),
-            getInitialValue: (record: Record<string, unknown>) => {
-              const employeeId = String(record._id ?? "");
-              return accounts.find((account) => account.employeeId === employeeId)?.email;
-            },
-          
-            
-              validate: (
-              value: string | number | undefined,
-              values: Record<string, string | number>,
-              _items: Record<string, unknown>[],
-              editingId: string | null,
-            ) => {
-              const email = String(value ?? "").trim().toLowerCase();
-              const password = String(values.temporaryPassword ?? "");
-              const currentAccount = accounts.find(
-                (account) => account.employeeId === editingId,
-              );
-              if (!email) {
-                if (password) return "Login email is required when setting a password.";
-                if (currentAccount) return "A linked employee account must have an email.";
-                return null;
-              }
-              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                return "Enter a valid login email address.";
-              }
-              if (
-                accounts.some(
-                  (account) =>
-                    account.email.toLowerCase() === email &&
-                    account.employeeId !== editingId,
-                )
-              ) {
-                return "This email is already used by another account.";
-              }
-              if (password && values.status === "inactive" && !currentAccount) {
-                return "An employee must be active before creating a login.";
-              }
-              return null;
-            },
+        {
+          name: "loginEmail",
+          label: "Login ID (Email)",
+          type: "email",
+          maxLength: 254,
+          formOnly: true,
+          requiredWhen: (
+            _values: Record<string, string | number>,
+            editingId: string | null,
+          ) => !editingId,
+          autoGenerateFrom: "name",
+          generateValue: (name: string) => makeEmployeeEmail(name, accounts),
+          getInitialValue: (record: Record<string, unknown>) => {
+            const employeeId = String(record._id ?? "");
+            return accounts.find((account) => account.employeeId === employeeId)?.email;
           },
-          {
-            name: "temporaryPassword",
-            label: "Login Password",
-            type: "password",
-            minLength: 6,
-            maxLength: 128,
-            formOnly: true,
-            requiredWhen: (
-              _values: Record<string, string | number>,
-              editingId: string | null,
-            ) => !editingId,
-          
-            validate: (
-              value: string | number | undefined,
-              values: Record<string, string | number>,
-              _items: Record<string, unknown>[],
-              editingId: string | null,
-            ) => {
-              const password = String(value ?? "");
-              if (!password) return null;
-              if (password.length < 6 || password.length > 128) {
-                return "Login password must be between 6 and 128 characters.";
+
+
+          validate: (
+            value: string | number | undefined,
+            values: Record<string, string | number>,
+            _items: Record<string, unknown>[],
+            editingId: string | null,
+          ) => {
+            const email = String(value ?? "").trim().toLowerCase();
+            const password = String(values.temporaryPassword ?? "");
+            const currentAccount = accounts.find(
+              (account) => account.employeeId === editingId,
+            );
+            if (!email) {
+              if (password) return "Login email is required when setting a password.";
+              if (currentAccount) return "A linked employee account must have an email.";
+              return null;
+            }
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              return "Enter a valid login email address.";
+            }
+            if (
+              accounts.some(
+                (account) =>
+                  account.email.toLowerCase() === email &&
+                  account.employeeId !== editingId,
+              )
+            ) {
+              return "This email is already used by another account.";
+            }
+            if (password && values.status === "inactive" && !currentAccount) {
+              return "An employee must be active before creating a login.";
+            }
+            return null;
+          },
+        },
+        {
+          name: "temporaryPassword",
+          label: "Login Password",
+          type: "password",
+          minLength: 5,
+          maxLength: 128,
+          formOnly: true,
+          requiredWhen: (
+            _values: Record<string, string | number>,
+            editingId: string | null,
+          ) => !editingId,
+
+          validate: (
+            value: string | number | undefined,
+            values: Record<string, string | number>,
+            _items: Record<string, unknown>[],
+            editingId: string | null,
+          ) => {
+            const password = String(value ?? "");
+            if (!password) return null;
+              if (password.length < 5 || password.length > 128) {
+                return "Login password must be between 5 and 128 characters.";
               }
               if (!String(values.loginEmail ?? "").trim()) {
                 return "Login email is required when setting a password.";
@@ -139,8 +139,8 @@ export default function EmployeesPage() {
               }
               return null;
             },
-          },
-        ]
+        },
+      ]
       : []),
     { name: "details", label: "Employee Details" },
     {
@@ -171,43 +171,43 @@ export default function EmployeesPage() {
       onSaved={
         canCreateEmployeeLogin
           ? async (employee, formValues) => {
-              const employeeId = String(employee._id ?? "");
-              if (!employeeId) {
-                throw new Error("The employee record was saved, but its ID was not returned.");
-              }
-              const email = String(formValues.loginEmail ?? "").trim();
-              const temporaryPassword = String(formValues.temporaryPassword ?? "");
-              const linkedAccount = accounts.find(
-                (account) => account.employeeId === employeeId,
-              );
-
-              if (linkedAccount) {
-                if (!email) throw new Error("A linked employee account must have an email.");
-                const result = await updateUser(linkedAccount.id, {
-                  displayName: String(employee.name ?? linkedAccount.displayName),
-                  email,
-                  ...(temporaryPassword ? { password: temporaryPassword } : {}),
-                });
-                setAccounts((currentAccounts) =>
-                  currentAccounts.map((account) =>
-                    account.id === result.user.id ? result.user : account,
-                  ),
-                );
-                return `Login details updated for ${result.user.displayName}.`;
-              }
-
-              if (!temporaryPassword) return;
-              if (!email) {
-                throw new Error("Login email is required when setting a password.");
-              }
-              const result = await createEmployeeAccount({
-                employeeId,
-                email,
-                temporaryPassword,
-              });
-              setAccounts((currentAccounts) => [...currentAccounts, result.user]);
-              return `Login created for ${result.user.displayName}. Share the password securely.`;
+            const employeeId = String(employee._id ?? "");
+            if (!employeeId) {
+              throw new Error("The employee record was saved, but its ID was not returned.");
             }
+            const email = String(formValues.loginEmail ?? "").trim();
+            const temporaryPassword = String(formValues.temporaryPassword ?? "");
+            const linkedAccount = accounts.find(
+              (account) => account.employeeId === employeeId,
+            );
+
+            if (linkedAccount) {
+              if (!email) throw new Error("A linked employee account must have an email.");
+              const result = await updateUser(linkedAccount.id, {
+                displayName: String(employee.name ?? linkedAccount.displayName),
+                email,
+                ...(temporaryPassword ? { password: temporaryPassword } : {}),
+              });
+              setAccounts((currentAccounts) =>
+                currentAccounts.map((account) =>
+                  account.id === result.user.id ? result.user : account,
+                ),
+              );
+              return `Login details updated for ${result.user.displayName}.`;
+            }
+
+            if (!temporaryPassword) return;
+            if (!email) {
+              throw new Error("Login email is required when setting a password.");
+            }
+            const result = await createEmployeeAccount({
+              employeeId,
+              email,
+              temporaryPassword,
+            });
+            setAccounts((currentAccounts) => [...currentAccounts, result.user]);
+            return `Login created for ${result.user.displayName}. Share the password securely.`;
+          }
           : undefined
       }
     />

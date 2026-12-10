@@ -29,6 +29,7 @@ const moduleLabels: Record<string, string> = {
   customers: "Customers & Companies",
   vehicles: "Vehicles",
   washTypesRates: "Wash Types & Rates",
+  washAreas: "Wash Areas",
   washEntries: "Wash Entries",
   washStatuses: "Wash Statuses",
   receipts: "Receipts",

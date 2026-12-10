@@ -30,7 +30,7 @@ const routeModules: Record<string, string> = {
   "/vehicles": "vehicles",
   "/wash-entries": "washEntries",
   "/wash-types": "washTypesRates",
-  "/wash-areas": "washTypesRates",
+  "/wash-areas": "washAreas",
   "/ledger": "customerLedger",
   "/bank-accounts": "cashBank",
   "/expenses": "expenses",

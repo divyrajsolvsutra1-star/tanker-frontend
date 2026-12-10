@@ -93,7 +93,7 @@ const menuItems: MenuSection[] = [
       { icon: <CustomersIcon size={17} />, label: "Customers", href: "/customers", module: "customers" },
       { icon: <VehiclesIcon size={17} />, label: "Vehicles", href: "/vehicles", module: "vehicles" },
       { icon: <WashTypesIcon size={17} />, label: "Wash Types", href: "/wash-types", module: "washTypesRates" },
-      { icon: <DropletIcon size={17} />, label: "Wash Areas", href: "/wash-areas", module: "washTypesRates" },
+      { icon: <DropletIcon size={17} />, label: "Wash Areas", href: "/wash-areas", module: "washAreas" },
     ],
   },
   {

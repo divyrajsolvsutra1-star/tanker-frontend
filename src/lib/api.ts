@@ -105,6 +105,7 @@ export interface RolePermissionsResponse {
 
 export interface ApiErrorResponse {
   error?: string;
+  message?: string;
   field?: string;
 }
 
@@ -158,7 +159,7 @@ export async function apiRequest<T>(
       | ApiErrorResponse
       | null;
     throw new ApiError(
-      body?.error ?? `API request failed (${response.status} ${response.statusText})`,
+      body?.error ?? body?.message ?? `API request failed (${response.status} ${response.statusText})`,
       response.status,
       body?.field,
     );
@@ -179,18 +180,18 @@ export function getApiHealth(signal?: AbortSignal) {
   return apiRequest<ApiHealth>("health", { signal });
 }
 
-    export async function login(email: string, password: string) {
-    const result = await apiRequest<{
-      user: AuthUser;
-      permissions: PermissionMap;
-      expiresAt: string;
-      token?: string;
-    }>("auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    storeSessionToken(result.token, result.expiresAt);
+export async function login(email: string, password: string) {
+  const result = await apiRequest<{
+    user: AuthUser;
+    permissions: PermissionMap;
+    expiresAt: string;
+    token?: string;
+  }>("auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  storeSessionToken(result.token, result.expiresAt);
   return result;
 }
 
@@ -198,348 +199,348 @@ export function getCurrentUser() {
   return apiRequest<{ user: AuthUser; permissions: PermissionMap }>("auth/me");
 }
 
-  export async function logout() {
-    try {
-      return await apiRequest<void>("auth/logout", { method: "POST" });
-    } finally {
-      clearStoredSessionToken();
-    }
+export async function logout() {
+  try {
+    return await apiRequest<void>("auth/logout", { method: "POST" });
+  } finally {
+    clearStoredSessionToken();
   }
+}
 
-  export function changePassword(currentPassword: string, newPassword: string) {
-    return apiRequest<{ user: AuthUser }>("auth/password", {
+export function changePassword(currentPassword: string, newPassword: string) {
+  return apiRequest<{ user: AuthUser }>("auth/password", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function acceptInvitation(token: string, password: string) {
+  const result = await apiRequest<{
+    user: AuthUser;
+    permissions: PermissionMap;
+    expiresAt: string;
+    token?: string;
+  }>("auth/invitations/accept", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password }),
+  });
+  storeSessionToken(result.token, result.expiresAt);
+  return result;
+}
+
+export function getUsers() {
+  return apiRequest<{ users: UserRecord[] }>("users");
+}
+
+export function createEmployeeAccount(input: {
+  employeeId: string;
+  email: string;
+  temporaryPassword: string;
+}) {
+  return apiRequest<{ user: UserRecord }>("users/employee-accounts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function inviteUser(input: {
+  displayName: string;
+  email: string;
+  role: UserRole;
+}) {
+  return apiRequest<{
+    user: UserRecord;
+    activationUrl: string;
+    expiresAt: string;
+  }>("users/invitations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteUserAccount(id: string) {
+  return apiRequest<void>(`users/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function updateUserRole(id: string, role: UserRole) {
+  return apiRequest<{ user: UserRecord }>(`users/${encodeURIComponent(id)}/role`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function updateUser(
+  id: string,
+  input: { displayName?: string; email?: string; role?: UserRole; password?: string },
+) {
+  return apiRequest<{ user: UserRecord; message?: string }>(`users/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function resetUserPassword(id: string, password: string) {
+  return apiRequest<{ user: UserRecord; message?: string }>(
+    `users/${encodeURIComponent(id)}/password`,
+    {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-  }
-
-      export async function acceptInvitation(token: string, password: string) {
-      const result = await apiRequest<{
-        user: AuthUser;
-        permissions: PermissionMap;
-        expiresAt: string;
-        token?: string;
-      }>("auth/invitations/accept", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
-      });
-      storeSessionToken(result.token, result.expiresAt);
-    return result;
-  }
-
-  export function getUsers() {
-    return apiRequest<{ users: UserRecord[] }>("users");
-  }
-
-  export function createEmployeeAccount(input: {
-    employeeId: string;
-    email: string;
-    temporaryPassword: string;
-  }) {
-    return apiRequest<{ user: UserRecord }>("users/employee-accounts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
-  }
-
-  export function inviteUser(input: {
-    displayName: string;
-    email: string;
-    role: UserRole;
-  }) {
-    return apiRequest<{
-      user: UserRecord;
-      activationUrl: string;
-      expiresAt: string;
-    }>("users/invitations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
-  }
-
-  export function deleteUserAccount(id: string) {
-    return apiRequest<void>(`users/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-  }
-
-  export function updateUserRole(id: string, role: UserRole) {
-    return apiRequest<{ user: UserRecord }>(`users/${encodeURIComponent(id)}/role`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role }),
-    });
-  }
-
-  export function updateUser(
-    id: string,
-    input: { displayName?: string; email?: string; role?: UserRole; password?: string },
-  ) {
-    return apiRequest<{ user: UserRecord; message?: string }>(`users/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    });
-  }
-
-  export function resetUserPassword(id: string, password: string) {
-    return apiRequest<{ user: UserRecord; message?: string }>(
-      `users/${encodeURIComponent(id)}/password`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      },
-    );
-  }
-
-  export function activateUserAccount(id: string, password: string) {
-    return apiRequest<{ user: UserRecord }>(`users/${encodeURIComponent(id)}/activate`, {
-      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password }),
-    });
-  }
+    },
+  );
+}
 
-  export function getRolePermissions() {
-    return apiRequest<RolePermissionsResponse>("roles/permissions");
-  }
+export function activateUserAccount(id: string, password: string) {
+  return apiRequest<{ user: UserRecord }>(`users/${encodeURIComponent(id)}/activate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+}
 
-  export function createRole(name: string) {
-    return apiRequest<RolePermissionSet>("roles", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-  }
+export function getRolePermissions() {
+  return apiRequest<RolePermissionsResponse>("roles/permissions");
+}
 
-  export function renameRole(role: UserRole, name: string) {
-    return apiRequest<RolePermissionSet>(`roles/${encodeURIComponent(role)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-  }
+export function createRole(name: string) {
+  return apiRequest<RolePermissionSet>("roles", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
 
-  export function deleteRole(role: UserRole) {
-    return apiRequest<void>(`roles/${encodeURIComponent(role)}`, {
-      method: "DELETE",
-    });
-  }
+export function renameRole(role: UserRole, name: string) {
+  return apiRequest<RolePermissionSet>(`roles/${encodeURIComponent(role)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
 
-  export function saveRolePermissions(
-    role: UserRole,
-    permissions: Record<string, string[]>,
-  ) {
-    return apiRequest<RolePermissionSet>(`roles/${role}/permissions`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ permissions }),
-    });
-  }
+export function deleteRole(role: UserRole) {
+  return apiRequest<void>(`roles/${encodeURIComponent(role)}`, {
+    method: "DELETE",
+  });
+}
 
-  export interface PaginatedResponse<T> {
-    items: T[];
-    pagination: { page: number; limit: number; total: number; pages: number };
-  }
+export function saveRolePermissions(
+  role: UserRole,
+  permissions: Record<string, string[]>,
+) {
+  return apiRequest<RolePermissionSet>(`roles/${role}/permissions`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ permissions }),
+  });
+}
 
-  export async function getBusinessResource<T>(
-    path: string,
-    params: Record<string, string | number | undefined> = {},
-  ) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== "") query.set(key, String(value));
-    });
-    const suffix = query.size ? `?${query.toString()}` : "";
-    return apiRequest<PaginatedResponse<T> | { items: T[];[key: string]: unknown }>(`${path}${suffix}`);
-  }
+export interface PaginatedResponse<T> {
+  items: T[];
+  pagination: { page: number; limit: number; total: number; pages: number };
+}
 
-  export function createBusinessResource<T>(path: string, body: Record<string, unknown>) {
-    return apiRequest<{ item: T }>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  }
+export async function getBusinessResource<T>(
+  path: string,
+  params: Record<string, string | number | undefined> = {},
+) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  });
+  const suffix = query.size ? `?${query.toString()}` : "";
+  return apiRequest<PaginatedResponse<T> | { items: T[];[key: string]: unknown }>(`${path}${suffix}`);
+}
 
-  export function updateBusinessResource<T>(path: string, id: string, body: Record<string, unknown>) {
-    return apiRequest<{ item: T }>(`${path}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  }
+export function createBusinessResource<T>(path: string, body: Record<string, unknown>) {
+  return apiRequest<{ item: T }>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
 
-  export function deleteBusinessResource(path: string, id: string) {
-    return apiRequest<void>(`${path}/${id}`, { method: "DELETE" });
-  }
+export function updateBusinessResource<T>(path: string, id: string, body: Record<string, unknown>) {
+  return apiRequest<{ item: T }>(`${path}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
 
-  export interface DashboardAlert {
-    type: "credit_exceeded" | "credit_approaching" | "overdue";
-    customerId: string;
-    customerName: string;
-    message: string;
-  }
+export function deleteBusinessResource(path: string, id: string) {
+  return apiRequest<void>(`${path}/${id}`, { method: "DELETE" });
+}
 
-  export type DashboardPeriod = "today" | "last30" | "month" | "year" | "all" | "custom";
+export interface DashboardAlert {
+  type: "credit_exceeded" | "credit_approaching" | "overdue";
+  customerId: string;
+  customerName: string;
+  message: string;
+}
 
-  export interface DashboardSummary {
-    period: DashboardPeriod;
-    todayWashEntries: number;
-    todayVehicles: number;
-    washTypeSummary: Record<string, number>;
-    statuses: { booked: number; washing: number; completed: number; delivered: number; cancelled: number };
-    todayCollections: number;
-    collectionByMethod: Record<string, number>;
-    totalCustomerOutstanding: number;
-    cashBalance: number;
-    cashBalanceBreakdown?: {
-      openingBalance: number;
-      receipts: number;
-      bankToCash: number;
-      cashOutflows: number;
-      cashToBank: number;
-    };
-    bankBalances: { id: string; name: string; bankName: string; balance: number }[];
-    monthlyExpenses: number;
-    monthlyCollections: number;
-    periodCreditAmount?: number;
-    periodCreditCount?: number;
-    periodCreditVehicles?: number;
-    periodExpenses: number;
-    /** Washer leaderboard for the selected period, best first. */
-    topWashers?: {
-      employeeId: string;
-      name: string;
-      status: "active" | "inactive";
-      washes: number;
-      revenue: number;
-    }[];
-    /** Non-cancelled washes in the period with nobody assigned. */
-    unassignedWashes?: number;
-    expenseByCategory: { category: string; total: number }[];
-    trend: { label: string; collections: number; expenses: number }[];
-    alerts?: DashboardAlert[];
-  }
+export type DashboardPeriod = "today" | "last30" | "month" | "year" | "all" | "custom";
 
-  export function getDashboardSummary(
-    period: DashboardPeriod = "today",
-    range?: { from: string; to: string },
-  ) {
-    const query =
-      period === "custom" && range
-        ? `dashboard?period=custom&from=${range.from}&to=${range.to}`
-        : `dashboard?period=${period}`;
-    return apiRequest<DashboardSummary>(query, { cache: "no-store" }).then((summary) => {
-      if (
-        summary.period !== period ||
-        !Number.isFinite(summary.periodExpenses) ||
-        !Number.isFinite(summary.periodCreditAmount) ||
-        !Array.isArray(summary.trend)
-      ) {
-        throw new Error(
-          "Dashboard API is outdated. Restart or redeploy the backend to enable period filters.",
-        );
-      }
-
-      return summary;
-    });
-  }
-
-  export interface MonthlyTargetMetric {
-    revenue: number;
+export interface DashboardSummary {
+  period: DashboardPeriod;
+  todayWashEntries: number;
+  todayVehicles: number;
+  washTypeSummary: Record<string, number>;
+  statuses: { booked: number; washing: number; completed: number; delivered: number; cancelled: number };
+  todayCollections: number;
+  collectionByMethod: Record<string, number>;
+  totalCustomerOutstanding: number;
+  cashBalance: number;
+  cashBalanceBreakdown?: {
+    openingBalance: number;
+    receipts: number;
+    bankToCash: number;
+    cashOutflows: number;
+    cashToBank: number;
+  };
+  bankBalances: { id: string; name: string; bankName: string; balance: number }[];
+  monthlyExpenses: number;
+  monthlyCollections: number;
+  periodCreditAmount?: number;
+  periodCreditCount?: number;
+  periodCreditVehicles?: number;
+  periodExpenses: number;
+  /** Washer leaderboard for the selected period, best first. */
+  topWashers?: {
+    employeeId: string;
+    name: string;
+    status: "active" | "inactive";
     washes: number;
-    collection: number;
-  }
+    revenue: number;
+  }[];
+  /** Non-cancelled washes in the period with nobody assigned. */
+  unassignedWashes?: number;
+  expenseByCategory: { category: string; total: number }[];
+  trend: { label: string; collections: number; expenses: number }[];
+  alerts?: DashboardAlert[];
+}
 
-  export interface MonthlyTargetResponse {
-    month: string;
-    hasTarget: boolean;
-    targets: MonthlyTargetMetric;
-    note: string;
-    achieved: MonthlyTargetMetric;
-    /** null when no target is set for that metric, so "0%" is never implied. */
-    percent: { revenue: number | null; washes: number | null; collection: number | null };
-    expenses: number;
-    netProfit: number;
-  }
+export function getDashboardSummary(
+  period: DashboardPeriod = "today",
+  range?: { from: string; to: string },
+) {
+  const query =
+    period === "custom" && range
+      ? `dashboard?period=custom&from=${range.from}&to=${range.to}`
+      : `dashboard?period=${period}`;
+  return apiRequest<DashboardSummary>(query, { cache: "no-store" }).then((summary) => {
+    if (
+      summary.period !== period ||
+      !Number.isFinite(summary.periodExpenses) ||
+      !Number.isFinite(summary.periodCreditAmount) ||
+      !Array.isArray(summary.trend)
+    ) {
+      throw new Error(
+        "Dashboard API is outdated. Restart or redeploy the backend to enable period filters.",
+      );
+    }
 
-  /** @param month "YYYY-MM"; omit for the current month. */
-  export function getMonthlyTarget(month?: string) {
-    const query = month ? `targets/monthly?month=${month}` : "targets/monthly";
-    return apiRequest<MonthlyTargetResponse>(query, { cache: "no-store" });
-  }
+    return summary;
+  });
+}
 
-  export function saveMonthlyTarget(payload: {
-    month: string;
-    revenueTarget: number;
-    washesTarget: number;
-    collectionTarget: number;
-    note?: string;
-  }) {
-    return apiRequest<{ item: Record<string, unknown> }>("targets/monthly", {
+export interface MonthlyTargetMetric {
+  revenue: number;
+  washes: number;
+  collection: number;
+}
+
+export interface MonthlyTargetResponse {
+  month: string;
+  hasTarget: boolean;
+  targets: MonthlyTargetMetric;
+  note: string;
+  achieved: MonthlyTargetMetric;
+  /** null when no target is set for that metric, so "0%" is never implied. */
+  percent: { revenue: number | null; washes: number | null; collection: number | null };
+  expenses: number;
+  netProfit: number;
+}
+
+/** @param month "YYYY-MM"; omit for the current month. */
+export function getMonthlyTarget(month?: string) {
+  const query = month ? `targets/monthly?month=${month}` : "targets/monthly";
+  return apiRequest<MonthlyTargetResponse>(query, { cache: "no-store" });
+}
+
+export function saveMonthlyTarget(payload: {
+  month: string;
+  revenueTarget: number;
+  washesTarget: number;
+  collectionTarget: number;
+  note?: string;
+}) {
+  return apiRequest<{ item: Record<string, unknown> }>("targets/monthly", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteMonthlyTarget(month: string) {
+  return apiRequest<void>(`targets/monthly/${month}`, { method: "DELETE" });
+}
+
+/** One number a receipt was sent to, and whether the gateway accepted it. */
+export interface WhatsAppRecipient {
+  target: "company" | "driver" | "customer" | "extra";
+  label: string;
+  to: string;
+  sent: boolean;
+  error?: string;
+  messageId?: string;
+  remainingCredits?: number | null;
+}
+
+export interface WhatsAppShareResult {
+  sent: number;
+  attempted: number;
+  deliveryMode: "link" | "inline";
+  recipients: WhatsAppRecipient[];
+  error?: string;
+}
+
+/**
+ * Sends an already-rendered receipt PDF over WhatsApp. The gateway key stays
+ * on the server, so the browser hands the API the PDF and the list of people
+ * to reach rather than calling the gateway itself.
+ */
+export function shareReceiptOnWhatsApp(
+  washEntryId: string,
+  payload: {
+    pdfBase64: string;
+    filename: string;
+    receiptFormat: "thermal" | "a4" | "certificate";
+    caption?: string;
+    targets: ("company" | "driver" | "customer")[];
+  },
+) {
+  return apiRequest<WhatsAppShareResult>(
+    `wash-entries/${encodeURIComponent(washEntryId)}/whatsapp`,
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
-  }
-
-  export function deleteMonthlyTarget(month: string) {
-    return apiRequest<void>(`targets/monthly/${month}`, { method: "DELETE" });
-  }
-
-  /** One number a receipt was sent to, and whether the gateway accepted it. */
-  export interface WhatsAppRecipient {
-    target: "company" | "driver" | "customer" | "extra";
-    label: string;
-    to: string;
-    sent: boolean;
-    error?: string;
-    messageId?: string;
-    remainingCredits?: number | null;
-  }
-
-  export interface WhatsAppShareResult {
-    sent: number;
-    attempted: number;
-    deliveryMode: "link" | "inline";
-    recipients: WhatsAppRecipient[];
-    error?: string;
-  }
-
-  /**
-   * Sends an already-rendered receipt PDF over WhatsApp. The gateway key stays
-   * on the server, so the browser hands the API the PDF and the list of people
-   * to reach rather than calling the gateway itself.
-   */
-  export function shareReceiptOnWhatsApp(
-    washEntryId: string,
-    payload: {
-      pdfBase64: string;
-      filename: string;
-      receiptFormat: "thermal" | "a4" | "certificate";
-      caption?: string;
-      targets: ("company" | "driver" | "customer")[];
     },
-  ) {
-    return apiRequest<WhatsAppShareResult>(
-      `wash-entries/${encodeURIComponent(washEntryId)}/whatsapp`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      },
-    );
-  }
+  );
+}
 
-  export interface WhatsAppStatus {
-    enabled: boolean;
-    /** A gateway key is saved; the sending device resolves on its own. */
-    configured: boolean;
-    companyNumber: string;
-  }
+export interface WhatsAppStatus {
+  enabled: boolean;
+  /** A gateway key is saved; the sending device resolves on its own. */
+  configured: boolean;
+  companyNumber: string;
+}
 
-  /**
-   * The non-secret half of the WhatsApp config, readable by anyone who may
-   * print a receipt - enough for the slip chooser to show what it would reach.
-   */
-  export function getWhatsAppStatus() {
-    return apiRequest<{ status: WhatsAppStatus }>("whatsapp/status");
-  }
+/**
+ * The non-secret half of the WhatsApp config, readable by anyone who may
+ * print a receipt - enough for the slip chooser to show what it would reach.
+ */
+export function getWhatsAppStatus() {
+  return apiRequest<{ status: WhatsAppStatus }>("whatsapp/status");
+}

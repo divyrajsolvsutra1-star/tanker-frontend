@@ -87,6 +87,7 @@ export default function UsersPage() {
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [activationUser, setActivationUser] = useState<UserRecord | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [activationShowPassword, setActivationShowPassword] = useState(false);
   const [activationPasswordError, setActivationPasswordError] = useState("");
   const [activationError, setActivationError] = useState("");
   const [isActivating, setIsActivating] = useState(false);
@@ -147,8 +148,8 @@ export default function UsersPage() {
     } else if (!/\S+@\S+\.\S+/.test(workerEmail.trim())) {
       errors.email = "Enter a valid employee email address.";
     }
-    if (workerTemporaryPassword.length < 6 || workerTemporaryPassword.length > 128) {
-      errors.password = "Employee password must be between 6 and 128 characters.";
+    if (workerTemporaryPassword.length < 5 || workerTemporaryPassword.length > 128) {
+      errors.password = "Employee password must be between 5 and 128 characters.";
     }
     setWorkerLoginFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
@@ -286,7 +287,7 @@ export default function UsersPage() {
       setEditError("Full name is required.");
       return;
     }
-    const minEditPasswordLength = 6;
+    const minEditPasswordLength = 5;
     if (editPassword && editPassword.trim().length < minEditPasswordLength) {
       setEditError(`New password must be at least ${minEditPasswordLength} characters.`);
       return;
@@ -319,7 +320,7 @@ export default function UsersPage() {
 
   async function handleDirectResetPassword() {
     if (!passwordUser) return;
-    const minResetPasswordLength = 6;
+    const minResetPasswordLength = 5;
     if (!resetPasswordVal || resetPasswordVal.trim().length < minResetPasswordLength) {
       setResetPasswordError(`Password must be at least ${minResetPasswordLength} characters.`);
       return;
@@ -347,7 +348,7 @@ export default function UsersPage() {
 
   async function handleActivateUser() {
     if (!activationUser) return;
-    const minimumLength = activationUser.employeeId ? 6 : 12;
+    const minimumLength = 5;
     if (temporaryPassword.length < minimumLength || temporaryPassword.length > 128) {
       setActivationPasswordError(`Password must be between ${minimumLength} and 128 characters.`);
       return;
@@ -365,12 +366,11 @@ export default function UsersPage() {
         current.map((item) => item.id === activationUser.id ? result.user : item),
       );
       toast.success(
-        activationUser.employeeId
-          ? `${activationUser.displayName} is active and can sign in with the password you set.`
-          : `${activationUser.displayName} is active. They must change the temporary password at sign-in.`,
+        `${activationUser.displayName} is active and can sign in with the password you set.`,
       );
       setActivationUser(null);
       setTemporaryPassword("");
+      setActivationShowPassword(false);
       setActivationPasswordError("");
     } catch (error) {
       setActivationError(
@@ -516,6 +516,7 @@ export default function UsersPage() {
                 onClick={() => {
                   setActivationError("");
                   setTemporaryPassword("");
+                  setActivationShowPassword(false);
                   setActivationPasswordError("");
                   setActivationUser(u);
                 }}
@@ -842,10 +843,10 @@ export default function UsersPage() {
                     className={`erp-input ${workerLoginFieldErrors.password ? "erp-input--error" : ""}`}
                     type={workerPasswordVisible ? "text" : "password"}
                     autoComplete="new-password"
-                    minLength={6}
+                    minLength={5}
                     maxLength={128}
                     required
-                    placeholder="At least 6 characters"
+                    placeholder="At least 5 characters"
                     value={workerTemporaryPassword}
                     onChange={(event) => {
                       setWorkerTemporaryPassword(event.target.value);
@@ -865,7 +866,7 @@ export default function UsersPage() {
                   <span className="erp-field-error-msg">{workerLoginFieldErrors.password}</span>
                 )}
                 <span style={{ color: "#475569", fontSize: "11.5px" }}>
-                  At least 6 characters. This will remain the employee&apos;s sign-in password.
+                  At least 5 characters. This will remain the employee&apos;s sign-in password.
                 </span>
               </div>
               {workerLoginError && (
@@ -1136,7 +1137,7 @@ export default function UsersPage() {
                     className="erp-input"
                     value={editPassword}
                     onChange={(e) => setEditPassword(e.target.value)}
-                    placeholder="Enter new password (min 6 chars)..."
+                    placeholder="Enter new password (min 5 chars)..."
                     style={{ paddingRight: "40px" }}
                   />
                   <button
@@ -1234,13 +1235,13 @@ export default function UsersPage() {
                             type={resetShowPassword ? "text" : "password"}
                             className={`erp-input ${resetPasswordError ? "erp-input--error" : ""}`}
                             value={resetPasswordVal}
-                            minLength={6}
+                            minLength={5}
                             maxLength={128}
                             onChange={(e) => {
                               setResetPasswordVal(e.target.value);
                               if (resetPasswordError) setResetPasswordError("");
                             }}
-                            placeholder="Enter new password (min 6 chars)..."
+                            placeholder="Enter new password (min 5 chars)..."
                             autoFocus
                             style={{ paddingRight: "40px" }}
                           />
@@ -1303,12 +1304,18 @@ export default function UsersPage() {
               activationUser && (
                 <div
                   className="modal-overlay"
-                  onClick={() => !isActivating && setActivationUser(null)}
+                  onClick={() => {
+                    if (!isActivating) {
+                      setActivationUser(null);
+                      setActivationShowPassword(false);
+                    }
+                  }}
                 >
                   <section
                     aria-labelledby="activate-user-title"
                     aria-modal="true"
                     className="modal"
+                    style={{ maxWidth: "440px", width: "95%" }}
                     onClick={(event) => event.stopPropagation()}
                     role="dialog"
                   >
@@ -1316,58 +1323,104 @@ export default function UsersPage() {
                       <h2 className="modal-title" id="activate-user-title">
                         Activate {activationUser.displayName}
                       </h2>
+                      <button
+                        type="button"
+                        className="quick-master-close-btn"
+                        disabled={isActivating}
+                        onClick={() => {
+                          setActivationUser(null);
+                          setActivationShowPassword(false);
+                        }}
+                        aria-label="Close"
+                      >
+                        <XIcon size={16} />
+                      </button>
                     </div>
-                    <div className="modal-body">
-                      <label className="form-group">
-                        <span className="form-label">
-                          {activationUser.employeeId ? "Employee password" : "Temporary password"}
-                        </span>
-                        <input
-                          autoComplete="new-password"
-                          className="form-input"
-                          maxLength={128}
-                          minLength={activationUser.employeeId ? 6 : 12}
-                          onChange={(event) => {
-                            setTemporaryPassword(event.target.value);
-                            setActivationPasswordError("");
-                          }}
-                          required
-                          type="password"
-                          value={temporaryPassword}
-                        />
-                        {activationPasswordError && (
-                          <span className="erp-field-error-msg">{activationPasswordError}</span>
-                        )}
-                      </label>
-                      <p style={{ margin: "8px 0 0", color: "#64748b", fontSize: "12px" }}>
-                        {activationUser.employeeId
-                          ? "This will be the employee's sign-in password. Share it securely."
-                          : "Share it securely. The user must change it at first sign-in."}
-                      </p>
-                      {activationError && (
-                        <div className="erp-alert erp-alert--danger" role="alert" style={{ marginTop: "12px" }}>
-                          {activationError}
+                    <form
+                      noValidate
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleActivateUser();
+                      }}
+                    >
+                      <div className="modal-body">
+                        <div className={`erp-field-group ${activationPasswordError ? "erp-field-group--error" : ""}`}>
+                          <label htmlFor="activate-user-password">
+                            {activationUser.employeeId ? "Employee password" : "Login password"}{" "}
+                            <span className="erp-required-star">*</span>
+                          </label>
+                          <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                            <input
+                              id="activate-user-password"
+                              autoComplete="new-password"
+                              className={`erp-input ${activationPasswordError ? "erp-input--error" : ""}`}
+                              maxLength={128}
+                              minLength={5}
+                              onChange={(event) => {
+                                setTemporaryPassword(event.target.value);
+                                setActivationPasswordError("");
+                              }}
+                              placeholder="Enter password (min 5 chars)..."
+                              required
+                              style={{ paddingRight: "40px" }}
+                              type={activationShowPassword ? "text" : "password"}
+                              value={temporaryPassword}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setActivationShowPassword((prev) => !prev)}
+                              aria-label={activationShowPassword ? "Hide password" : "Show password"}
+                              title={activationShowPassword ? "Hide password" : "Show password"}
+                              style={{
+                                position: "absolute",
+                                right: "8px",
+                                background: "none",
+                                border: "none",
+                                color: "#64748b",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                padding: "4px",
+                              }}
+                            >
+                              {activationShowPassword ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                            </button>
+                          </div>
+                          {activationPasswordError && (
+                            <span className="erp-field-error-msg">{activationPasswordError}</span>
+                          )}
                         </div>
-                      )}
-                    </div>
-                    <div className="modal-footer">
-                      <button
-                        className="erp-btn erp-btn--secondary"
-                        disabled={isActivating}
-                        onClick={() => setActivationUser(null)}
-                        type="button"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        className="erp-btn erp-btn--primary"
-                        disabled={isActivating}
-                        onClick={() => void handleActivateUser()}
-                        type="button"
-                      >
-                        {isActivating ? "Activating..." : "Activate account"}
-                      </button>
-                    </div>
+                        <p style={{ margin: "8px 0 0", color: "#64748b", fontSize: "12px" }}>
+                          At least 5 characters. This will be the{" "}
+                          {activationUser.employeeId ? "employee's" : "user's"} sign-in password. Share it securely.
+                        </p>
+                        {activationError && (
+                          <div className="erp-alert erp-alert--danger" role="alert" style={{ marginTop: "12px" }}>
+                            {activationError}
+                          </div>
+                        )}
+                      </div>
+                      <div className="modal-footer">
+                        <button
+                          className="erp-btn erp-btn--secondary"
+                          disabled={isActivating}
+                          onClick={() => {
+                            setActivationUser(null);
+                            setActivationShowPassword(false);
+                          }}
+                          type="button"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="erp-btn erp-btn--primary"
+                          disabled={isActivating}
+                          type="submit"
+                        >
+                          {isActivating ? "Activating..." : "Activate account"}
+                        </button>
+                      </div>
+                    </form>
                   </section>
                 </div>
               )

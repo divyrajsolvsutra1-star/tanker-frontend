@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 
 export default function ForcePasswordChange() {
   const { changePassword, signOut } = useAuth();
-  const minimumPasswordLength = 6;
+  const minimumPasswordLength = 5;
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");

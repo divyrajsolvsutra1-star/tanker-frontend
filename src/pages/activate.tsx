@@ -22,8 +22,8 @@ export default function ActivatePage() {
     const errs: Record<string, string> = {};
     if (!password.trim()) {
       errs.password = "Password is required.";
-    } else if (password.length < 6) {
-      errs.password = "Password must be at least 6 characters long.";
+    } else if (password.length < 5) {
+      errs.password = "Password must be at least 5 characters long.";
     }
 
     if (!confirmPassword.trim()) {
@@ -47,31 +47,31 @@ export default function ActivatePage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-      setGeneralError("");
+    setGeneralError("");
 
-      const errs = validate();
-      if (Object.keys(errs).length > 0) {
-        setFieldErrors(errs);
-        return;
-      }
-
-      setFieldErrors({});
-      setIsSubmitting(true);
-      try {
-        await activateAccount(token, password);
-        await router.replace("/");
-      } catch (error) {
-          setGeneralError(
-            error instanceof ApiError
-              ? error.message
-              : "Could not activate the account. Check that the backend is running.",
-          );
-      } finally {
-        setIsSubmitting(false);
-      }
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      return;
     }
 
-    return (
+    setFieldErrors({});
+    setIsSubmitting(true);
+    try {
+      await activateAccount(token, password);
+      await router.replace("/");
+    } catch (error) {
+      setGeneralError(
+        error instanceof ApiError
+          ? error.message
+          : "Could not activate the account. Check that the backend is running.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "24px", background: "#f8fafc" }}>
       <div style={{ width: "100%", maxWidth: "440px" }}>
         <div style={{ textAlign: "center", marginBottom: "20px" }}>
@@ -136,7 +136,7 @@ export default function ActivatePage() {
                   className={`erp-input ${fieldErrors.password ? "erp-input--error" : ""}`}
                   type={showPassword ? "text" : "password"}
                   value={password}
-                  placeholder="At least 6 characters..."
+                  placeholder="At least 5 characters..."
                   style={{ paddingRight: "40px" }}
                   onChange={(e) => handleFieldChange("password", e.target.value, setPassword)}
                 />
@@ -163,7 +163,7 @@ export default function ActivatePage() {
               {fieldErrors.password ? (
                 <span className="erp-field-error-msg">{fieldErrors.password}</span>
               ) : (
-                <span style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>Minimum 6 characters.</span>
+                <span style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>Minimum 5 characters.</span>
               )}
             </div>
 
@@ -221,5 +221,5 @@ export default function ActivatePage() {
         </section>
       </div>
     </main>
-    );
-  }
+  );
+}
