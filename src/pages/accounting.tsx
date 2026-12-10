@@ -809,13 +809,6 @@ export default function AccountingPage() {
         </span>
       ),
     },
-    {
-      id: "status",
-      header: "Status",
-      cell: (r: AccountItem) => (
-        <ErpStatusBadge status={r.active ? "ACTIVE" : "INACTIVE"} type="pill" />
-      ),
-    },
     ...(canUpdateAccounting || canDeleteAccounting
       ? [{
         id: "actions",
@@ -923,23 +916,23 @@ export default function AccountingPage() {
         header: "Actions",
         align: "right" as const,
         cell: (r: JournalItem) =>
-            r.status === "cancelled" || reversedVoucherIds.has(r._id) ? (
-              <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
-            ) : r.reversalOf ? (
-              <span style={{ fontSize: "12px", color: "#475569" }}>Reversal</span>
-            ) : (
-              <button
-                type="button"
-                className="erp-action-btn"
-                title="Post a reversing voucher that cancels this one"
-                onClick={() => {
-                  setReverseReason("");
-                  setPendingReverse(r);
-                }}
-              >
-                Reverse
-              </button>
-            ),
+          r.status === "cancelled" || reversedVoucherIds.has(r._id) ? (
+            <span style={{ fontSize: "12px", color: "#475569" }}>Reversed</span>
+          ) : r.reversalOf ? (
+            <span style={{ fontSize: "12px", color: "#475569" }}>Reversal</span>
+          ) : (
+            <button
+              type="button"
+              className="erp-action-btn"
+              title="Post a reversing voucher that cancels this one"
+              onClick={() => {
+                setReverseReason("");
+                setPendingReverse(r);
+              }}
+            >
+              Reverse
+            </button>
+          ),
       }]
       : []),
   ];
