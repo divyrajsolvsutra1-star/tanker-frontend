@@ -9,8 +9,9 @@ import Button from "@/components/common/Button";
 import ErpSelect from "@/components/common/ErpSelect";
 import DataTable from "@/components/common/DataTable";
 import IconActionButton from "@/components/common/IconActionButton";
+import Link from "next/link";
 import { DownloadIcon, PdfIcon, PrintIcon } from "@/components/common/Icons";
-import { ApiError, apiRequest, deleteBusinessResource, getBusinessResource } from "@/lib/api";
+import { ApiError, apiRequest, cancelAdjustment, deleteBusinessResource, getBusinessResource } from "@/lib/api";
 import { QuickCustomerModal, QuickBankAccountModal } from "@/components/quick-masters";
 import { exportToCsv, exportToExcel, printDataDocument, PrintColumn } from "@/lib/export-utils";
 import { toast } from "react-toastify";
@@ -36,6 +37,8 @@ type Ledger = {
     totalAmount?: number;
     balance: number;
     paymentId?: string;
+    adjustmentId?: string;
+    reason?: string;
     washEntryId?: string;
     vehicleNumber?: string;
     washTypeName?: string;
@@ -77,6 +80,7 @@ type Ledger = {
 
 type LedgerActionDialog =
   | { kind: "payment"; id: string; reference: string }
+  | { kind: "adjustment"; id: string; reference: string }
   | { kind: "wash"; id: string; reference: string }
   | { kind: "info"; title: string; message: string };
 
@@ -110,11 +114,18 @@ function getLedgerColumnAmounts(line: {
   const counterPaid = line.type === "Immediate Wash (Paid at Counter)"
     ? Number(line.settled || line.debit || line.credit || 0)
     : Number(line.settled || 0);
+  const isAdjustmentDebit = line.type.startsWith("Adjustment Debit");
+  const isAdjustmentCredit = line.type.startsWith("Adjustment Credit");
+  const isAdjustmentReversal = line.type.startsWith("Adjustment Reversal");
   return {
     startingBalance,
-    washOnCredit: line.type === "Wash Charge" ? Number(line.debit || 0) : 0,
-    paymentReceived: line.type.startsWith("Payment (") ? Number(line.credit || 0) : 0,
-    paymentReversed: line.type.startsWith("Payment Reversal") ? Number(line.debit || 0) : 0,
+    washOnCredit: line.type === "Wash Charge" ? Number(line.debit || 0) : isAdjustmentDebit ? Number(line.debit || 0) : 0,
+    isAdjustmentDebit,
+    paymentReceived: line.type.startsWith("Payment (") ? Number(line.credit || 0) : isAdjustmentCredit ? Number(line.credit || 0) : 0,
+    isAdjustmentCredit,
+    paymentReversed: line.type.startsWith("Payment Reversal") || isAdjustmentReversal
+      ? Number(line.debit || 0) - Number(line.credit || 0)
+      : 0,
     counterPaid,
   };
 }
@@ -332,6 +343,9 @@ export default function LedgerPage() {
       if (pendingLedgerAction.kind === "payment") {
         await apiRequest(`ledger/payments/${pendingLedgerAction.id}`, { method: "DELETE" });
         toast.success("Payment cancelled and accounting entries reversed.");
+      } else if (pendingLedgerAction.kind === "adjustment") {
+        await cancelAdjustment(pendingLedgerAction.id);
+        toast.success("Adjustment deleted and removed from bank, passbook, ledger & accounting.");
       } else {
         await deleteBusinessResource("wash-entries", pendingLedgerAction.id);
         toast.success(`Wash entry ${pendingLedgerAction.reference} deleted and linked ledger records adjusted.`);
@@ -344,7 +358,9 @@ export default function LedgerPage() {
           ? e.message
           : pendingLedgerAction.kind === "payment"
             ? "Could not cancel payment."
-            : "Could not delete wash entry.",
+            : pendingLedgerAction.kind === "adjustment"
+              ? "Could not cancel adjustment."
+              : "Could not delete wash entry.",
       );
     } finally {
       setIsDeletingLedgerAction(false);
@@ -408,10 +424,12 @@ export default function LedgerPage() {
           } else {
             acc.counterPaid += total;
           }
-        } else if (line.type.startsWith("Payment (")) {
+        } else if (line.type.startsWith("Payment (") || line.type.startsWith("Adjustment Credit")) {
           acc.paymentsReceived += Number(line.credit || 0);
-        } else if (line.type.startsWith("Payment Reversal")) {
-          acc.paymentsReversed += Number(line.debit || 0);
+        } else if (line.type.startsWith("Adjustment Debit")) {
+          acc.creditBilled += Number(line.debit || 0);
+        } else if (line.type.startsWith("Payment Reversal") || line.type.startsWith("Adjustment Reversal")) {
+          acc.paymentsReversed += Number(line.debit || 0) - Number(line.credit || 0);
         }
         return acc;
       },
@@ -473,7 +491,9 @@ export default function LedgerPage() {
         isWashRow && washGst > 0 ? `₹ ${washGst.toLocaleString("en-IN")}${l.gstRate ? ` (${l.gstRate}%)` : ""}` : "-",
         amounts.washOnCredit > 0 ? `₹ ${amounts.washOnCredit.toLocaleString("en-IN")}` : "-",
         amounts.paymentReceived > 0 ? `₹ ${amounts.paymentReceived.toLocaleString("en-IN")}` : "-",
-        amounts.paymentReversed > 0 ? `₹ ${amounts.paymentReversed.toLocaleString("en-IN")}` : "-",
+        amounts.paymentReversed !== 0
+          ? `₹ ${amounts.paymentReversed.toLocaleString("en-IN")}`
+          : "-",
         l.type === "Immediate Wash (Paid at Counter)"
           ? "Paid at counter"
           : l.type === "Wash Charge"
@@ -626,7 +646,16 @@ export default function LedgerPage() {
     {
       id: "type",
       header: "What happened",
-      cell: (r: { type: string }) => <strong>{formatLedgerType(r.type)}</strong>,
+      cell: (r: { type: string; reason?: string }) => (
+        <div>
+          <strong>{formatLedgerType(r.type)}</strong>
+          {r.reason && (
+            <div style={{ fontSize: "11px", color: "#64748b", marginTop: "2px" }}>
+              {r.reason}
+            </div>
+          )}
+        </div>
+      ),
     },
     {
       id: "reference",
@@ -734,39 +763,45 @@ export default function LedgerPage() {
     },
     {
       id: "debit",
-      header: "On Credit (Total)",
+      header: "On Credit / Debit (Total)",
       align: "right" as const,
       cell: (r: { type: string; debit: number; credit: number }) => {
-        const amount = getLedgerColumnAmounts(r).washOnCredit;
-        return amount > 0 ? (
-          <span style={{ color: "#b91c1c", fontWeight: 600, whiteSpace: "nowrap" }}>
-            ₹ {amount.toLocaleString("en-IN")}
-          </span>
+        const cols = getLedgerColumnAmounts(r);
+        return cols.washOnCredit > 0 ? (
+          <div style={{ color: "#b91c1c", fontWeight: 600, whiteSpace: "nowrap" }}>
+            ₹ {cols.washOnCredit.toLocaleString("en-IN")}
+            {cols.isAdjustmentDebit && (
+              <small style={{ display: "block", fontSize: "10px", color: "#920364" }}>Adjustment</small>
+            )}
+          </div>
         ) : "-";
       },
     },
     {
       id: "credit",
-      header: "Payment received",
+      header: "Payment / Adj. Credit",
       align: "right" as const,
       cell: (r: { type: string; debit: number; credit: number }) => {
-        const amount = getLedgerColumnAmounts(r).paymentReceived;
-        return amount > 0 ? (
-          <span style={{ color: "#920364", fontWeight: 600 }}>
-            ₹ {amount.toLocaleString("en-IN")}
-          </span>
+        const cols = getLedgerColumnAmounts(r);
+        return cols.paymentReceived > 0 ? (
+          <div style={{ color: "#920364", fontWeight: 600, whiteSpace: "nowrap" }}>
+            ₹ {cols.paymentReceived.toLocaleString("en-IN")}
+            {cols.isAdjustmentCredit && (
+              <small style={{ display: "block", fontSize: "10px", color: "#0f766e" }}>Adjustment</small>
+            )}
+          </div>
         ) : "-";
       },
     },
     {
       id: "paymentReversed",
-      header: "Payment reversed",
+      header: "Reversed",
       align: "right" as const,
       cell: (r: { type: string; debit: number; credit: number }) => {
         const amount = getLedgerColumnAmounts(r).paymentReversed;
-        return amount > 0 ? (
+        return amount !== 0 ? (
           <span style={{ color: "#b91c1c", fontWeight: 600 }}>
-            ₹ {amount.toLocaleString("en-IN")}
+            ₹ {Math.abs(amount).toLocaleString("en-IN")}
           </span>
         ) : "-";
       },
@@ -816,12 +851,28 @@ export default function LedgerPage() {
         </span>
       ),
     },
-    ...(can("customerLedger", "delete") || can("washEntries", "delete") ? [{
+    ...(can("customerLedger", "delete") || can("washEntries", "delete") || can("adjustmentPayments", "delete") ? [{
       id: "actions",
       header: "Actions",
       align: "right" as const,
-      cell: (r: { paymentId?: string; washEntryId?: string; reference?: string; type?: string }) => {
+      cell: (r: { paymentId?: string; adjustmentId?: string; washEntryId?: string; reference?: string; type?: string }) => {
         function handleDeleteClick() {
+          if (r.adjustmentId) {
+            if (!can("adjustmentPayments", "delete")) {
+              setPendingLedgerAction({
+                kind: "info",
+                title: "Adjustment cannot be cancelled",
+                message: "Your role does not have permission to cancel adjustment payments.",
+              });
+              return;
+            }
+            setPendingLedgerAction({
+              kind: "adjustment",
+              id: r.adjustmentId,
+              reference: String(r.reference || ""),
+            });
+            return;
+          }
           if (r.paymentId) {
             if (!can("customerLedger", "delete")) {
               setPendingLedgerAction({
@@ -860,11 +911,11 @@ export default function LedgerPage() {
               title: "Starting due is protected",
               message: "The starting due belongs to the customer record and cannot be deleted from the transaction history.",
             });
-          } else if (r.type?.startsWith("Payment Reversal")) {
+          } else if (r.type?.startsWith("Payment Reversal") || r.type?.startsWith("Adjustment Reversal")) {
             setPendingLedgerAction({
               kind: "info",
-              title: "Payment reversal is protected",
-              message: "This reversal is part of the payment audit history and cannot be deleted separately.",
+              title: "Reversal is protected",
+              message: "This reversal is part of the audit history and cannot be deleted separately.",
             });
           } else {
             setPendingLedgerAction({
@@ -895,7 +946,15 @@ export default function LedgerPage() {
         description="See how much a customer still owes, record money received, and check any extra payment."
         actions={
           ledger ? (
-            <div style={{ display: "flex", gap: "8px" }}>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              {can("adjustmentPayments", "create") && customerId && (
+                <Link
+                  href={`/adjustments?category=customer&customerId=${encodeURIComponent(customerId)}`}
+                  className="erp-btn erp-btn--secondary"
+                >
+                  + Adjustment
+                </Link>
+              )}
               <button
                 type="button"
                 className="erp-btn erp-btn--secondary"
@@ -1336,7 +1395,9 @@ export default function LedgerPage() {
                   ? pendingLedgerAction.title
                   : pendingLedgerAction.kind === "payment"
                     ? "Cancel this payment?"
-                    : "Delete this wash entry?"}
+                    : pendingLedgerAction.kind === "adjustment"
+                        ? "Delete this adjustment?"
+                        : "Delete this wash entry?"}
               </h2>
             </div>
             <div className="modal-body">
@@ -1345,7 +1406,9 @@ export default function LedgerPage() {
                   ? pendingLedgerAction.message
                   : pendingLedgerAction.kind === "payment"
                     ? `Payment ${pendingLedgerAction.reference} will be reversed in the ledger and accounts. Its audit history will be kept.`
-                    : `Wash entry ${pendingLedgerAction.reference} and its linked accounting records and receipt allocations will be adjusted.`}
+                    : pendingLedgerAction.kind === "adjustment"
+                        ? `Adjustment ${pendingLedgerAction.reference} and all linked entries in Bank Passbook, Customer Ledger, and Accounting will be permanently deleted.`
+                        : `Wash entry ${pendingLedgerAction.reference} and its linked accounting records and receipt allocations will be adjusted.`}
               </p>
             </div>
             <div className="modal-footer">
@@ -1368,7 +1431,9 @@ export default function LedgerPage() {
                     ? "Processing..."
                     : pendingLedgerAction.kind === "payment"
                       ? "Cancel payment"
-                      : "Delete wash entry"}
+                      : pendingLedgerAction.kind === "adjustment"
+                          ? "Delete adjustment"
+                          : "Delete wash entry"}
                 </button>
               )}
             </div>

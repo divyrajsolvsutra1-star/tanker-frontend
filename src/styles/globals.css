@@ -977,14 +977,17 @@ main.app-layout {
   appearance: auto;
 }
 
-.erp-drawer-footer {
+.erp-drawer-footer,
+.erp-drawer-actions {
   padding: 16px 24px;
   border-top: 1px solid #f1f5f9;
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 12px;
   background: #f8fafc;
   margin-top: auto;
+  flex-shrink: 0;
 }
 
 .page-actions {

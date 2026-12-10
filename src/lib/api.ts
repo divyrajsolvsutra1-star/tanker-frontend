@@ -544,3 +544,95 @@ export interface WhatsAppStatus {
 export function getWhatsAppStatus() {
   return apiRequest<{ status: WhatsAppStatus }>("whatsapp/status");
 }
+
+export type AdjustmentCategory = "customer" | "employee" | "cash_bank" | "general";
+
+export interface AdjustmentAccountRef {
+  _id: string;
+  code: string;
+  name: string;
+  type: "asset" | "liability" | "equity" | "income" | "expense";
+  active?: boolean;
+}
+
+export interface AdjustmentRecord {
+  _id: string;
+  adjustmentNumber: string;
+  category: AdjustmentCategory;
+  direction:
+    | "credit"
+    | "debit"
+    | "addition"
+    | "deduction"
+    | "increase"
+    | "decrease"
+    | "debit_credit";
+  amount: number;
+  adjustmentDate: string;
+  settlementMode: "account" | "cash" | "upi" | "bank";
+  reason: string;
+  customerId?: { _id: string; name: string; mobileNumber?: string } | null;
+  allocations?: { washEntryId?: { _id?: string; entryNumber?: string } | string; amount: number }[];
+  unallocatedAmount?: number;
+  employeeId?: { _id: string; name: string; mobileNumber?: string; monthlySalary?: number } | null;
+  month?: string;
+  bankAccountId?: { _id: string; bankName: string; accountName: string } | null;
+  counterAccountId?: AdjustmentAccountRef | null;
+  debitAccountId?: AdjustmentAccountRef | null;
+  creditAccountId?: AdjustmentAccountRef | null;
+  journalId?: { _id: string; voucherNumber: string; voucherType: string; date: string } | null;
+  status: "active" | "cancelled";
+  cancelReason?: string;
+  cancelledAt?: string;
+  createdBy?: { displayName?: string } | null;
+  cancelledBy?: { displayName?: string } | null;
+  createdAt?: string;
+}
+
+export interface AdjustmentSummary {
+  totalActiveCount: number;
+  totalCancelledCount: number;
+  customerCreditTotal: number;
+  customerDebitTotal: number;
+  employeeAdditionTotal: number;
+  employeeDeductionTotal: number;
+  cashBankIncreaseTotal: number;
+  cashBankDecreaseTotal: number;
+  generalTotal: number;
+}
+
+export interface AdjustmentListResponse {
+  items: AdjustmentRecord[];
+  summary: AdjustmentSummary;
+}
+
+export function getAdjustments(params: Record<string, string | undefined> = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== "" && value !== "all") {
+      query.set(key, value);
+    }
+  });
+  const suffix = query.size ? `?${query.toString()}` : "";
+  return apiRequest<AdjustmentListResponse>(`adjustments${suffix}`);
+}
+
+export function getAdjustmentAccounts() {
+  return apiRequest<{ items: AdjustmentAccountRef[] }>("adjustments/accounts?active=true");
+}
+
+export function createAdjustment(payload: Record<string, unknown>) {
+  return apiRequest<{ item: AdjustmentRecord }>("adjustments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function cancelAdjustment(id: string, reason?: string) {
+  return apiRequest<{ item: AdjustmentRecord }>(`adjustments/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}

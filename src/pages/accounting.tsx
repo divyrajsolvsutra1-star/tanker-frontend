@@ -77,6 +77,8 @@ function getVoucherTypeLabel(
 ): string {
   const sourceLabels: Record<string, string> = {
     LedgerPayment: "Customer payment received",
+    AdjustmentPayment: "Adjustment payment",
+    AdjustmentJournal: "Adjustment entry",
     CustomerOpening: "Customer starting balance",
     WashEntry: "Wash charge",
     Expense: "Expense paid",

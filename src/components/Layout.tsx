@@ -13,6 +13,7 @@ import {
   WashTypesIcon,
   DropletIcon,
   LedgerIcon,
+  SlidersIcon,
   BankAccountsIcon,
   ExpensesIcon,
   EmployeesIcon,
@@ -100,6 +101,7 @@ const menuItems: MenuSection[] = [
     section: "FINANCE",
     items: [
       { icon: <LedgerIcon size={17} />, label: "Ledger", href: "/ledger", module: "customerLedger" },
+      { icon: <SlidersIcon size={17} />, label: "Adjustments", href: "/adjustments", module: "adjustmentPayments" },
       { icon: <BankAccountsIcon size={17} />, label: "Bank Accounts", href: "/bank-accounts", module: "cashBank" },
       { icon: <ExpensesIcon size={17} />, label: "Expenses", href: "/expenses", module: "expenses" },
       { icon: <ExpensesIcon size={17} />, label: "Expense Categories", href: "/expense-categories", module: "expenses" },

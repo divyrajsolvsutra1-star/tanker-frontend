@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 import ErpPageHeader from "@/components/common/ErpPageHeader";
 import ErpStatsGrid from "@/components/common/ErpStatsGrid";
 import Button from "@/components/common/Button";
@@ -24,6 +25,18 @@ type SalaryTransaction = {
   createdBy?: { displayName?: string } | null;
 };
 
+type EmployeeSalaryAdjustment = {
+  _id: string;
+  adjustmentNumber: string;
+  direction: "addition" | "deduction";
+  settlementMode: "account" | "cash" | "upi" | "bank";
+  amount: number;
+  month?: string;
+  adjustmentDate: string;
+  reason?: string;
+  bankAccountId?: { bankName?: string; accountName?: string } | null;
+};
+
 type EmployeeSalaryLedger = {
   employee: { _id: string; name: string; monthlySalary?: number; mobileNumber?: string };
   months: {
@@ -31,11 +44,16 @@ type EmployeeSalaryLedger = {
     monthlySalary: number;
     advances: number;
     paid: number;
+    additions?: number;
+    deductions?: number;
+    netAdjustment?: number;
     remaining: number;
     transactions: SalaryTransaction[];
+    adjustments?: EmployeeSalaryAdjustment[];
   }[];
   transactions: SalaryTransaction[];
-  totals: { advances: number; paid: number };
+  adjustments?: EmployeeSalaryAdjustment[];
+  totals: { advances: number; paid: number; additions?: number; deductions?: number; netAdjustment?: number };
 };
 
 export default function SalaryPage() {
@@ -374,6 +392,25 @@ export default function SalaryPage() {
       ),
     },
     {
+      id: "adjustments",
+      header: "Adjustments",
+      cell: (r: Record<string, unknown>) => {
+        const additions = Number(r.additions || 0);
+        const deductions = Number(r.deductions || 0);
+        if (additions === 0 && deductions === 0) return "—";
+        const net = additions - deductions;
+        return (
+          <span
+            className="erp-cell-number"
+            style={{ color: net >= 0 ? "#0f766e" : "#b91c1c", fontWeight: 600 }}
+            title={`Additions: ₹${additions.toLocaleString("en-IN")} · Deductions: ₹${deductions.toLocaleString("en-IN")}`}
+          >
+            {net >= 0 ? "+" : "−"} ₹ {Math.abs(net).toLocaleString("en-IN")}
+          </span>
+        );
+      },
+    },
+    {
       id: "remaining",
       header: "Balance Due",
       cell: (r: Record<string, unknown>) => (
@@ -411,6 +448,16 @@ export default function SalaryPage() {
           user?.employeeId
             ? "View your salary, advances, and payment history."
             : "Monthly employee salary disbursement, advance tracking, and cash/bank payroll ledger."
+        }
+        actions={
+          !user?.employeeId && can("adjustmentPayments", "create") ? (
+            <Link
+              href={`/adjustments?category=employee&month=${encodeURIComponent(month)}`}
+              className="erp-btn erp-btn--secondary"
+            >
+              + Salary Adjustment
+            </Link>
+          ) : undefined
         }
       />
 
@@ -559,14 +606,14 @@ export default function SalaryPage() {
           )}
 
           <div>
-              <Button
-                type="submit"
-                className="erp-btn erp-btn--primary"
-                style={{ width: "100%" }}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? "Processing..." : "Record Payment"}
-              </Button>
+            <Button
+              type="submit"
+              className="erp-btn erp-btn--primary"
+              style={{ width: "100%" }}
+              disabled={isSubmitting}
+            >
+              {isSubmitting ? "Processing..." : "Record Payment"}
+            </Button>
           </div>
         </form>
       </div>}
@@ -620,125 +667,173 @@ export default function SalaryPage() {
             <div className="modal-body">
               {ledgerLoading ? (
                 <p style={{ margin: 0, color: "#64748b" }}>Loading payment history...</p>
-              ) : !ledger || ledger.transactions.length === 0 ? (
-                <p style={{ margin: 0, color: "#64748b" }}>
-                  No advances or salary payments recorded for this employee yet.
-                </p>
+              ): !ledger || (ledger.transactions.length === 0 && (ledger.adjustments?.length ?? 0) === 0) ? (
+              <p style={{ margin: 0, color: "#64748b" }}>
+                No advances, salary payments, or adjustments recorded for this employee yet.
+              </p>
               ) : (
-                <>
-                  <div style={{ display: "flex", gap: "20px", flexWrap: "wrap", marginBottom: "18px" }}>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>MONTHLY SALARY</div>
-                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
-                        ₹ {Number(ledger.employee.monthlySalary || 0).toLocaleString("en-IN")}
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL ADVANCES</div>
-                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#d97706" }}>
-                        ₹ {ledger.totals.advances.toLocaleString("en-IN")}
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL PAID</div>
-                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#059669" }}>
-                        ₹ {ledger.totals.paid.toLocaleString("en-IN")}
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL BALANCE DUE</div>
-                      <div style={{ fontSize: "16px", fontWeight: 700, color: "#ef4444" }}>
-                        ₹ {ledger.months
-                          .reduce((total, bucket) => total + Number(bucket.remaining || 0), 0)
-                          .toLocaleString("en-IN")}
-                      </div>
+              <>
+                <div style={{ display: "flex", gap: "20px", flexWrap: "wrap", marginBottom: "18px" }}>
+                  <div>
+                    <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>MONTHLY SALARY</div>
+                    <div style={{ fontSize: "16px", fontWeight: 700, color: "#0f172a" }}>
+                      ₹ {Number(ledger.employee.monthlySalary || 0).toLocaleString("en-IN")}
                     </div>
                   </div>
-
-                  {ledger.months.map((bucket) => (
-                    <div key={bucket.month} style={{ marginBottom: "18px" }}>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "8px 12px",
-                          background: "#f8fafc",
-                          border: "1px solid #e2e8f0",
-                          borderRadius: "6px",
-                          marginBottom: "8px",
-                          flexWrap: "wrap",
-                          gap: "8px",
-                        }}
-                      >
-                        <strong style={{ fontSize: "13px", color: "#0f172a" }}>{bucket.month}</strong>
-                        <span style={{ fontSize: "12px", color: "#475569" }}>
-                          Advance ₹{bucket.advances.toLocaleString("en-IN")} · Paid ₹
-                          {bucket.paid.toLocaleString("en-IN")} ·{" "}
-                          <strong style={{ color: bucket.remaining > 0 ? "#ef4444" : "#059669" }}>
-                            Balance ₹{bucket.remaining.toLocaleString("en-IN")}
-                          </strong>
-                        </span>
-                      </div>
-
-                      <div className="table-scroll-region">
-                        <table className="data-table">
-                          <thead>
-                            <tr>
-                              <th className="data-table__cell">DATE</th>
-                              <th className="data-table__cell">TYPE</th>
-                              <th className="data-table__cell data-table__cell--right">AMOUNT</th>
-                              <th className="data-table__cell">MODE</th>
-                              <th className="data-table__cell">RECORDED BY</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {bucket.transactions.map((t) => (
-                              <tr key={t._id}>
-                                <td className="data-table__cell">
-                                  {t.paymentDate
-                                    ? new Date(t.paymentDate).toLocaleDateString("en-IN", {
-                                      day: "2-digit",
-                                      month: "short",
-                                      year: "numeric",
-                                    })
-                                    : "-"}
-                                </td>
-                                <td className="data-table__cell">
-                                  <span
-                                    style={{
-                                      fontSize: "11px",
-                                      fontWeight: 700,
-                                      textTransform: "uppercase",
-                                      color: t.type === "advance" ? "#d97706" : "#059669",
-                                    }}
-                                  >
-                                    {t.type === "advance" ? "Advance" : "Salary"}
-                                  </span>
-                                </td>
-                                <td className="data-table__cell data-table__cell--right">
-                                  <span className="erp-cell-number">
-                                    ₹ {Number(t.amount).toLocaleString("en-IN")}
-                                  </span>
-                                </td>
-                                <td className="data-table__cell">
-                                  {t.paymentMethod === "cash"
-                                    ? "Cash"
-                                    : t.bankAccountId?.bankName
-                                      ? `${t.paymentMethod === "upi" ? "UPI" : "Bank"} — ${t.bankAccountId.bankName}`
-                                      : t.paymentMethod === "upi" ? "UPI" : "Bank"}
-                                </td>
-                                <td className="data-table__cell" style={{ color: "#64748b" }}>
-                                  {t.createdBy?.displayName || "-"}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                  <div>
+                    <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL ADVANCES</div>
+                    <div style={{ fontSize: "16px", fontWeight: 700, color: "#d97706" }}>
+                      ₹ {ledger.totals.advances.toLocaleString("en-IN")}
                     </div>
-                  ))}
-                </>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL PAID</div>
+                    <div style={{ fontSize: "16px", fontWeight: 700, color: "#059669" }}>
+                      ₹ {ledger.totals.paid.toLocaleString("en-IN")}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>TOTAL BALANCE DUE</div>
+                    <div style={{ fontSize: "16px", fontWeight: 700, color: "#ef4444" }}>
+                      ₹ {ledger.months
+                        .reduce((total, bucket) => total + Number(bucket.remaining || 0), 0)
+                        .toLocaleString("en-IN")}
+                    </div>
+                  </div>
+                </div>
+
+                {ledger.months.map((bucket) => (
+                  <div key={bucket.month} style={{ marginBottom: "18px" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "8px 12px",
+                        background: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: "6px",
+                        marginBottom: "8px",
+                        flexWrap: "wrap",
+                        gap: "8px",
+                      }}
+                    >
+                      <strong style={{ fontSize: "13px", color: "#0f172a" }}>{bucket.month}</strong>
+                      <span style={{ fontSize: "12px", color: "#475569" }}>
+                        Advance ₹{bucket.advances.toLocaleString("en-IN")} · Paid ₹
+                        {bucket.paid.toLocaleString("en-IN")}
+                        {(bucket.additions || 0) > 0 ? ` · +Bonus ₹${Number(bucket.additions).toLocaleString("en-IN")}` : ""}
+                        {(bucket.deductions || 0) > 0 ? ` · −Deduction ₹${Number(bucket.deductions).toLocaleString("en-IN")}` : ""}
+                        {" · "}
+                        <strong style={{ color: bucket.remaining > 0 ? "#ef4444" : "#059669" }}>
+                          Balance ₹{bucket.remaining.toLocaleString("en-IN")}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="table-scroll-region">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th className="data-table__cell">DATE</th>
+                            <th className="data-table__cell">TYPE</th>
+                            <th className="data-table__cell data-table__cell--right">AMOUNT</th>
+                            <th className="data-table__cell">MODE</th>
+                            <th className="data-table__cell">RECORDED BY</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bucket.transactions.map((t) => (
+                            <tr key={t._id}>
+                              <td className="data-table__cell">
+                                {t.paymentDate
+                                  ? new Date(t.paymentDate).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })
+                                  : "-"}
+                              </td>
+                              <td className="data-table__cell">
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 700,
+                                    textTransform: "uppercase",
+                                    color: t.type === "advance" ? "#d97706" : "#059669",
+                                  }}
+                                >
+                                  {t.type === "advance" ? "Advance" : "Salary"}
+                                </span>
+                              </td>
+                              <td className="data-table__cell data-table__cell--right">
+                                <span className="erp-cell-number">
+                                  ₹ {Number(t.amount).toLocaleString("en-IN")}
+                                </span>
+                              </td>
+                              <td className="data-table__cell">
+                                {t.paymentMethod === "cash"
+                                  ? "Cash"
+                                  : t.bankAccountId?.bankName
+                                    ? `${t.paymentMethod === "upi" ? "UPI" : "Bank"} — ${t.bankAccountId.bankName}`
+                                    : t.paymentMethod === "upi" ? "UPI" : "Bank"}
+                              </td>
+                              <td className="data-table__cell" style={{ color: "#64748b" }}>
+                                {t.createdBy?.displayName || "-"}
+                              </td>
+                            </tr>
+                          ))}
+                          {(bucket.adjustments || []).map((adj) => (
+                            <tr key={adj._id}>
+                              <td className="data-table__cell">
+                                {adj.adjustmentDate
+                                  ? new Date(adj.adjustmentDate).toLocaleDateString("en-IN", {
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })
+                                  : "-"}
+                              </td>
+                              <td className="data-table__cell">
+                                <span
+                                  style={{
+                                    fontSize: "11px",
+                                    fontWeight: 700,
+                                    textTransform: "uppercase",
+                                    color: adj.direction === "addition" ? "#0f766e" : "#b91c1c",
+                                  }}
+                                >
+                                  {adj.direction === "addition" ? "Adj. Bonus (+)" : "Adj. Deduction (−)"}
+                                </span>
+                                {adj.reason && (
+                                  <div style={{ fontSize: "11px", color: "#64748b" }}>{adj.reason}</div>
+                                )}
+                              </td>
+                              <td className="data-table__cell data-table__cell--right">
+                                <span className="erp-cell-number">
+                                  ₹ {Number(adj.amount).toLocaleString("en-IN")}
+                                </span>
+                              </td>
+                              <td className="data-table__cell">
+                                {adj.settlementMode === "account"
+                                  ? "Salary Register"
+                                  : adj.settlementMode === "cash"
+                                    ? "Cash"
+                                    : adj.bankAccountId?.bankName
+                                      ? `${adj.settlementMode.toUpperCase()} — ${adj.bankAccountId.bankName}`
+                                      : adj.settlementMode.toUpperCase()}
+                              </td>
+                              <td className="data-table__cell" style={{ color: "#64748b" }}>
+                                {adj.adjustmentNumber}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </>
               )}
             </div>
 

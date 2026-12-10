@@ -34,6 +34,7 @@ const moduleLabels: Record<string, string> = {
   washStatuses: "Wash Statuses",
   receipts: "Receipts",
   customerLedger: "Customer Ledger",
+  adjustmentPayments: "Adjustment Payments",
   cashBank: "Cash & Bank",
   expenses: "Expenses",
   employees: "Employees & Salary",

@@ -2164,14 +2164,17 @@ textarea.erp-input,
   appearance: auto;
 }
 
-.erp-drawer-footer {
-  padding: 14px 20px;
+.erp-drawer-footer,
+.erp-drawer-actions {
+  padding: 16px 24px;
   border-top: 1px solid #f1f5f9;
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
   background: #f8fafc;
   margin-top: auto;
+  flex-shrink: 0;
 }
 
 
@@ -2895,14 +2898,18 @@ textarea.erp-input,
   margin: 0 !important;
 }
 
-.quick-master-footer,
 .modal-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
+  gap: 12px;
   padding: 12px 20px;
   border-top: 1px solid #e2e8f0;
   background: #f8fafc;
+}
+
+.quick-master-footer {
+  justify-content: space-between;
 }
 
 .quick-shortcut-hint {

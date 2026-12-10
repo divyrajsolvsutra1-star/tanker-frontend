@@ -32,6 +32,7 @@ const routeModules: Record<string, string> = {
   "/wash-types": "washTypesRates",
   "/wash-areas": "washAreas",
   "/ledger": "customerLedger",
+  "/adjustments": "adjustmentPayments",
   "/bank-accounts": "cashBank",
   "/expenses": "expenses",
   "/expense-categories": "expenses",
