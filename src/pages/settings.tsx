@@ -12,6 +12,8 @@ export default function SettingsPage() {
   const [gstNumber, setGstNumber] = useState("");
   const [panNumber, setPanNumber] = useState("");
   const [email, setEmail] = useState("");
+  const [invoiceNumberPrefix, setInvoiceNumberPrefix] = useState("TW");
+  const [invoiceNumberStart, setInvoiceNumberStart] = useState("1");
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -27,6 +29,8 @@ export default function SettingsPage() {
             gstNumber?: string;
             panNumber?: string;
             email?: string;
+            invoiceNumberPrefix?: string;
+            invoiceNumberStart?: number;
           };
           setBusinessName(value.businessName || "");
           setAddress(value.address || "");
@@ -34,6 +38,8 @@ export default function SettingsPage() {
           setGstNumber(value.gstNumber || "");
           setPanNumber(value.panNumber || "");
           setEmail(value.email || "");
+          setInvoiceNumberPrefix(value.invoiceNumberPrefix || "TW");
+          setInvoiceNumberStart(String(value.invoiceNumberStart || 1));
         }
       })
       .catch(() => {});
@@ -53,6 +59,12 @@ export default function SettingsPage() {
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       errors.email = "Enter a valid email address.";
     }
+    if (!/^[A-Z0-9]{1,10}$/i.test(invoiceNumberPrefix.trim())) {
+      errors.invoiceNumberPrefix = "Use 1 to 10 letters or numbers for the prefix.";
+    }
+    if (!/^\d+$/.test(invoiceNumberStart) || Number(invoiceNumberStart) < 1 || Number(invoiceNumberStart) > 99999) {
+      errors.invoiceNumberStart = "Starting number must be between 1 and 99,999.";
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -70,6 +82,8 @@ export default function SettingsPage() {
             gstNumber: gstNumber.trim().toUpperCase(),
             panNumber: panNumber.trim().toUpperCase(),
             email: email.trim().toLowerCase(),
+            invoiceNumberPrefix: invoiceNumberPrefix.trim().toUpperCase(),
+            invoiceNumberStart: Number(invoiceNumberStart),
           },
         }),
       });
@@ -183,6 +197,21 @@ export default function SettingsPage() {
             />
             {fieldErrors.email && <span className="erp-field-error-msg">{fieldErrors.email}</span>}
           </div>
+
+          <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "18px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+            <div style={{ gridColumn: "1 / -1", fontWeight: 700, color: "#0f172a" }}>Invoice Number Series</div>
+            <div className={`erp-field-group ${fieldErrors.invoiceNumberPrefix ? "erp-field-group--error" : ""}`}>
+              <label htmlFor="setting-invoice-prefix">Invoice Prefix</label>
+              <input id="setting-invoice-prefix" className={`erp-input ${fieldErrors.invoiceNumberPrefix ? "erp-input--error" : ""}`} value={invoiceNumberPrefix} maxLength={10} placeholder="TW" onChange={(e) => { setInvoiceNumberPrefix(e.target.value.toUpperCase()); setFieldErrors((current) => ({ ...current, invoiceNumberPrefix: "" })); }} />
+              {fieldErrors.invoiceNumberPrefix && <span className="erp-field-error-msg">{fieldErrors.invoiceNumberPrefix}</span>}
+            </div>
+            <div className={`erp-field-group ${fieldErrors.invoiceNumberStart ? "erp-field-group--error" : ""}`}>
+              <label htmlFor="setting-invoice-start">Starting Number</label>
+              <input id="setting-invoice-start" type="number" min="1" max="99999" step="1" className={`erp-input ${fieldErrors.invoiceNumberStart ? "erp-input--error" : ""}`} value={invoiceNumberStart} onChange={(e) => { setInvoiceNumberStart(e.target.value); setFieldErrors((current) => ({ ...current, invoiceNumberStart: "" })); }} />
+              {fieldErrors.invoiceNumberStart && <span className="erp-field-error-msg">{fieldErrors.invoiceNumberStart}</span>}
+            </div>
+            <span className="erp-field-hint" style={{ gridColumn: "1 / -1" }}>Next automatic invoice follows this format: {invoiceNumberPrefix.trim().toUpperCase() || "TW"}-YYYYMMDD-{String(Number(invoiceNumberStart) || 1).padStart(5, "0")}. Existing numbers are not changed.</span>
+          </section>
 
           <div style={{ marginTop: "12px" }}>
             <Button type="submit" disabled={loading} className="erp-btn erp-btn--primary">

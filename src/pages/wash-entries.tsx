@@ -422,6 +422,29 @@ export default function WashEntriesPage() {
       .catch(() => { });
   }, []);
 
+  useEffect(() => {
+    const entryNumber = String(form.entryNumber || "").trim().toUpperCase();
+    if (!isDrawerOpen || !entryNumber || !/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(entryNumber)) return;
+
+    let active = true;
+    const excludeId = editingEntry?._id ? `&excludeId=${encodeURIComponent(String(editingEntry._id))}` : "";
+    apiRequest<{ available: boolean }>(
+      `wash-entries/check-number?entryNumber=${encodeURIComponent(entryNumber)}${excludeId}`,
+    )
+      .then(({ available }) => {
+        if (!active) return;
+        setFieldErrors((current) => ({
+          ...current,
+          entryNumber: available ? "" : `Invoice number ${entryNumber} is already in use.`,
+        }));
+      })
+      .catch(() => { });
+
+    return () => {
+      active = false;
+    };
+  }, [editingEntry?._id, form.entryNumber, isDrawerOpen]);
+
   /**
    * The rate the business has configured for this customer + wash type, or
    * undefined when neither a company rate nor a base rate exists.
@@ -645,6 +668,7 @@ export default function WashEntriesPage() {
     if (isSubmittingRef.current) return;
 
     const errors: Record<string, string> = {};
+    if (fieldErrors.entryNumber) errors.entryNumber = fieldErrors.entryNumber;
     if (!form.customerId) {
       errors.customerId = "Customer is required. Please select a customer.";
     }
@@ -728,6 +752,7 @@ export default function WashEntriesPage() {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            entryNumber: String(form.entryNumber || "").trim(),
             vehicleId: form.vehicleId,
             employeeIds,
             driverName: form.driverName,
@@ -753,6 +778,10 @@ export default function WashEntriesPage() {
       setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked", gstRate: GST_RATE });
       await load();
     } catch (e) {
+      if (e instanceof ApiError && /invoice number .*already in use/i.test(e.message)) {
+        setFieldErrors((current) => ({ ...current, entryNumber: e.message }));
+        return;
+      }
       toast.error(
         e instanceof ApiError
           ? e.message
@@ -774,9 +803,12 @@ export default function WashEntriesPage() {
 
   function openCreateDrawer() {
     setEditingEntry(null);
-    setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked", gstRate: GST_RATE });
+    setForm({ paymentType: "immediate", paymentMethod: "cash", status: "booked", gstRate: GST_RATE, entryNumber: "" });
     setFieldErrors({});
     setIsDrawerOpen(true);
+    apiRequest<{ entryNumber: string }>("wash-entries/next-number")
+      .then(({ entryNumber }) => setForm((prev) => prev.entryNumber ? prev : ({ ...prev, entryNumber })))
+      .catch(() => toast.error("Could not load the next invoice number. Please try opening a new entry again."));
   }
 
   function openEditDrawer(row: Item) {
@@ -795,6 +827,7 @@ export default function WashEntriesPage() {
       bankAccountId: refId(row.bankAccountId),
       driverName: String(row.driverName || ""),
       driverMobileNumber: String(row.driverMobileNumber || ""),
+      entryNumber: String(row.entryNumber || ""),
     });
     setFieldErrors({});
     setIsDrawerOpen(true);
@@ -2523,18 +2556,36 @@ export default function WashEntriesPage() {
         title={editingEntry ? `Edit Wash Entry #${String(editingEntry.entryNumber)}` : "New Tanker Wash Check-In"}
         subtitle={
           editingEntry
-            ? "Correct the vehicle, driver or assigned washers. Charge, bill type and payment are fixed once posted."
+            ? "Correct the invoice number, vehicle, driver or assigned washers. Charge, bill type and payment are fixed once posted."
             : "Record entry details, select vehicle, choose wash service, bill type and payment method."
         }
       >
         <form className="erp-drawer-form" onSubmit={submit} noValidate>
           {editingEntry && (
             <div className="erp-alert erp-alert--info" role="status" style={{ marginBottom: "14px" }}>
-              Charge, bill type, payment method and customer cannot change after posting, because the
+              Invoice number can be corrected here. Charge, bill type, payment method and customer cannot change after posting, because the
               accounting entries are already in the books. To change those, cancel this entry and create a new one.
             </div>
           )}
           <div className="erp-form-grid">
+            <div className="erp-field-group">
+              <label htmlFor="wash-entry-number">Invoice Number</label>
+              <input
+                id="wash-entry-number"
+                className={`erp-input ${fieldErrors.entryNumber ? "erp-input--error" : ""}`}
+                value={String(form.entryNumber || "")}
+                maxLength={40}
+                placeholder={editingEntry ? "Enter invoice number" : "Automatic number"}
+                aria-invalid={Boolean(fieldErrors.entryNumber)}
+                aria-describedby={fieldErrors.entryNumber ? "wash-entry-number-error" : undefined}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, entryNumber: e.target.value.toUpperCase() }));
+                  if (fieldErrors.entryNumber) setFieldErrors((current) => ({ ...current, entryNumber: "" }));
+                }}
+              />
+              {fieldErrors.entryNumber && <span id="wash-entry-number-error" className="erp-field-error-msg" role="alert">{fieldErrors.entryNumber}</span>}
+              {!fieldErrors.entryNumber && <span className="erp-field-hint"></span>}
+            </div>
             <div className={`erp-field-group ${fieldErrors.customerId ? "erp-field-group--error" : ""}`}>
               <label>Select Customer <span className="erp-required-star">*</span></label>
               <ErpSelect
