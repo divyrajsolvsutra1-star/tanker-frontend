@@ -1,7 +1,7 @@
 export function getApiUrl() {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (configured) return configured;
-  const port = process.env.NEXT_PUBLIC_API_PORT?.trim() || "5000";
+  const port = process.env.NEXT_PUBLIC_API_PORT?.trim() || "9001";
   if (typeof window !== "undefined") {
     const { protocol, hostname } = window.location;
     if (
@@ -19,5 +19,5 @@ export function getApiUrl() {
 export const publicEnv = Object.freeze({
   apiUrl:
     process.env.NEXT_PUBLIC_API_URL ??
-    `http://localhost:${process.env.NEXT_PUBLIC_API_PORT?.trim() || "5000"}/api`,
+    `http://localhost:${process.env.NEXT_PUBLIC_API_PORT?.trim() || "9001"}/api`,
 });
